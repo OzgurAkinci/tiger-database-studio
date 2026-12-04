@@ -10,7 +10,8 @@
  *   ... --x64 | --arm64              # hedef mimari (varsayılan: bu makine)
  *   ... --skip-build                 # web/servis derlemesini atla
  *   ... --clean                      # önce release/ klasörünü temizle (eski sürümler kalmasın)
- *   ... --no-jre                     # Java çalışma ortamını gömme (IBM i için kullanıcının Java'sı gerekir)
+ *   ... --no-jre                     # Java çalışma ortamını gömme (IBM i/JDBC için kullanıcının Java'sı gerekir)
+ *   ... --offline                    # JRE projede (vendor/jre) yoksa indirmeye çalışma, hata ver
  *
  * Adımlar:
  *   1. Web arayüzünü (Vite) ve servisi (tsc) derle.
@@ -24,7 +25,6 @@
  *      macOS'ta Windows paketi de üretilebilir).
  */
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import {
   cpSync,
   existsSync,
@@ -37,6 +37,8 @@ import {
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { ensureArchive, extractJre, readLock } from './jre.mjs';
 
 const desktopDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const repoRoot = path.resolve(desktopDir, '../..');
@@ -181,7 +183,6 @@ function pruneForeignPrebuilds() {
 
 const javaBuildDir = path.join(desktopDir, 'build/java');
 const jreBuildDir = path.join(desktopDir, 'build/jre');
-const cacheDir = path.join(desktopDir, 'build/cache');
 
 /**
  * IBM i (AS400) için Java köprüsü ve jt400 sürücüsü. Köprü derlemesi JDK ister;
@@ -208,60 +209,19 @@ function prepareJava() {
 }
 
 /**
- * Hedef platform için Eclipse Temurin 21 JRE'yi indirir (SHA-256 doğrulamalı,
- * önbellekli) ve build/jre altına açar; böylece kullanıcıda Java gerekmez.
+ * Hedef platform için projeye gömülü Temurin 21 JRE'yi (vendor/jre, SHA-256
+ * kilitli) build/jre altına açar; böylece kullanıcıda Java gerekmez. Arşiv
+ * projede yoksa sabitlenmiş sürüm indirilip vendor/jre'ye eklenir
+ * (--offline ile indirme yapılmaz, hata verilir).
  */
 async function prepareJre() {
   step(`Preparing Java runtime (${targetPlatform}-${targetArch})`);
 
-  const os = { darwin: 'mac', win32: 'windows', linux: 'linux' }[targetPlatform];
-  const architecture = { arm64: 'aarch64', x64: 'x64' }[targetArch];
-  const api = `https://api.adoptium.net/v3/assets/latest/21/hotspot?os=${os}&architecture=${architecture}&image_type=jre&vendor=eclipse`;
+  const { entry, archive } = await ensureArchive(targetPlatform, targetArch, {
+    allowDownload: !args.has('--offline'),
+  });
 
-  const assets = await (await fetch(api)).json();
-  const pkg = assets?.[0]?.binary?.package;
-
-  if (!pkg?.link || !pkg?.checksum) {
-    throw new Error(`No Temurin JRE found for ${os}/${architecture}.`);
-  }
-
-  mkdirSync(cacheDir, { recursive: true });
-  const archive = path.join(cacheDir, pkg.name);
-  const sha256 = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
-
-  if (!existsSync(archive) || sha256(archive) !== pkg.checksum) {
-    console.log(`  downloading ${pkg.name} (${Math.round(pkg.size / 1_048_576)} MB)`);
-    const response = await fetch(pkg.link);
-    if (!response.ok) throw new Error(`JRE download failed: ${response.status}`);
-    writeFileSync(archive, Buffer.from(await response.arrayBuffer()));
-
-    if (sha256(archive) !== pkg.checksum) {
-      rmSync(archive, { force: true });
-      throw new Error('JRE checksum mismatch; refusing to bundle it.');
-    }
-  } else {
-    console.log(`  using cached ${pkg.name}`);
-  }
-
-  // Arşiv tek bir kök klasör içerir (ör. jdk-21.0.x+y-jre); içeriği build/jre'ye taşı.
-  const extractDir = path.join(cacheDir, 'extract');
-  rmSync(extractDir, { recursive: true, force: true });
-  mkdirSync(extractDir, { recursive: true });
-  // Windows'ta sistemin bsdtar'ı (zip açabilir) kullanılır; PATH'te önce
-  // Git Bash'in GNU tar'ı olabilir, o zip açamaz ve "C:" yolunu uzak sunucu sanar.
-  const systemTar = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe');
-  const tar = process.platform === 'win32' && existsSync(systemTar) ? systemTar : 'tar';
-  run(tar, ['-xf', archive, '-C', extractDir]);
-
-  const [root] = readdirSync(extractDir).filter((name) => !name.startsWith('.'));
-  // macOS arşivi bir .jdk paketi gibidir: Contents/Home altında.
-  const home = existsSync(path.join(extractDir, root, 'Contents/Home'))
-    ? path.join(extractDir, root, 'Contents/Home')
-    : path.join(extractDir, root);
-
-  rmSync(jreBuildDir, { recursive: true, force: true });
-  cpSync(home, jreBuildDir, { recursive: true, verbatimSymlinks: true });
-  rmSync(extractDir, { recursive: true, force: true });
+  extractJre(archive, jreBuildDir, targetPlatform);
 
   // CDS arşivleri (classes*.jsa) yalnızca açılışı hızlandırır; macOS codesign
   // bunları imzalayamaz. JVM bunlar olmadan da çalışır.
@@ -272,10 +232,7 @@ async function prepareJre() {
     }
   }
 
-  const exe = targetPlatform === 'win32' ? 'java.exe' : 'java';
-  if (!existsSync(path.join(jreBuildDir, 'bin', exe))) {
-    throw new Error('Bundled JRE is missing bin/java.');
-  }
+  console.log(`  bundled ${readLock().release} (${entry.file})`);
 }
 
 async function main() {

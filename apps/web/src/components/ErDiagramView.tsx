@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Download, Key, Loader2, Maximize2, RefreshCw, ZoomIn, ZoomOut } from 'lucide-react';
+import { Download, Key, Loader2, Maximize2, RefreshCw, ZoomIn, ZoomOut } from '../icons';
 import type { ConnectionProfile, ErDiagramResponse, ErTable } from '@tukaka/contracts';
 
 import { errorMessage } from '../api/client';

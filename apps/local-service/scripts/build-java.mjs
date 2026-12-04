@@ -1,11 +1,14 @@
 #!/usr/bin/env node
 /**
- * IBM i (AS400) desteği için Java bileşenlerini hazırlar:
+ * IBM i (AS400) ve JDBC sürücüleri için Java bileşenlerini hazırlar:
  *
- *   1. JTOpen (jt400.jar) JDBC sürücüsünü Maven Central'dan indirir ve SHA-1
- *      özetini doğrular (java/lib/).
+ *   1. JTOpen (jt400.jar) JDBC sürücüsünü projedeki vendor/java/ klasöründen
+ *      alır (yoksa Maven Central'dan indirir); SHA-1 özeti sabittir (java/lib/).
  *   2. JDBC köprüsünü derleyip java/dist/tukaka-jdbc-bridge.jar üretir
  *      (JDK gerekir; çıktı Java 11+ ile çalışır).
+ *   3. Bu bilgisayar için gömülü JRE'yi (vendor/jre) java/jre altına açar;
+ *      geliştirmede de servis paketlenmiş uygulamadaki Java 21 ile çalışır.
+ *      Çalıştırmak için JDK/JRE kurulu olması gerekmez, yalnızca derlemek için.
  *
  * Kullanım:
  *   node scripts/build-java.mjs           # sürücü + köprü
@@ -19,6 +22,14 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import {
+  ensureArchive,
+  extractJre,
+  markerMatches,
+  readLock,
+  writeMarker,
+} from '../../desktop/scripts/jre.mjs';
+
 const serviceDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const javaDir = path.join(serviceDir, 'java');
 const libDir = path.join(javaDir, 'lib');
@@ -28,9 +39,24 @@ const sourceDir = path.join(javaDir, 'src');
 
 const args = new Set(process.argv.slice(2));
 
-/** Sürüm sabitlenir; güncellemek için burayı değiştirin. */
+const repoRoot = path.resolve(serviceDir, '../..');
+/** Projeye gömülü jar'lar (Maven Central'a erişim gerekmesin diye). */
+const vendorJavaDir = path.join(repoRoot, 'vendor/java');
+const jreDir = path.join(javaDir, 'jre');
+
+/**
+ * Sürüm ve SHA-1 sabitlenir; güncellemek için burayı değiştirin ve yeni jar'ı
+ * vendor/java/<artifact>-<sürüm>.jar olarak ekleyin.
+ */
 const DEPENDENCIES = [
-  { group: 'net.sf.jt400', artifact: 'jt400', version: '21.0.7', dir: libDir, file: 'jt400.jar' },
+  {
+    group: 'net.sf.jt400',
+    artifact: 'jt400',
+    version: '21.0.7',
+    sha1: 'b4f63f22cf133131b536a7d2c6a1720b289abc52',
+    dir: libDir,
+    file: 'jt400.jar',
+  },
 ];
 
 const TEST_DEPENDENCIES = [
@@ -39,15 +65,33 @@ const TEST_DEPENDENCIES = [
 
 const log = (message) => console.log(`[build-java] ${message}`);
 
-async function fetchVerified({ group, artifact, version, dir, file }) {
+async function fetchVerified({ group, artifact, version, sha1: pinned, dir, file }) {
   const target = path.join(dir, file);
   const base = `https://repo1.maven.org/maven2/${group.replace(/\./g, '/')}/${artifact}/${version}/${artifact}-${version}.jar`;
-
-  const response = await fetch(`${base}.sha1`);
-  if (!response.ok) throw new Error(`Checksum download failed for ${artifact}: ${response.status}`);
-  const expected = (await response.text()).trim().split(/\s+/)[0].toLowerCase();
-
   const sha1 = (buffer) => createHash('sha1').update(buffer).digest('hex');
+
+  if (pinned && existsSync(target) && sha1(readFileSync(target)) === pinned) {
+    log(`${artifact} ${version} already present`);
+    return;
+  }
+
+  // Projeye gömülü kopya (internet gerekmez).
+  const vendored = path.join(vendorJavaDir, `${artifact}-${version}.jar`);
+  if (pinned && existsSync(vendored)) {
+    const data = readFileSync(vendored);
+    if (sha1(data) !== pinned) throw new Error(`Checksum mismatch for ${vendored}.`);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(target, data);
+    log(`${artifact} ${version} copied from vendor/java`);
+    return;
+  }
+
+  let expected = pinned;
+  if (!expected) {
+    const response = await fetch(`${base}.sha1`);
+    if (!response.ok) throw new Error(`Checksum download failed for ${artifact}: ${response.status}`);
+    expected = (await response.text()).trim().split(/\s+/)[0].toLowerCase();
+  }
 
   if (existsSync(target) && sha1(readFileSync(target)) === expected) {
     log(`${artifact} ${version} already present`);
@@ -157,3 +201,43 @@ for (const dependency of dependencies) {
 }
 
 compileBridge();
+
+/**
+ * Bu bilgisayar için gömülü JRE'yi java/jre altına açar. Arşiv vendor/jre'de
+ * yoksa (ör. kilitte olup projeye eklenmemiş bir platform) atlanır ve servis
+ * JAVA_HOME / PATH'teki Java'yı kullanır.
+ */
+async function prepareDevJre() {
+  let lock;
+  try {
+    lock = readLock();
+  } catch {
+    return;
+  }
+
+  const key = `${process.platform}-${process.arch}`;
+  if (!lock.platforms[key]) {
+    log(`no bundled Java runtime is pinned for ${key}; using JAVA_HOME / PATH at runtime`);
+    return;
+  }
+
+  try {
+    const { entry, archive } = await ensureArchive(process.platform, process.arch, {
+      allowDownload: args.has('--download-jre'),
+      log,
+    });
+
+    if (markerMatches(jreDir, entry)) {
+      log(`Java runtime ${lock.release} already prepared (java/jre)`);
+      return;
+    }
+
+    extractJre(archive, jreDir, process.platform);
+    writeMarker(jreDir, entry);
+    log(`Java runtime ${lock.release} prepared: ${path.relative(serviceDir, jreDir)}`);
+  } catch (error) {
+    log(`${error.message} Using JAVA_HOME / PATH at runtime.`);
+  }
+}
+
+if (!args.has('--no-jre')) await prepareDevJre();

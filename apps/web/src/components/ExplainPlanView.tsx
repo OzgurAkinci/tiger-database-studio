@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ChevronDown, ChevronRight } from 'lucide-react';
+import { ChevronDown, ChevronRight } from '../icons';
 import type { ExplainPlanNode, ExplainResponse } from '@tukaka/contracts';
 
 interface ExplainPlanViewProps {

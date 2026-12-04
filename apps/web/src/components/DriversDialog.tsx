@@ -11,7 +11,7 @@ import {
   Search,
   Trash2,
   Upload,
-} from 'lucide-react';
+} from '../icons';
 import type { DatabaseType, JdbcDriver, JdbcDriverPreset } from '@tukaka/contracts';
 
 import { errorMessage } from '../api/client';

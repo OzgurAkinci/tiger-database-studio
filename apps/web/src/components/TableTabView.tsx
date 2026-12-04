@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Check, Copy, FileCode2, ScrollText, Settings2, Table2 } from 'lucide-react';
+import { Check, Copy, FileCode2, ScrollText, Settings2, Table2 } from '../icons';
 import type {
   ConnectionProfile,
   DatabaseColumn,

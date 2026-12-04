@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { ArrowDown, ArrowUp, ArrowUpDown, Key } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown, Key } from '../icons';
 import type { TableSort } from '@tukaka/contracts';
 
 import { formatCellValue } from '../lib/format';

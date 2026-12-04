@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, FolderPlus, Pencil } from 'lucide-react';
+import { Check, FolderPlus, Pencil } from '../icons';
 
 import Modal, {
   inputClass,

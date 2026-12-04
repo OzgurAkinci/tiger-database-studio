@@ -11,7 +11,7 @@ import {
   Square,
   Table2,
   Terminal,
-} from 'lucide-react';
+} from '../icons';
 import type {
   CompletionMetadata,
   ConnectionProfile,

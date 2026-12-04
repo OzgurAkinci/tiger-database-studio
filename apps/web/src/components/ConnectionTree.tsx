@@ -7,7 +7,7 @@ import {
   Pencil,
   Plus,
   Trash2,
-} from 'lucide-react';
+} from '../icons';
 import type { ConnectionCollection, ConnectionProfile } from '@tukaka/contracts';
 
 import DatabaseExplorer, { type DatabaseExplorerProps } from './DatabaseExplorer';

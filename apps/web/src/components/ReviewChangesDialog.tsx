@@ -1,4 +1,4 @@
-import { ShieldCheck } from 'lucide-react';
+import { ShieldCheck } from '../icons';
 
 import Modal, { primaryButtonClass, secondaryButtonClass } from './Modal';
 

@@ -8,7 +8,8 @@ veritabanı istemcisi (macOS ve Windows).
 | `apps/web` | Arayüz (React, Vite, Tailwind, CodeMirror) |
 | `apps/local-service` | Yerel API servisi (NestJS); bağlantılar, sorgular, geçmiş |
 | `apps/desktop` | Electron kabuğu ve paketleme |
-| `apps/local-service/java` | IBM i için JDBC köprüsü (Java; jt400 sürücüsünü kullanır) |
+| `apps/local-service/java` | IBM i ve JDBC sürücüleri için Java köprüsü |
+| `vendor/` | Projeye gömülü Java 21 çalışma ortamı (`vendor/jre`) ve jt400 (`vendor/java`) |
 | `packages/contracts` | Arayüz ile servis arasında paylaşılan tipler |
 
 ## Özellikler
@@ -66,14 +67,14 @@ biri seçilir (yalnızca aynı veritabanı tipindeki sürücüler listelenir).
   yabancı anahtarlar, ER diyagramı, sorgu ve satır düzenleme çalışır; EXPLAIN, tablo DDL'i ve
   fonksiyon/prosedür tanımları yalnızca yerleşik sürücüde vardır. IBM i'de özel sürücü yalnızca
   jt400 sürümünü değiştirir, diğer her şey aynı kalır.
-- Java gerekir (masaüstü paketinde gömülü JRE; geliştirmede `build:java`).
+- Kullanıcıda Java gerekmez: uygulama kendi Java 21 çalışma ortamını taşır (bkz. Gömülü Java).
 
 ### IBM i (AS400) notları
 
 - Bağlantı IBM'in açık kaynak **JTOpen (jt400)** JDBC sürücüsüyle yapılır. Servis, küçük bir
   Java köprüsünü (`apps/local-service/java`) başlatıp onunla konuşur.
-- **Java gerekir (11+).** Masaüstü paketine Eclipse Temurin 21 JRE gömülüdür; kullanıcının ayrıca
-  Java kurması gerekmez. Geliştirmede JDK gerekir (bkz. Geliştirme).
+- **Kullanıcıda Java gerekmez.** Uygulama Eclipse Temurin 21 JRE'yi kendisi taşır (bkz. Gömülü
+  Java). JDK yalnızca geliştirmede, köprüyü derlemek için gerekir.
 - "Default library" alanı varsayılan kütüphanedir (SQL şeması, ör. `QGPL`). Adlandırma SQL
   biçimindedir: `KUTUPHANE.TABLO`.
 - Port varsayılan (8471, TLS için 9471) bırakılırsa jt400 port eşleyiciyi (449) kullanır.
@@ -100,13 +101,40 @@ biri seçilir (yalnızca aynı veritabanı tipindeki sürücüler listelenir).
 
 ```bash
 pnpm install
-pnpm --filter local-service build:java   # IBM i desteği için (JDK 11+ gerekir)
+pnpm --filter local-service build:java   # Java köprüsü (derlemek için JDK 11+, ör. JDK 21)
 pnpm dev:desktop
 ```
 
-`build:java`, jt400 sürücüsünü Maven Central'dan indirip SHA-1 özetini doğrular
-(`apps/local-service/java/lib/`, git'e girmez) ve JDBC köprüsünü derler. JDK yoksa IBM i
+`build:java` şunları yapar (internet gerekmez):
+
+- jt400'ü `vendor/java/`'dan `apps/local-service/java/lib/`'e kopyalar (SHA-1 sabit),
+- JDBC köprüsünü derler (`java/dist/`),
+- bu bilgisayarın gömülü JRE'sini `vendor/jre/`'den `apps/local-service/java/jre/`'ye açar.
+
+Böylece geliştirmede de servis, paketlenmiş uygulamadaki Java 21 ile çalışır; sistemde JRE/JDK
+olması ya da `JAVA_HOME` gerekmez (JDK yalnızca derleme için). JDK yoksa IBM i ve JDBC sürücüleri
 dışındaki her şey normal çalışır.
+
+### Gömülü Java
+
+IBM i ve Drivers bölümündeki JDBC sürücüleri Java köprüsüyle çalışır. Kullanıcının bilgisayarında
+Java olmasın diye uygulama **Eclipse Temurin 21 JRE**'yi kendisi taşır:
+
+- Arşivler projededir: `vendor/jre/` (Windows x64 ve macOS arm64). Sürüm ve SHA-256 özetleri
+  `vendor/jre/jre.lock.json` ile sabitlenir; paketleme ve `build:java` arşivi doğrulayıp oradan
+  açar, Adoptium'a ya da internete gitmez.
+- Kilitte Linux ve Intel Mac da vardır; arşivleri projeye eklemek için
+  `pnpm vendor:jre -- --platform linux-x64` (ya da `-- --all`).
+- Yeni bir Java 21 güncellemesine geçmek için: `pnpm vendor:jre -- --update` (kilidi ve arşivleri
+  yeniler; eski arşivleri silip değişiklikleri commit edin).
+
+### Arayüz ikonları
+
+İkonlar [Lucide](https://lucide.dev) setindendir (ISC lisansı) ama `lucide-react` paketi
+kullanılmaz: uygulamanın kullandığı ikonların SVG verisi `apps/web/src/icons/` altında
+projeye gömülüdür, npm/Nexus'tan indirilmesi gerekmez. Kullanımı aynıdır
+(`import { Database } from '../icons'`). Yeni bir ikon için lucide.dev'deki SVG elemanlarını
+`icon-data.ts`'e ekleyip `index.ts`'de bileşenini oluşturun.
 
 Servis `http://127.0.0.1:4317`, arayüz `http://127.0.0.1:5173` adresinde çalışır.
 
@@ -168,10 +196,11 @@ node apps/desktop/scripts/package.mjs --mac --x64
 Native modüller (`better-sqlite3`, keyring) her platform için hazır binary'lerle geldiğinden
 Windows yükleyicisi macOS üzerinde de üretilebilir.
 
-Paketleme IBM i desteği için JDBC köprüsünü derler (JDK gerekir), jt400'ü ekler ve hedef
-platform için Eclipse Temurin 21 JRE'yi Adoptium'dan indirip (SHA-256 doğrulamalı,
-`apps/desktop/build/cache` altında önbellekli) gömer. Bu, paketi yaklaşık 45 MB büyütür;
-istenmezse `--no-jre` ile atlanabilir (o durumda kullanıcının Java'sı kullanılır).
+Paketleme Java köprüsünü derler (JDK gerekir), jt400'ü ekler ve hedef platformun Temurin 21
+JRE'sini `vendor/jre/`'den (SHA-256 doğrulamalı) uygulamaya gömer; kullanıcıda Java gerekmez.
+Hedefin arşivi projede yoksa kilitteki sürüm indirilip `vendor/jre/`'ye eklenir; `--offline`
+ile indirme yerine hata verilir. JRE paketi yaklaşık 45 MB büyütür; `--no-jre` ile atlanabilir
+(o durumda kullanıcının Java'sı gerekir).
 
 Paketlenmiş uygulamada servis Electron içinde (`utilityProcess`) boş bir portta çalışır,
 arayüz `app://tukaka` adresinden yüklenir ve her açılışta yeni bir oturum token'ı üretilir.
@@ -214,7 +243,7 @@ Notlar:
 | `TUKAKA_SESSION_TOKEN` | Servis token'ı; Electron otomatik üretir. Tanımsızsa doğrulama yalnızca geliştirmede kapalıdır |
 | `TUKAKA_ALLOWED_ORIGINS` | CORS için ek origin'ler (virgülle ayrılmış) |
 | `LOCAL_SERVICE_PORT` | Servis portu (`0` = boş port) |
-| `TUKAKA_JAVA_HOME` | IBM i köprüsü için Java (paketlenmiş uygulamada gömülü JRE); yoksa `JAVA_HOME`, sonra `PATH` |
+| `TUKAKA_JAVA_HOME` | Java köprüsünün Java'sı (paketlenmiş uygulamada gömülü JRE); yoksa `<TUKAKA_JAVA_DIR>/jre`, sonra `JAVA_HOME`, `PATH` |
 | `TUKAKA_JAVA_DIR` | JDBC köprüsü ve sürücü jar'larının klasörü (varsayılan: `apps/local-service/java`) |
 
 ### İmzalama

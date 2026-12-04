@@ -33,6 +33,8 @@ Thumbs.db
 
 # IBM i (AS400) için indirilen Java kütüphaneleri (scripts/build-java.mjs indirir)
 apps/local-service/java/lib/
+# build:java'nın vendor/jre arşivinden açtığı geliştirme JRE'si
+apps/local-service/java/jre/
 
 # Claude Code yerel ayarları (kişiye özel; repoya girmez)
 .claude/

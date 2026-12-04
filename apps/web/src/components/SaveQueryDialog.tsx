@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Save } from 'lucide-react';
+import { Save } from '../icons';
 
 import Modal, {
   inputClass,

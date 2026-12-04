@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Loader2, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { Loader2, Plus, RefreshCw, Trash2 } from '../icons';
 import type { DatabaseColumn, TableDetailsResponse } from '@tukaka/contracts';
 
 interface TableStructureProps {

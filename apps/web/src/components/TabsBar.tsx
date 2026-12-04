@@ -1,4 +1,4 @@
-import { FileCode2, Loader2, Network, Plus, Table2, X } from 'lucide-react';
+import { FileCode2, Loader2, Network, Plus, Table2, X } from '../icons';
 
 import { isDirty, type WorkspaceTab } from '../hooks/useWorkspaceTabs';
 

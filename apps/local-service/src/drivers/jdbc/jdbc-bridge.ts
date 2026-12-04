@@ -39,20 +39,26 @@ const MAIN_CLASS = 'com.tukaka.bridge.JdbcBridge';
 /**
  * Java ve köprü jar'larının yerini bulur.
  *
- * - Java: TUKAKA_JAVA_HOME (paketlenmiş uygulamadaki gömülü JRE), JAVA_HOME,
- *   sonra PATH'teki `java`.
+ * - Java: TUKAKA_JAVA_HOME (paketlenmiş uygulamadaki gömülü JRE), sonra
+ *   jar klasöründeki `jre/` (geliştirmede build:java'nın açtığı gömülü JRE),
+ *   ancak bunlar yoksa JAVA_HOME ve PATH'teki `java`.
  * - Jar'lar: TUKAKA_JAVA_DIR (paketlenmiş uygulama), yoksa servis klasöründeki
  *   `java/` (geliştirme). `dist/` köprüyü, `lib/` JDBC sürücülerini içerir.
  *   TUKAKA_JDBC_CLASSPATH ile ek sürücüler (ör. testlerde sqlite-jdbc) eklenebilir.
  */
 export function locateBridge(env: NodeJS.ProcessEnv = process.env): JdbcBridgeLocation {
   const exe = process.platform === 'win32' ? 'java.exe' : 'java';
-  const javaHome = env.TUKAKA_JAVA_HOME || env.JAVA_HOME;
-  const java = javaHome ? path.join(javaHome, 'bin', exe) : exe;
 
   const javaDir = env.TUKAKA_JAVA_DIR
     ? path.resolve(env.TUKAKA_JAVA_DIR)
     : path.resolve(process.cwd(), 'java');
+
+  const bundledJre = path.join(javaDir, 'jre');
+  const javaHome =
+    env.TUKAKA_JAVA_HOME ||
+    (existsSync(path.join(bundledJre, 'bin', exe)) ? bundledJre : undefined) ||
+    env.JAVA_HOME;
+  const java = javaHome ? path.join(javaHome, 'bin', exe) : exe;
 
   const bridgeJar = [path.join(javaDir, 'dist', BRIDGE_JAR), path.join(javaDir, BRIDGE_JAR)].find(
     (candidate) => existsSync(candidate),
@@ -124,7 +130,7 @@ export class JdbcBridge {
       child.on('error', (error: NodeJS.ErrnoException) => {
         const message =
           error.code === 'ENOENT'
-            ? 'Java runtime not found. JDBC drivers (and IBM i connections) need Java 11 or newer: install it or set JAVA_HOME.'
+            ? 'Java runtime not found. The app bundles Java 21; in development run "pnpm --filter local-service build:java" to prepare it (or set JAVA_HOME).'
             : `JDBC bridge could not start: ${error.message}`;
 
         if (isCurrent()) this.fail(new JdbcBridgeError(message));

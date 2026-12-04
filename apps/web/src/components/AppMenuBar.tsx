@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check } from 'lucide-react';
+import { Check } from '../icons';
 
 import { formatShortcut, type MenuDefinition } from '../lib/menu';
 

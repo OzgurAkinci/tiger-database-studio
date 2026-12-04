@@ -11,7 +11,7 @@ import {
   Search,
   Settings,
   Zap,
-} from 'lucide-react';
+} from './icons';
 import type {
   ConnectionCollection,
   ConnectionProfile,

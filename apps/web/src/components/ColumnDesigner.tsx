@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Plus, Table2, Trash2 } from 'lucide-react';
+import { Plus, Table2, Trash2 } from '../icons';
 import type { DatabaseType } from '@tukaka/contracts';
 
 import {

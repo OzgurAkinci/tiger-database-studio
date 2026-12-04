@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ChevronDown, ChevronRight, Cpu, Database, FilePlus2, FolderOpen, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, Cpu, Database, FilePlus2, FolderOpen, X } from '../icons';
 
 import type {
   ConnectionCollection,

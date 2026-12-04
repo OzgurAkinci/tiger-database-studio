@@ -1,0 +1,3 @@
+# Gömülü Java çalışma ortamı ve jar'lar ikili dosyadır (satır sonu dönüşümü yok).
+vendor/** binary
+vendor/**/*.json text eol=lf

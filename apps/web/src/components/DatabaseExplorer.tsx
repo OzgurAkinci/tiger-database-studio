@@ -13,7 +13,7 @@ import {
   RefreshCw,
   Table2,
   Trash2,
-} from 'lucide-react';
+} from '../icons';
 import { useCallback, useState } from 'react';
 import type {
   ConnectionCollection,

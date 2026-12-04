@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Download } from 'lucide-react';
+import { Download } from '../icons';
 
 import { downloadResult, type ExportFormat } from '../lib/export';
 
