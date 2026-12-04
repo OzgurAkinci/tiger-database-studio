@@ -124,6 +124,13 @@ export interface DatabaseDriver {
   readonly supportsCancel: boolean;
 
   /**
+   * Tablo okunurken gelen hata "tabloda okunacak veri yok" anlamına mı geliyor?
+   * (ör. IBM i'de üyesi olmayan çok üyeli / kaynak fiziksel dosya.) Öyleyse
+   * Data Viewer hata yerine boş tablo gösterir.
+   */
+  isEmptyTableError?(error: unknown): boolean;
+
+  /**
    * Veritabanına bağlantıyı test eder.
    */
   testConnection(

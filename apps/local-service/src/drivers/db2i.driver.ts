@@ -49,6 +49,13 @@ const WRONG_PORTS: Record<number, string> = {
   449: 'the host server port mapper',
 };
 
+const MISSING_MEMBER = /\bSQL0204\b.*\btype \*MEM not found/i;
+
+/** Üyesi olmayan bir dosyayı okuma hatası mı? (bkz. Db2iDriver.isEmptyTableError) */
+export function isMissingMemberError(error: unknown): boolean {
+  return MISSING_MEMBER.test(error instanceof Error ? error.message : String(error));
+}
+
 /**
  * jt400 JDBC URL'si ve bağlantı özellikleri.
  *
@@ -102,6 +109,15 @@ export class Db2iDriver implements DatabaseDriver {
   readonly dialect = db2iDialect;
 
   readonly supportsCancel = true;
+
+  /**
+   * Kaynak fiziksel dosyalar (QDDSSRC, QRPGLESRC…) ve diğer çok üyeli
+   * dosyalar SQL ile ilk üyeden okunur; hiç üyesi yoksa SQL0204
+   * "*FIRST in *N type *MEM not found" döner. Bu durumda okunacak veri yoktur.
+   */
+  isEmptyTableError(error: unknown): boolean {
+    return isMissingMemberError(error);
+  }
 
   private readonly pools: PoolRegistry<string>;
 

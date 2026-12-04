@@ -76,23 +76,41 @@ export class TableDataService {
 
       const startedAt = performance.now();
 
-      const data = await driver.executeQuery(
-        connection,
-        password,
-        query.dataSql,
-        query.parameters,
-        options,
+      // Sürücü "okunacak veri yok" dediği hatalarda boş tablo gösterilir.
+      const emptyWhenNoData = async <T>(read: () => Promise<T>, empty: T): Promise<T> => {
+        try {
+          return await read();
+        } catch (error) {
+          if (driver.isEmptyTableError?.(error)) return empty;
+          throw error;
+        }
+      };
+
+      const data = await emptyWhenNoData(
+        () =>
+          driver.executeQuery(
+            connection,
+            password,
+            query.dataSql,
+            query.parameters,
+            options,
+          ),
+        { columns: [], rows: [], rowCount: 0, durationMs: 0, truncated: false, statementCount: 1 },
       );
 
       let totalCount: number | null = null;
 
       if (dto.includeTotal !== false) {
-        const count = await driver.executeQuery(
-          connection,
-          password,
-          query.countSql,
-          query.parameters,
-          { ...options, maxRows: 1 },
+        const count = await emptyWhenNoData(
+          () =>
+            driver.executeQuery(
+              connection,
+              password,
+              query.countSql,
+              query.parameters,
+              { ...options, maxRows: 1 },
+            ),
+          { columns: [], rows: [], rowCount: 0, durationMs: 0, truncated: false, statementCount: 1 },
         );
 
         // Oracle tırnaksız takma adları büyük harfe çevirir (TOTAL); ilk değeri oku.

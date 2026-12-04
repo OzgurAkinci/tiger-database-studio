@@ -29,6 +29,15 @@ export function explainBridgeError(message: string): string {
     );
   }
 
+  // IBM i: çok üyeli / kaynak fiziksel dosyanın hiç üyesi yok.
+  if (/\bSQL0204\b.*\btype \*MEM not found/i.test(message)) {
+    return (
+      'This file has no members, so there is no data to read ' +
+      '(common for source physical files such as QDDSSRC or QRPGLESRC). ' +
+      message
+    );
+  }
+
   return message;
 }
 
