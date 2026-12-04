@@ -20,6 +20,7 @@ import type {
 
 import { isDirty, type QueryTab } from '../hooks/useWorkspaceTabs';
 import { databases } from '../lib/databases';
+import type { TableReference } from '../lib/tableReference';
 import ExplainPlanView from './ExplainPlanView';
 import ExportMenu from './ExportMenu';
 import ResultGrid from './ResultGrid';
@@ -39,6 +40,8 @@ interface QueryTabViewProps {
   onCancel: () => void;
   onSave: () => void;
   onCursorChange: (position: CursorPosition) => void;
+  /** Ctrl/Cmd+tıklanan tablo adını tablo sekmesinde açar. */
+  onOpenTable: (reference: TableReference) => Promise<string | null>;
 }
 
 export default function QueryTabView({
@@ -54,6 +57,7 @@ export default function QueryTabView({
   onCancel,
   onSave,
   onCursorChange,
+  onOpenTable,
 }: QueryTabViewProps) {
   const connection = connections.find((item) => item.id === tab.connectionId);
   const result = tab.result;
@@ -223,6 +227,7 @@ export default function QueryTabView({
           onRun={handleEditorRun}
           onExplain={handleEditorExplain}
           onSave={onSave}
+          onOpenTable={onOpenTable}
           onCursorChange={onCursorChange}
         />
       </section>

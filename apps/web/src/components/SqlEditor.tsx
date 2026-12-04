@@ -1,8 +1,16 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { basicSetup } from 'codemirror';
-import { EditorView, keymap } from '@codemirror/view';
-import { Compartment, EditorSelection, Prec } from '@codemirror/state';
+import {
+  Decoration,
+  EditorView,
+  keymap,
+  ViewPlugin,
+  type DecorationSet,
+  type ViewUpdate,
+} from '@codemirror/view';
+import { Compartment, EditorSelection, Prec, type EditorState } from '@codemirror/state';
+import { syntaxTree } from '@codemirror/language';
 import { toggleComment } from '@codemirror/commands';
 import {
   MariaSQL,
@@ -19,6 +27,7 @@ import { oneDark } from '@codemirror/theme-one-dark';
 import type { CompletionMetadata, DatabaseType } from '@tukaka/contracts';
 
 import type { MenuEntry } from '../lib/menu';
+import { aliasTarget, tableReferenceAt, type TableReference } from '../lib/tableReference';
 import { formatSql } from '../lib/sqlFormat';
 import { useTheme, type ResolvedTheme } from '../lib/theme';
 import ContextMenu from './ContextMenu';
@@ -41,6 +50,11 @@ interface SqlEditorProps {
   onExplain?: (selectedSql: string | null) => void;
   /** Cmd/Ctrl+S. */
   onSave?: () => void;
+  /**
+   * Ctrl/Cmd+tıklanan tablo adını açar. Hata/uyarı metni dönerse editörde
+   * bildirim olarak gösterilir.
+   */
+  onOpenTable?: (reference: TableReference) => Promise<string | null>;
   onCursorChange?: (position: CursorPosition) => void;
   autoFocus?: boolean;
 }
@@ -105,7 +119,96 @@ const editorThemeSpec = {
   '.cm-tooltip-autocomplete ul li[aria-selected]': {
     backgroundColor: 'var(--c-334155)',
   },
+  '.cm-table-link': {
+    textDecoration: 'underline',
+    textUnderlineOffset: '2px',
+    color: 'var(--c-60a5fa)',
+    cursor: 'pointer',
+  },
 };
+
+/** Ctrl (Windows/Linux) ya da Cmd (macOS). */
+const isLinkModifier = (event: MouseEvent | KeyboardEvent) => event.ctrlKey || event.metaKey;
+
+/** Dizge, yorum ve anahtar kelimelerde tablo adı aranmaz. */
+const NOT_A_NAME = /String|Comment|Keyword|Number|Bool|Null|Operator|Punctuation|Bracket/;
+
+function referenceAt(state: EditorState, pos: number): TableReference | null {
+  const line = state.doc.lineAt(pos);
+  const reference = tableReferenceAt(line.text, pos - line.from, line.from);
+  if (!reference) return null;
+
+  // Adın ilk karakterindeki sözdizimi düğümü: anahtar kelime, dizge, yorum… değilse ad.
+  const node = syntaxTree(state).resolveInner(reference.from, 1);
+  if (NOT_A_NAME.test(node.name)) return null;
+
+  // `u.name` ya da `FROM users u` içindeki `u`: takma adın tablosu.
+  const alias = reference.schema ? null : aliasTarget(state.doc.toString(), reference.name);
+  return { ...reference, alias };
+}
+
+const tableLinkMark = Decoration.mark({ class: 'cm-table-link' });
+
+/**
+ * Ctrl/Cmd basılıyken fare altındaki tablo adını bağlantı gibi gösterir.
+ */
+const tableLinkHover = ViewPlugin.fromClass(
+  class {
+    decorations: DecorationSet = Decoration.none;
+    mouse: { x: number; y: number } | null = null;
+    modifier = false;
+    readonly view: EditorView;
+
+    constructor(view: EditorView) {
+      this.view = view;
+    }
+
+    update(update: ViewUpdate) {
+      if (update.docChanged) this.decorations = this.decorations.map(update.changes);
+    }
+
+    refresh() {
+      let next: DecorationSet = Decoration.none;
+
+      if (this.modifier && this.mouse) {
+        const pos = this.view.posAtCoords(this.mouse);
+        const reference = pos === null ? null : referenceAt(this.view.state, pos);
+        if (reference) next = Decoration.set([tableLinkMark.range(reference.from, reference.to)]);
+      }
+
+      if (next.size === 0 && this.decorations.size === 0) return;
+      this.decorations = next;
+      // Eklenti süslemeleri bir sonraki güncellemede okunur.
+      this.view.dispatch({});
+    }
+
+    track(event: MouseEvent | KeyboardEvent) {
+      const modifier = isLinkModifier(event);
+      if (modifier === this.modifier && !(event instanceof MouseEvent)) return;
+      this.modifier = modifier;
+      this.refresh();
+    }
+  },
+  {
+    decorations: (plugin) => plugin.decorations,
+    eventHandlers: {
+      mousemove(event) {
+        this.mouse = { x: event.clientX, y: event.clientY };
+        this.track(event);
+      },
+      mouseleave() {
+        this.mouse = null;
+        this.refresh();
+      },
+      keydown(event) {
+        this.track(event);
+      },
+      keyup(event) {
+        this.track(event);
+      },
+    },
+  },
+);
 
 const selectedText = (view: EditorView) => {
   const selection = view.state.selection.main;
@@ -256,6 +359,7 @@ export default function SqlEditor({
   onRun,
   onExplain,
   onSave,
+  onOpenTable,
   onCursorChange,
   autoFocus,
 }: SqlEditorProps) {
@@ -291,11 +395,11 @@ export default function SqlEditor({
   }, []);
 
   // Güncel callback'leri sakla (ref render sırasında değil, commit sonrası güncellenir).
-  const handlers = useRef({ onChange, onRun, onExplain, onSave, onCursorChange });
+  const handlers = useRef({ onChange, onRun, onExplain, onSave, onOpenTable, onCursorChange });
 
   useLayoutEffect(() => {
-    handlers.current = { onChange, onRun, onExplain, onSave, onCursorChange };
-  }, [onChange, onRun, onExplain, onSave, onCursorChange]);
+    handlers.current = { onChange, onRun, onExplain, onSave, onOpenTable, onCursorChange };
+  }, [onChange, onRun, onExplain, onSave, onOpenTable, onCursorChange]);
 
   // Editör örneğini yalnızca bir kez oluştur.
   useEffect(() => {
@@ -338,11 +442,34 @@ export default function SqlEditor({
       ]),
     );
 
+    // Ctrl/Cmd+tık: tablo adını aç (CodeMirror'ın çoklu imleç eklemesinin önüne geçer).
+    const tableLinks = Prec.highest(
+      EditorView.domEventHandlers({
+        mousedown: (event, view) => {
+          if (event.button !== 0 || !isLinkModifier(event) || !handlers.current.onOpenTable) {
+            return false;
+          }
+
+          const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
+          const reference = pos === null ? null : referenceAt(view.state, pos);
+          if (!reference) return false;
+
+          event.preventDefault();
+          void handlers.current.onOpenTable(reference).then((message) => {
+            if (message) setNotice(message);
+          });
+          return true;
+        },
+      }),
+    );
+
     const view = new EditorView({
       doc: value,
       parent: containerRef.current,
       extensions: [
         shortcuts,
+        tableLinks,
+        tableLinkHover,
         basicSetup,
         languageCompartment.current.of(
           languageExtension(databaseType, completion),

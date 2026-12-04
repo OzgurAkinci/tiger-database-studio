@@ -46,6 +46,7 @@ import { useDrivers } from './hooks/useDrivers';
 import { useExplorer } from './hooks/useExplorer';
 import { useSettings } from './hooks/useSettings';
 import { formatShortcut, useMenuShortcuts, type MenuDefinition } from './lib/menu';
+import { resolveTableReference, type TableReference } from './lib/tableReference';
 import { ThemeContext, useResolvedTheme } from './lib/theme';
 import {
   isDirty,
@@ -225,6 +226,38 @@ function App() {
       }),
     [workspace, activeConnectionId],
   );
+
+  /**
+   * Sorgu editöründe Ctrl/Cmd+tıklanan tablo adını, gezginde tıklanmış gibi
+   * tablo sekmesinde açar. Bulunamazsa editörde gösterilecek mesajı döner.
+   */
+  const openTableFromEditor = async (
+    tab: QueryTab,
+    reference: TableReference,
+  ): Promise<string | null> => {
+    const connectionId = tab.connectionId;
+    if (!connectionId) return 'Select a connection to open tables.';
+
+    const label = reference.schema ? `${reference.schema}.${reference.name}` : reference.name;
+
+    try {
+      const resolved = await resolveTableReference(reference, {
+        loadSchemas: async () =>
+          (await connectionsApi.getSchemas(connectionId)).schemas.map((schema) => schema.name),
+        loadTables: async (schema) =>
+          (await connectionsApi.getTables(connectionId, schema)).tables,
+        defaultSchemas: [tab.schema, completion[connectionId]?.defaultSchema],
+        knownTables: completion[connectionId]?.schemas,
+      });
+
+      if (!resolved) return `Table "${label}" was not found.`;
+
+      workspace.openTableTab(connectionId, resolved.schema, resolved.table, resolved.type);
+      return null;
+    } catch (error) {
+      return errorMessage(error, `Table "${label}" could not be opened.`);
+    }
+  };
 
   const saveQuery = async (tab: QueryTab) => {
     if (!tab.savedQueryId) {
@@ -723,6 +756,7 @@ function App() {
                     onCursorChange={(position) => {
                       if (tab.id === workspace.activeTabId) setCursor(position);
                     }}
+                    onOpenTable={(reference) => openTableFromEditor(tab, reference)}
                   />
                 ) : tab.kind === 'er' ? (
                   <ErDiagramView

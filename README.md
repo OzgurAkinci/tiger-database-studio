@@ -18,7 +18,9 @@ veritabanı istemcisi (macOS ve Windows).
   bağlantıda sabitlenir), şifreler sistem anahtar zincirinde. SQLite için dosya seçici.
 - **SQL editörü:** sekmeler, bağlantıya göre sözdizimi, şema tabanlı otomatik tamamlama,
   ⌘/Ctrl+Enter (seçim ya da tümü), ⌘/Ctrl+Shift+Enter ile EXPLAIN, iptal, satır limiti,
-  geçmiş ve kayıtlı sorgular, CSV/JSON dışa aktarma.
+  geçmiş ve kayıtlı sorgular, CSV/JSON dışa aktarma. ⌘/Ctrl+tık bir tablo adını (ya da
+  `FROM musteri m` içindeki `m` gibi takma adını) gezgindeki gibi Data / Structure / DDL
+  sekmesinde açar; şema yazılmamışsa sekmenin varsayılan şemasında aranır.
 - **Data Viewer:** sayfalama, sıralama, filtreler; satır ekleme/düzenleme/silme. Değişiklikler
   SQL önizlemesiyle onaylanır ve tek transaction içinde uygulanır; birincil anahtarla
   güncellenen/silinen her satır tam olarak 1 satırı etkilemelidir, aksi halde hepsi geri alınır.
