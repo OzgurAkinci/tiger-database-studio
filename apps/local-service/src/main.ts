@@ -4,6 +4,7 @@ import { NestFactory } from '@nestjs/core';
 import type { AddressInfo } from 'node:net';
 
 import { AppModule } from './app.module';
+import { installLifecycle, shutdown } from './lifecycle';
 
 /**
  * Electron `utilityProcess` içinde çalışırken ana süreçle mesajlaşma kanalı.
@@ -11,6 +12,7 @@ import { AppModule } from './app.module';
  */
 interface ParentPort {
   postMessage(message: unknown): void;
+  on(event: 'message', listener: (event: { data: unknown }) => void): void;
 }
 
 const parentPort = (process as unknown as { parentPort?: ParentPort })
@@ -19,8 +21,9 @@ const parentPort = (process as unknown as { parentPort?: ParentPort })
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
 
-  // Servis kapanırken açık veritabanı havuzlarını düzgünce kapat.
-  app.enableShutdownHooks();
+  // Ctrl+C, Electron kapanışı ya da ebeveyn sürecin ölümü: tek kapanış yolu
+  // (havuzlar, tüneller, Java köprüsü kapanır, port serbest kalır).
+  installLifecycle(app, parentPort);
 
   // Ek geliştirme origin'leri virgülle ayrılarak verilebilir
   // (ör. TUKAKA_ALLOWED_ORIGINS=http://127.0.0.1:5273).
@@ -60,7 +63,17 @@ async function bootstrap() {
   // 0 verilirse işletim sistemi boş bir port seçer (paketlenmiş uygulama).
   const requestedPort = Number(process.env.LOCAL_SERVICE_PORT ?? 4317);
 
-  await app.listen(requestedPort, '127.0.0.1');
+  try {
+    await app.listen(requestedPort, '127.0.0.1');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EADDRINUSE') {
+      throw new Error(
+        `Port ${requestedPort} is already in use (another TUKAKA Local Service may still be running).`,
+        { cause: error },
+      );
+    }
+    throw error;
+  }
 
   const { port } = app.getHttpServer().address() as AddressInfo;
 
@@ -78,5 +91,6 @@ bootstrap().catch((error: unknown) => {
     message: error instanceof Error ? error.message : String(error),
   });
 
-  process.exit(1);
+  // Başlamış modülleri (studio.sqlite vb.) kapatıp çık.
+  void shutdown('startup failed', 1);
 });

@@ -10,9 +10,10 @@ const {
   shell,
   utilityProcess,
 } = require('electron');
-const { spawn } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 const crypto = require('crypto');
 const fs = require('fs');
+const netSocket = require('net');
 const path = require('path');
 const { pathToFileURL } = require('url');
 
@@ -38,7 +39,7 @@ if (process.env.TUKAKA_USER_DATA_DIR) {
 
 /**
  * Üretim modu: paketleme betiği `service/` ve `renderer/` klasörlerini bu
- * dosyanın yanına koyar. Geliştirmede bunlar yoktur; servis `pnpm` ile, arayüz
+ * dosyanın yanına koyar. Geliştirmede bunlar yoktur; servis scripts/dev-service.mjs ile, arayüz
  * Vite dev server'dan çalışır.
  */
 const BUNDLED_SERVICE = path.join(__dirname, 'service', 'main.cjs');
@@ -46,7 +47,9 @@ const RENDERER_DIR = path.join(__dirname, 'renderer');
 const isProduction = fs.existsSync(BUNDLED_SERVICE);
 
 const projectRoot = path.resolve(__dirname, '../../..');
-const DEV_SERVICE_PORT = 4317;
+// Geliştirme servisinin portu; aynı anda ikinci bir geliştirme kopyası için
+// TUKAKA_DEV_SERVICE_PORT ile değiştirilebilir.
+const DEV_SERVICE_PORT = Number(process.env.TUKAKA_DEV_SERVICE_PORT) || 4317;
 const DEV_WEB_URL = 'http://127.0.0.1:5173';
 
 /** Üretimde arayüz bu özel protokolden yüklenir (file:// yerine). */
@@ -55,10 +58,26 @@ const APP_HOST = 'tukaka';
 const APP_ORIGIN = `${APP_SCHEME}://${APP_HOST}`;
 
 const SERVICE_START_TIMEOUT_MS = 60_000;
+/** Servisin düzgün kapanması için beklenen süre; sonra süreç ağacı zorla kapatılır. */
+const SERVICE_STOP_TIMEOUT_MS = 6_000;
+/** Önceki (yetim) servisin portu bırakması için beklenen süre. */
+const PORT_RELEASE_TIMEOUT_MS = 10_000;
 
 // Her açılışta yeni bir oturum token'ı üretilir. Local service yalnızca bu
 // token'ı taşıyan istekleri kabul eder; arayüz token'ı preload üzerinden alır.
 const sessionToken = crypto.randomBytes(32).toString('hex');
+
+// Bu açılışın servisi: /health bunu döndürür; böylece portta kalmış eski bir
+// servis bu açılışınkiyle karıştırılmaz.
+const instanceId = crypto.randomUUID();
+
+/** Servise verilen ortak ortam: kimlik ve ebeveyn bekçisi. */
+const serviceIdentityEnv = {
+  TUKAKA_SESSION_TOKEN: sessionToken,
+  TUKAKA_INSTANCE_ID: instanceId,
+  // Servis bu süreç kapandığında (çökme, zorla kapatma dahil) kendini kapatır.
+  TUKAKA_PARENT_PID: String(process.pid),
+};
 
 let mainWindow = null;
 let serviceProcess = null;
@@ -111,7 +130,7 @@ function startBundledService() {
         ...process.env,
         NODE_ENV: 'production',
         LOCAL_SERVICE_PORT: '0',
-        TUKAKA_SESSION_TOKEN: sessionToken,
+        ...serviceIdentityEnv,
         TUKAKA_ALLOWED_ORIGINS: APP_ORIGIN,
         ...javaEnvironment(),
       },
@@ -138,62 +157,130 @@ function startBundledService() {
 
     child.on('exit', (code) => {
       clearTimeout(timer);
-      serviceProcess = null;
+      if (serviceProcess === child) serviceProcess = null;
       reject(new Error(`TUKAKA Local Service exited with code ${code}.`));
       handleServiceExit(code);
     });
   });
 }
 
+/** Portta dinleyen biri var mı? */
+function isPortInUse(port) {
+  return new Promise((resolve) => {
+    const socket = netSocket.connect({ host: '127.0.0.1', port });
+    socket.setTimeout(1000);
+    socket.once('connect', () => {
+      socket.destroy();
+      resolve(true);
+    });
+    socket.once('timeout', () => {
+      socket.destroy();
+      resolve(true);
+    });
+    socket.once('error', () => resolve(false));
+  });
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function readHealth(url) {
+  try {
+    const response = await fetch(`${url}/health`, { signal: AbortSignal.timeout(2000) });
+    return response.ok ? await response.json() : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Geliştirme portu önceki bir çalıştırmadan kalmış bir serviste olabilir.
+ * Servisler ebeveynleri (Electron) kapanınca kendilerini kapattığından kısa
+ * süre beklenir; port hâlâ doluysa ne olduğu açıkça söylenir.
+ */
+async function waitForFreePort(port) {
+  const deadline = Date.now() + PORT_RELEASE_TIMEOUT_MS;
+  let announced = false;
+
+  while (await isPortInUse(port)) {
+    if (!announced) {
+      console.log(`Port ${port} is in use; waiting for the previous Local Service to stop...`);
+      announced = true;
+    }
+
+    if (Date.now() > deadline) {
+      const health = await readHealth(`http://127.0.0.1:${port}`);
+      const owner =
+        health?.service === 'local-service'
+          ? `another TUKAKA Local Service (process ${health.pid ?? 'unknown'}) is still running there — close the other TUKAKA window or end that process`
+          : 'another program is using it';
+
+      throw new Error(`Port ${port} is already in use: ${owner}.`);
+    }
+
+    await sleep(500);
+  }
+}
+
 /**
  * Geliştirme: servis `nest start --watch` ile sabit portta çalışır; böylece
- * tarayıcıdan da aynı servise erişilebilir.
+ * tarayıcıdan da aynı servise erişilebilir. Başlatıcı → nest → node zinciri
+ * oluştuğundan kapatırken tüm süreç ağacı kapatılır (stopLocalService).
  */
 async function startDevService() {
+  await waitForFreePort(DEV_SERVICE_PORT);
+
   console.log('Starting TUKAKA Local Service (development)...');
 
-  serviceProcess = spawn('pnpm', ['--filter', 'local-service', 'start:dev'], {
-    cwd: projectRoot,
-    shell: process.platform === 'win32',
+  // Kabuk ya da pnpm olmadan; başlatıcı nest izleyicisini yönetir ve Electron
+  // zorla kapanırsa izleyiciyi de kapatır (scripts/dev-service.mjs).
+  const child = spawn('node', [path.join(projectRoot, 'apps/local-service/scripts/dev-service.mjs')], {
+    cwd: path.join(projectRoot, 'apps/local-service'),
     windowsHide: true,
+    // POSIX: ayrı süreç grubu; kapatırken grubun tamamına sinyal gönderilir.
+    detached: process.platform !== 'win32',
     stdio: ['ignore', 'pipe', 'pipe'],
     env: {
       ...process.env,
       LOCAL_SERVICE_PORT: String(DEV_SERVICE_PORT),
-      TUKAKA_SESSION_TOKEN: sessionToken,
+      ...serviceIdentityEnv,
     },
   });
 
-  serviceProcess.stdout.on('data', (data) => process.stdout.write(`[Local Service] ${data}`));
-  serviceProcess.stderr.on('data', (data) => process.stderr.write(`[Local Service] ${data}`));
-  serviceProcess.on('error', (error) => console.error('Local Service process error:', error));
-  serviceProcess.on('exit', (code) => {
-    serviceProcess = null;
-    handleServiceExit(code);
+  serviceProcess = child;
+
+  child.stdout.on('data', (data) => process.stdout.write(`[Local Service] ${data}`));
+  child.stderr.on('data', (data) => process.stderr.write(`[Local Service] ${data}`));
+  child.on('error', (error) => console.error('Local Service process error:', error));
+  child.on('exit', (code, signal) => {
+    if (serviceProcess === child) serviceProcess = null;
+    handleServiceExit(code ?? signal);
   });
 
   const url = `http://127.0.0.1:${DEV_SERVICE_PORT}`;
   const deadline = Date.now() + SERVICE_START_TIMEOUT_MS;
 
   while (Date.now() < deadline) {
-    try {
-      const response = await fetch(`${url}/health`);
-      if (response.ok) return url;
-    } catch {
-      // Servis henüz başlamamış olabilir.
+    // Yalnızca bu açılışın servisi kabul edilir.
+    const health = await readHealth(url);
+    if (health?.instance === instanceId) return url;
+
+    if (!serviceProcess) {
+      throw new Error('TUKAKA Local Service exited during startup. See the terminal output.');
     }
 
-    await new Promise((resolve) => setTimeout(resolve, 1000));
+    await sleep(500);
   }
 
   throw new Error('TUKAKA Local Service could not be started within 60 seconds.');
 }
 
 function handleServiceExit(code) {
+  if (quitting) return;
+
   console.log(`Local Service exited with code: ${code}`);
 
   // Uygulama çalışırken servis beklenmedik şekilde kapandıysa kullanıcıyı uyar.
-  if (!quitting && serviceUrl) {
+  if (serviceUrl) {
     dialog.showErrorBox(
       'TUKAKA Local Service stopped',
       'The local database service stopped unexpectedly. The application will now close.',
@@ -202,12 +289,74 @@ function handleServiceExit(code) {
   }
 }
 
-function stopLocalService() {
-  if (!serviceProcess) return;
+/** Sürecin ve tüm alt süreçlerinin (başlatıcı → nest → node → java) zorla kapatılması. */
+function killProcessTree(child) {
+  if (!child?.pid || child.exitCode !== null) return;
 
-  console.log('Stopping TUKAKA Local Service...');
-  serviceProcess.kill();
+  if (process.platform === 'win32') {
+    spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], {
+      windowsHide: true,
+      stdio: 'ignore',
+    });
+    return;
+  }
+
+  try {
+    // detached ile başlatıldı: negatif pid süreç grubunun tamamıdır.
+    process.kill(-child.pid, 'SIGKILL');
+  } catch {
+    child.kill('SIGKILL');
+  }
+}
+
+/**
+ * Servisi düzgünce kapatır (havuzlar, Java köprüsü, studio.sqlite kapanır ve
+ * port serbest kalır); süresinde kapanmazsa süreç ağacını zorla kapatır.
+ */
+async function stopLocalService() {
+  const child = serviceProcess;
+  if (!child) return;
+
   serviceProcess = null;
+  console.log('Stopping TUKAKA Local Service...');
+
+  if (isProduction) {
+    // utilityProcess: kapanış mesajı, sonra çıkışı bekle.
+    const exited = new Promise((resolve) => child.once('exit', resolve));
+    child.postMessage({ type: 'shutdown' });
+
+    const stopped = await Promise.race([
+      exited.then(() => true),
+      sleep(SERVICE_STOP_TIMEOUT_MS).then(() => false),
+    ]);
+
+    if (!stopped) child.kill();
+    console.log('TUKAKA Local Service stopped.');
+    return;
+  }
+
+  // Geliştirme: servise kapanmasını söyle, portun boşalmasını bekle.
+  if (serviceUrl) {
+    try {
+      await fetch(`${serviceUrl}/internal/shutdown`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${sessionToken}` },
+        signal: AbortSignal.timeout(2000),
+      });
+    } catch {
+      // Servis zaten kapanmış olabilir.
+    }
+
+    const deadline = Date.now() + SERVICE_STOP_TIMEOUT_MS;
+    while (Date.now() < deadline && (await isPortInUse(DEV_SERVICE_PORT))) {
+      await sleep(200);
+    }
+  }
+
+  // nest --watch servis kapandıktan sonra da izlemeye devam eder; başlatıcı,
+  // izleyici ve kalan her şey kapatılır.
+  killProcessTree(child);
+  console.log('TUKAKA Local Service stopped.');
 }
 
 // ---------------------------------------------------------------------------
@@ -507,17 +656,32 @@ if (!app.requestSingleInstanceLock()) {
     } catch (error) {
       console.error(error);
       dialog.showErrorBox('TUKAKA Startup Error', error.message);
-      quitting = true;
-      stopLocalService();
       app.quit();
     }
   });
 }
 
-app.on('before-quit', () => {
+// Çıkışta servis düzgünce kapatılana kadar beklenir, sonra uygulama kapanır.
+let serviceStopped = false;
+
+app.on('before-quit', (event) => {
   quitting = true;
-  stopLocalService();
+  if (serviceStopped) return;
+
+  event.preventDefault();
+
+  void stopLocalService()
+    .catch((error) => console.error('Local Service shutdown failed:', error))
+    .finally(() => {
+      serviceStopped = true;
+      app.quit();
+    });
 });
+
+// Terminalde Ctrl+C (geliştirme) ya da sistemden kapatma: aynı düzgün çıkış.
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+  process.on(signal, () => app.quit());
+}
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
