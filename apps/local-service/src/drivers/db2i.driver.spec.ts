@@ -1,7 +1,7 @@
 import type { DatabaseColumn } from '@tukaka/contracts';
 
 import { Db2iDriver, db2iJdbcConfig } from './db2i.driver';
-import type { JdbcBridge } from './jdbc/jdbc-bridge';
+import { explainBridgeError, type JdbcBridge } from './jdbc/jdbc-bridge';
 import { db2iDialect, renderStatement } from './sql-dialects';
 import { buildRowChangeStatements } from './table-data/row-changes';
 import { buildTableDataQuery } from './table-data/table-data-query';
@@ -62,6 +62,22 @@ describe('IBM i (Db2 for i) support', () => {
     });
     expect(db2iJdbcConfig(profile({ port: 9471, database: '' })).url).toBe(
       'jdbc:as400://pub400.example.com',
+    );
+  });
+
+  it('rejects Telnet and other non-database IBM i ports with a clear message', () => {
+    expect(() => db2iJdbcConfig(profile({ port: 23 }))).toThrow(/5250 Telnet.*8471/);
+    expect(() => db2iJdbcConfig(profile({ port: 449 }))).toThrow(/port mapper/);
+  });
+
+  it('explains handshake failures from a server that is not an IBM i host server', () => {
+    const raw =
+      'java.lang.NegativeArraySizeException: -186369\n    at com.ibm.as400.access.AS400XChgRandSeedReplyDS.read(AS400XChgRandSeedReplyDS.java:71)';
+    const message = explainBridgeError(raw);
+    expect(message).toMatch(/did not answer like an IBM i host server/);
+    expect(message).toMatch(/Details: java.lang.NegativeArraySizeException: -186369$/);
+    expect(explainBridgeError('[SQL0204] T in MYLIB type *FILE not found.')).toBe(
+      '[SQL0204] T in MYLIB type *FILE not found.',
     );
   });
 

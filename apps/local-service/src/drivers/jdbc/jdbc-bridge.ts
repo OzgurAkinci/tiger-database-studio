@@ -13,6 +13,25 @@ export interface JdbcQueryResult {
   statementCount: number;
 }
 
+/**
+ * jt400 bağlantı el sıkışmasında karşı taraf IBM i host sunucusu gibi yanıt
+ * vermezse (yanlış port, araya giren proxy) anlamsız iç hatalar oluşur.
+ */
+const HANDSHAKE_FAILURE = /AS400X?ChgRandSeedReplyDS|AS400StrSvrReplyDS|AS400XChgRandSeed/;
+
+export function explainBridgeError(message: string): string {
+  if (HANDSHAKE_FAILURE.test(message)) {
+    return (
+      'The server did not answer like an IBM i host server (connection handshake failed). ' +
+      'Check the host and port: the database host server uses 8471 (9471 with TLS); ' +
+      '23 and 992 are Telnet ports. ' +
+      `Details: ${message.split('\n')[0]}`
+    );
+  }
+
+  return message;
+}
+
 export class JdbcBridgeError extends Error {
   constructor(
     message: string,
@@ -147,7 +166,8 @@ export class JdbcBridge {
       child.stderr.setEncoding('utf8');
       child.stderr.on('data', (data: string) => {
         for (const line of data.split('\n').filter(Boolean)) {
-          this.logger.debug(`[java] ${line}`);
+          // Köprü stderr'e yalnızca hata ayrıntısı ve sürücü uyarıları yazar.
+          this.logger.warn(`[java] ${line.trimEnd()}`);
         }
       });
 
@@ -183,7 +203,7 @@ export class JdbcBridge {
         } else {
           pending.reject(
             new JdbcBridgeError(
-              message.error?.message ?? 'Unknown JDBC error.',
+              explainBridgeError(message.error?.message ?? 'Unknown JDBC error.'),
               message.error?.sqlState ?? null,
               message.error?.code ?? null,
             ),

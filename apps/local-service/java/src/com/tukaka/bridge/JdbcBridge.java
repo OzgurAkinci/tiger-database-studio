@@ -115,7 +115,26 @@ public final class JdbcBridge {
     private static Map<String, Object> describe(Throwable error) {
         Map<String, Object> details = new LinkedHashMap<>();
         String message = error.getMessage();
-        details.put("message", message != null ? message : error.getClass().getName());
+        boolean expected = error instanceof SQLException
+            || error instanceof IllegalStateException
+            || error instanceof IllegalArgumentException
+            || error instanceof java.io.IOException;
+        if (expected && message != null && !message.isEmpty()) {
+            details.put("message", message);
+        } else {
+            // SQL dışı hatalarda (ör. NegativeArraySizeException: "-186369") mesaj tek
+            // başına anlamsızdır: tür ve hatanın oluştuğu yer de gönderilir.
+            StringBuilder text = new StringBuilder(error.getClass().getName());
+            if (message != null && !message.isEmpty()) text.append(": ").append(message);
+            StackTraceElement[] frames = error.getStackTrace();
+            for (int i = 0; i < Math.min(4, frames.length); i++) {
+                text.append("\n    at ").append(frames[i]);
+            }
+            details.put("message", text.toString());
+            // Tam yığın izi servis günlüğüne düşer.
+            System.err.println("[bridge] request failed:");
+            error.printStackTrace(System.err);
+        }
         if (error instanceof SQLException) {
             details.put("sqlState", ((SQLException) error).getSQLState());
             details.put("code", ((SQLException) error).getErrorCode());

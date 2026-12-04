@@ -37,6 +37,19 @@ export interface Db2iJdbcConfig {
 }
 
 /**
+ * Veritabanı host sunucusu olmayan, sık karıştırılan IBM i portları. Bunlara
+ * bağlanınca jt400 el sıkışmada anlamsız bir hata verir (ör. Telnet yanıtını
+ * uzunluk sanıp NegativeArraySizeException).
+ */
+const WRONG_PORTS: Record<number, string> = {
+  23: '5250 Telnet (green screen)',
+  992: '5250 Telnet over TLS',
+  446: 'DRDA (used by Db2 Connect, not by jt400)',
+  448: 'DRDA over TLS',
+  449: 'the host server port mapper',
+};
+
+/**
  * jt400 JDBC URL'si ve bağlantı özellikleri.
  *
  * `database` alanı varsayılan kütüphanedir (SQL şeması). Port varsayılandaysa
@@ -45,6 +58,15 @@ export interface Db2iJdbcConfig {
 export function db2iJdbcConfig(connection: ConnectionProfile): Db2iJdbcConfig {
   if (!connection.host) {
     throw new Error('Invalid IBM i connection configuration: host is required.');
+  }
+
+  const wrongPort = connection.port ? WRONG_PORTS[connection.port] : undefined;
+
+  if (wrongPort) {
+    throw new Error(
+      `Port ${connection.port} is ${wrongPort}, not the database host server. ` +
+        'Use the default 8471 (9471 with TLS); jt400 then finds the server through the port mapper.',
+    );
   }
 
   const secure = ['require', 'verify-ca', 'verify-full'].includes(connection.ssl_mode);
