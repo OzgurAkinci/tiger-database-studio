@@ -70,6 +70,34 @@ describe('IBM i (Db2 for i) support', () => {
     expect(() => db2iJdbcConfig(profile({ port: 449 }))).toThrow(/port mapper/);
   });
 
+  it('reads columns and key flags without EXISTS in the select list', async () => {
+    const { bridge, calls } = fakeBridge([
+      {
+        columns: [],
+        rows: [
+          { name: 'ID', dataType: 'INTEGER', nullable: 'N', defaultValue: null, position: 1, isPrimaryKey: 1, isForeignKey: 0 },
+          { name: 'NAME', dataType: 'VARCHAR(50)', nullable: 'Y', defaultValue: null, position: 2, isPrimaryKey: 0, isForeignKey: 0 },
+        ],
+        truncated: false,
+        affected: 0,
+        statementCount: 1,
+      },
+    ]);
+    const driver = new Db2iDriver(bridge);
+
+    const columns = await driver.getColumns(profile(), 'secret', 'RU920B', 'CUSTOMERS');
+
+    expect(columns.map((column) => [column.name, column.isPrimaryKey, column.nullable])).toEqual([
+      ['ID', true, false],
+      ['NAME', false, true],
+    ]);
+
+    const query = calls.find((call) => call.op === 'query')!.payload;
+    // Db2 for i, SELECT listesindeki EXISTS'i SQL0104 ile reddeder.
+    expect(String(query.sql)).not.toMatch(/EXISTS/i);
+    expect(query.params).toEqual(['RU920B', 'CUSTOMERS', 'RU920B', 'CUSTOMERS']);
+  });
+
   it('explains handshake failures from a server that is not an IBM i host server', () => {
     const raw =
       'java.lang.NegativeArraySizeException: -186369\n    at com.ibm.as400.access.AS400XChgRandSeedReplyDS.read(AS400XChgRandSeedReplyDS.java:71)';

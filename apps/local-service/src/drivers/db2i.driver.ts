@@ -259,6 +259,8 @@ export class Db2iDriver implements DatabaseDriver {
     schema: string,
     table: string,
   ): Promise<DatabaseColumn[]> {
+    // Db2 for i SELECT listesinde EXISTS kabul etmez (SQL0104); anahtar
+    // kolonları gruplanmış bir alt sorgudan LEFT JOIN ile alınır.
     const rows = await this.rows<Row>(
       connection,
       password,
@@ -276,27 +278,25 @@ export class Db2iDriver implements DatabaseDriver {
           c.IS_NULLABLE AS "nullable",
           c.COLUMN_DEFAULT AS "defaultValue",
           c.ORDINAL_POSITION AS "position",
-          CASE WHEN EXISTS (
-            SELECT 1 FROM QSYS2.SYSCST k
-            JOIN QSYS2.SYSKEYCST kc
-              ON kc.CONSTRAINT_SCHEMA = k.CONSTRAINT_SCHEMA AND kc.CONSTRAINT_NAME = k.CONSTRAINT_NAME
-            WHERE k.CONSTRAINT_TYPE = 'PRIMARY KEY'
-              AND k.TABLE_SCHEMA = c.TABLE_SCHEMA AND k.TABLE_NAME = c.TABLE_NAME
-              AND kc.COLUMN_NAME = c.COLUMN_NAME
-          ) THEN 1 ELSE 0 END AS "isPrimaryKey",
-          CASE WHEN EXISTS (
-            SELECT 1 FROM QSYS2.SYSCST k
-            JOIN QSYS2.SYSKEYCST kc
-              ON kc.CONSTRAINT_SCHEMA = k.CONSTRAINT_SCHEMA AND kc.CONSTRAINT_NAME = k.CONSTRAINT_NAME
-            WHERE k.CONSTRAINT_TYPE = 'FOREIGN KEY'
-              AND k.TABLE_SCHEMA = c.TABLE_SCHEMA AND k.TABLE_NAME = c.TABLE_NAME
-              AND kc.COLUMN_NAME = c.COLUMN_NAME
-          ) THEN 1 ELSE 0 END AS "isForeignKey"
+          COALESCE(kx.IS_PK, 0) AS "isPrimaryKey",
+          COALESCE(kx.IS_FK, 0) AS "isForeignKey"
         FROM QSYS2.SYSCOLUMNS c
+        LEFT JOIN (
+          SELECT
+            kc.COLUMN_NAME,
+            MAX(CASE WHEN k.CONSTRAINT_TYPE = 'PRIMARY KEY' THEN 1 ELSE 0 END) AS IS_PK,
+            MAX(CASE WHEN k.CONSTRAINT_TYPE = 'FOREIGN KEY' THEN 1 ELSE 0 END) AS IS_FK
+          FROM QSYS2.SYSCST k
+          JOIN QSYS2.SYSKEYCST kc
+            ON kc.CONSTRAINT_SCHEMA = k.CONSTRAINT_SCHEMA AND kc.CONSTRAINT_NAME = k.CONSTRAINT_NAME
+          WHERE k.TABLE_SCHEMA = ? AND k.TABLE_NAME = ?
+            AND k.CONSTRAINT_TYPE IN ('PRIMARY KEY', 'FOREIGN KEY')
+          GROUP BY kc.COLUMN_NAME
+        ) kx ON kx.COLUMN_NAME = c.COLUMN_NAME
         WHERE c.TABLE_SCHEMA = ? AND c.TABLE_NAME = ?
         ORDER BY c.ORDINAL_POSITION
       `,
-      [schema, table],
+      [schema, table, schema, table],
     );
 
     return rows.map((row) => ({
