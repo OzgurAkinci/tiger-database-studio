@@ -18,6 +18,11 @@ export interface QueryTab {
   id: string;
   title: string;
   connectionId: string | null;
+  /**
+   * Varsayılan şema: seçiliyse nitelenmemiş tablo adları bu şemada aranır.
+   * null: bağlantının kendi varsayılanı.
+   */
+  schema: string | null;
   sql: string;
   /** Kayıtlı sorgudan açıldıysa ya da kaydedildiyse kimliği. */
   savedQueryId: string | null;
@@ -61,7 +66,7 @@ type PersistedTab =
   | Pick<
       QueryTab,
       'kind' | 'id' | 'title' | 'connectionId' | 'sql' | 'savedQueryId' | 'savedSql'
-    >
+    > & { schema?: string | null }
   | Pick<
       TableTab,
       'kind' | 'id' | 'connectionId' | 'schema' | 'table' | 'tableType' | 'view'
@@ -82,6 +87,7 @@ function createQueryTab(
     kind: 'query',
     id: newId(),
     connectionId: null,
+    schema: null,
     sql: '',
     savedQueryId: null,
     savedSql: null,
@@ -144,6 +150,7 @@ function persist(tabs: WorkspaceTab[], activeTabId: string | null) {
             id: tab.id,
             title: tab.title,
             connectionId: tab.connectionId,
+            schema: tab.schema,
             sql: tab.sql,
             savedQueryId: tab.savedQueryId,
             savedSql: tab.savedSql,
@@ -376,6 +383,7 @@ export function useWorkspaceTabs(settings: AppSettings) {
         const result = await connectionsApi.executeQuery(tab.connectionId, {
           sql,
           queryId,
+          ...(tab.schema ? { schema: tab.schema } : {}),
           maxRows: settings.maxRows,
           timeoutMs: settings.timeoutSeconds * 1000,
         });
@@ -423,7 +431,7 @@ export function useWorkspaceTabs(settings: AppSettings) {
       updateQueryTab(tabId, { explaining: true, panel: 'plan', planError: null });
 
       try {
-        const plan = await connectionsApi.explain(tab.connectionId, sql);
+        const plan = await connectionsApi.explain(tab.connectionId, sql, tab.schema);
         updateQueryTab(tabId, { plan, planError: null });
       } catch (error) {
         updateQueryTab(tabId, {
@@ -467,7 +475,7 @@ export function useWorkspaceTabs(settings: AppSettings) {
         )
         .map((tab) =>
           tab.kind === 'query' && tab.connectionId === connectionId
-            ? { ...tab, connectionId: null }
+            ? { ...tab, connectionId: null, schema: null }
             : tab,
         );
 

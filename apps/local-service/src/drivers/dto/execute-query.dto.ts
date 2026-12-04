@@ -46,4 +46,13 @@ export class ExecuteQueryDto {
   @IsOptional()
   @IsUUID()
   queryId?: string;
+
+  /**
+   * Varsayılan şema: nitelenmemiş tablo adları bu şemada aranır.
+   */
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(256)
+  schema?: string;
 }

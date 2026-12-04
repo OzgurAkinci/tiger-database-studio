@@ -36,6 +36,7 @@ export class ConnectionQueryService {
     const options: QueryOptions = {
       maxRows: dto.maxRows ?? DEFAULT_QUERY_OPTIONS.maxRows,
       timeoutMs: dto.timeoutMs ?? DEFAULT_QUERY_OPTIONS.timeoutMs,
+      schema: dto.schema,
       onCancelAvailable: handle
         ? (cancel) => handle.setCancel(cancel)
         : undefined,

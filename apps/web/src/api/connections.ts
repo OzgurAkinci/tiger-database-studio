@@ -114,10 +114,10 @@ export const connectionsApi = {
   getErDiagram: (id: string, schema: string) =>
     request<ErDiagramResponse>(`/connections/${id}/schemas/${enc(schema)}/er`),
 
-  explain: (id: string, sql: string) =>
+  explain: (id: string, sql: string, schema?: string | null) =>
     request<ExplainResponse>(`/connections/${id}/explain`, {
       method: 'POST',
-      ...jsonBody({ sql }),
+      ...jsonBody({ sql, ...(schema ? { schema } : {}) }),
     }),
 
   forgetSshHostKey: (host: string, port: number) =>

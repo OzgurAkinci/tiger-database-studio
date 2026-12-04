@@ -246,6 +246,8 @@ export class JdbcBridge {
     maxRows?: number;
     timeoutSeconds?: number;
     queryId?: string;
+    /** Varsayılan şema (JDBC setSchema); sorgudan sonra geri alınır. */
+    schema?: string;
   }) {
     return this.request<JdbcQueryResult>('query', options);
   }

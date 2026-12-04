@@ -116,7 +116,7 @@ export class SchemaObjectsService {
       await this.contextService.resolve(connectionId);
 
     try {
-      const plan = await driver.explain(connection, password, dto.sql);
+      const plan = await driver.explain(connection, password, dto.sql, dto.schema);
 
       return { success: true, connectionId, ...plan };
     } catch (error) {

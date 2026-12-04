@@ -191,7 +191,20 @@ export class OracleDriver implements DatabaseDriver {
 
     const startedAt = performance.now();
 
+    // Varsayılan şema oturum ayarıdır; bağlantı havuza dönmeden geri alınır.
+    let originalSchema: string | null = null;
+
     try {
+      if (options.schema) {
+        const current = await conn.execute<[string]>(
+          "SELECT SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA') FROM DUAL",
+        );
+        originalSchema = current.rows?.[0]?.[0] ?? connection.username ?? null;
+        await conn.execute(
+          `ALTER SESSION SET CURRENT_SCHEMA = ${this.dialect.quoteIdentifier(options.schema)}`,
+        );
+      }
+
       let last: QueryResult | null = null;
       let affectedTotal = 0;
 
@@ -246,6 +259,16 @@ export class OracleDriver implements DatabaseDriver {
       throw error;
     } finally {
       active = false;
+
+      if (!drop && originalSchema) {
+        await conn
+          .execute(
+            `ALTER SESSION SET CURRENT_SCHEMA = ${this.dialect.quoteIdentifier(originalSchema)}`,
+          )
+          .catch(() => {
+            drop = true;
+          });
+      }
 
       if (drop) {
         await conn.close({ drop: true }).catch(() => undefined);
@@ -618,6 +641,7 @@ export class OracleDriver implements DatabaseDriver {
     connection: ConnectionProfile,
     password: string | null,
     sql: string,
+    schema?: string,
   ): Promise<ExplainResult> {
     const statements = splitOracleScript(sql);
 
@@ -631,7 +655,19 @@ export class OracleDriver implements DatabaseDriver {
     return this.withConnection(connection, password, async (conn) => {
       conn.callTimeout = 30_000;
 
+      let originalSchema: string | null = null;
+
       try {
+        if (schema) {
+          const current = await conn.execute<[string]>(
+            "SELECT SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA') FROM DUAL",
+          );
+          originalSchema = current.rows?.[0]?.[0] ?? connection.username ?? null;
+          await conn.execute(
+            `ALTER SESSION SET CURRENT_SCHEMA = ${this.dialect.quoteIdentifier(schema)}`,
+          );
+        }
+
         // EXPLAIN PLAN sorguyu ÇALIŞTIRMAZ; yalnızca planı PLAN_TABLE'a yazar.
         await conn.execute(
           `EXPLAIN PLAN SET STATEMENT_ID = '${statementId}' FOR ${stripTrailingSemicolons(statements[0])}`,
@@ -666,6 +702,14 @@ export class OracleDriver implements DatabaseDriver {
       } finally {
         // PLAN_TABLE'a yazılan satırları geri al.
         await conn.rollback().catch(() => undefined);
+
+        if (originalSchema) {
+          await conn
+            .execute(
+              `ALTER SESSION SET CURRENT_SCHEMA = ${this.dialect.quoteIdentifier(originalSchema)}`,
+            )
+            .catch(() => conn.close({ drop: true }).catch(() => undefined));
+        }
       }
     });
   }

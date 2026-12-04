@@ -44,6 +44,13 @@ export class ExplainDto {
   @IsNotEmpty()
   @MaxLength(100000)
   sql!: string;
+
+  /** Varsayılan şema (bkz. ExecuteQueryDto.schema). */
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(256)
+  schema?: string;
 }
 
 export class RoutineDefinitionDto {

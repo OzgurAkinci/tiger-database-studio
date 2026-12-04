@@ -126,6 +126,21 @@ describe('IBM i (Db2 for i) support', () => {
     expect(typeof queries[0].queryId).toBe('string');
   });
 
+  it('passes the default schema to every statement', async () => {
+    const { bridge, calls } = fakeBridge();
+    const driver = new Db2iDriver(bridge);
+
+    await driver.executeQuery(profile(), 'secret', 'SELECT 1 FROM T;\nSELECT 2 FROM U;', [], {
+      maxRows: 10,
+      timeoutMs: 1000,
+      schema: 'SALES',
+    });
+
+    const queries = calls.filter((call) => call.op === 'query').map((call) => call.payload);
+    expect(queries).toHaveLength(2);
+    expect(queries.every((query) => query.schema === 'SALES')).toBe(true);
+  });
+
   it('keeps SQL PL blocks together and strips the final semicolon', async () => {
     const { bridge, calls } = fakeBridge();
     const driver = new Db2iDriver(bridge);

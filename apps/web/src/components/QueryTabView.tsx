@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -15,6 +15,7 @@ import {
 import type {
   CompletionMetadata,
   ConnectionProfile,
+  DatabaseSchema,
 } from '@tukaka/contracts';
 
 import { isDirty, type QueryTab } from '../hooks/useWorkspaceTabs';
@@ -28,6 +29,10 @@ interface QueryTabViewProps {
   tab: QueryTab;
   connections: ConnectionProfile[];
   completion: CompletionMetadata | null;
+  /** Seçili bağlantının şemaları (henüz yüklenmediyse undefined). */
+  schemas: DatabaseSchema[] | undefined;
+  schemasLoading: boolean;
+  onLoadSchemas: () => void;
   onChange: (patch: Partial<QueryTab>) => void;
   onRun: (sql?: string) => void;
   onExplain: (sql?: string) => void;
@@ -40,6 +45,9 @@ export default function QueryTabView({
   tab,
   connections,
   completion,
+  schemas,
+  schemasLoading,
+  onLoadSchemas,
   onChange,
   onRun,
   onExplain,
@@ -49,6 +57,21 @@ export default function QueryTabView({
 }: QueryTabViewProps) {
   const connection = connections.find((item) => item.id === tab.connectionId);
   const result = tab.result;
+
+  // Otomatik tamamlama da nitelenmemiş adları seçili şemada arar.
+  const editorCompletion = useMemo(
+    () =>
+      completion && tab.schema
+        ? { ...completion, defaultSchema: tab.schema }
+        : completion,
+    [completion, tab.schema],
+  );
+
+  // Kayıtlı seçim, liste yüklenmeden önce de görünsün.
+  const schemaOptions = useMemo(() => {
+    const names = (schemas ?? []).map((schema) => schema.name);
+    return tab.schema && !names.includes(tab.schema) ? [tab.schema, ...names] : names;
+  }, [schemas, tab.schema]);
 
   const handleSqlChange = useCallback(
     (sql: string) => onChange({ sql }),
@@ -76,7 +99,7 @@ export default function QueryTabView({
           <select
             value={tab.connectionId ?? ''}
             onChange={(event) =>
-              onChange({ connectionId: event.target.value || null })
+              onChange({ connectionId: event.target.value || null, schema: null })
             }
             aria-label="Connection"
             className="px-3 py-1.5 rounded border border-(--c-303541) bg-(--c-1c2029) text-xs text-gray-200 outline-none"
@@ -88,6 +111,31 @@ export default function QueryTabView({
               </option>
             ))}
           </select>
+
+          {connection && (
+            <select
+              value={tab.schema ?? ''}
+              onFocus={() => {
+                if (!schemas) onLoadSchemas();
+              }}
+              onMouseDown={() => {
+                if (!schemas) onLoadSchemas();
+              }}
+              onChange={(event) => onChange({ schema: event.target.value || null })}
+              aria-label="Default schema"
+              title="Default schema: unqualified table names in this tab resolve to this schema"
+              className="max-w-48 px-3 py-1.5 rounded border border-(--c-303541) bg-(--c-1c2029) text-xs text-gray-200 outline-none"
+            >
+              <option value="">
+                {schemasLoading ? 'Loading schemas…' : 'Default schema'}
+              </option>
+              {schemaOptions.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          )}
 
           {tab.connectionId && !connection && (
             <span className="text-[11px] text-amber-400">
@@ -171,7 +219,7 @@ export default function QueryTabView({
           value={tab.sql}
           onChange={handleSqlChange}
           databaseType={connection?.type ?? null}
-          completion={completion}
+          completion={editorCompletion}
           onRun={handleEditorRun}
           onExplain={handleEditorExplain}
           onSave={onSave}

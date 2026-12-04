@@ -304,7 +304,15 @@ export class MySqlDriver implements DatabaseDriver {
       });
     }
 
+    // Varsayılan şema bağlantının oturumunu değiştirir; sonunda geri alınır.
+    let schemaChanged = false;
+
     try {
+      if (options.schema && options.schema !== connection.database) {
+        schemaChanged = true;
+        await poolConnection.query(`USE ${this.dialect.quoteIdentifier(options.schema)}`);
+      }
+
       const [result, fields] = await poolConnection.query(
         { sql, timeout: options.timeoutMs },
         parameters as any[],
@@ -359,6 +367,20 @@ export class MySqlDriver implements DatabaseDriver {
         await poolConnection.query('ROLLBACK').catch(() => {
           destroyConnection = true;
         });
+      }
+
+      if (!destroyConnection && schemaChanged) {
+        // Havuza dönen bağlantı profildeki veritabanında olmalı; profil
+        // veritabanı yoksa (USE geri alınamaz) bağlantı kapatılır.
+        if (connection.database) {
+          await poolConnection
+            .query(`USE ${this.dialect.quoteIdentifier(connection.database)}`)
+            .catch(() => {
+              destroyConnection = true;
+            });
+        } else {
+          destroyConnection = true;
+        }
       }
 
       if (destroyConnection) {
@@ -725,6 +747,7 @@ export class MySqlDriver implements DatabaseDriver {
     connection: ConnectionProfile,
     password: string | null,
     sql: string,
+    schema?: string,
   ): Promise<ExplainResult> {
     // Havuz `multipleStatements` ile açılır; EXPLAIN'e ikinci bir ifade
     // eklenip çalıştırılmasını önlemek için tek ifade şartı koşulur.
@@ -734,19 +757,36 @@ export class MySqlDriver implements DatabaseDriver {
       throw new Error('EXPLAIN supports exactly one statement.');
     }
 
-    return this.withConnection(connection, password, async (poolConnection) => {
-      const [rows] = await poolConnection.query({
-        sql: `EXPLAIN FORMAT=JSON ${stripTrailingSemicolons(statements[0])}`,
-        timeout: 30_000,
-      });
+    if (schema && schema !== connection.database) {
+      // USE bağlantıyı değiştirir; plan ayrı, tek kullanımlık bir bağlantıda alınır.
+      const pool = await this.getPool(connection, password);
+      const poolConnection = await pool.getConnection();
 
-      const raw = (rows as Array<Record<string, string>>)[0]?.EXPLAIN ?? '{}';
+      try {
+        await poolConnection.query(`USE ${this.dialect.quoteIdentifier(schema)}`);
+        return await this.explainOn(poolConnection, statements[0]);
+      } finally {
+        poolConnection.destroy();
+      }
+    }
 
-      return {
-        nodes: [mysqlPlanToNode(JSON.parse(raw) as Record<string, unknown>)],
-        raw: JSON.stringify(JSON.parse(raw), null, 2),
-      };
+    return this.withConnection(connection, password, (poolConnection) =>
+      this.explainOn(poolConnection, statements[0]),
+    );
+  }
+
+  private async explainOn(poolConnection: PoolConnection, statement: string): Promise<ExplainResult> {
+    const [rows] = await poolConnection.query({
+      sql: `EXPLAIN FORMAT=JSON ${stripTrailingSemicolons(statement)}`,
+      timeout: 30_000,
     });
+
+    const raw = (rows as Array<Record<string, string>>)[0]?.EXPLAIN ?? '{}';
+
+    return {
+      nodes: [mysqlPlanToNode(JSON.parse(raw) as Record<string, unknown>)],
+      raw: JSON.stringify(JSON.parse(raw), null, 2),
+    };
   }
 
   async executeInTransaction(

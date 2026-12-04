@@ -172,6 +172,7 @@ export class Db2iDriver implements DatabaseDriver {
         maxRows: options.maxRows,
         timeoutSeconds: Math.max(1, Math.ceil(options.timeoutMs / 1000)),
         queryId: currentQueryId,
+        schema: options.schema,
       });
 
       affected += result.affected;

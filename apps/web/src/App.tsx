@@ -706,6 +706,15 @@ function App() {
                     completion={
                       tab.connectionId ? (completion[tab.connectionId] ?? null) : null
                     }
+                    schemas={
+                      tab.connectionId ? explorer.schemas[tab.connectionId] : undefined
+                    }
+                    schemasLoading={
+                      tab.connectionId ? Boolean(explorer.loading[tab.connectionId]) : false
+                    }
+                    onLoadSchemas={() => {
+                      if (tab.connectionId) void explorer.loadSchemas(tab.connectionId);
+                    }}
                     onChange={(patch) => workspace.updateQueryTab(tab.id, patch)}
                     onRun={(sql) => void workspace.runQuery(tab.id, sql)}
                     onExplain={(sql) => void workspace.explainQuery(tab.id, sql)}

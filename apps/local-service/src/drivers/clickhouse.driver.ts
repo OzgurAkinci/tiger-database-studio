@@ -77,25 +77,52 @@ export class ClickHouseDriver implements DatabaseDriver {
 
   private readonly clients = new PoolRegistry<ClickHouseClient>((client) => client.close());
 
-  private getClient(connection: ConnectionProfile, password: string | null) {
-    return this.clients.get(connection, password, async () => {
-      if (!connection.host || !connection.port) {
-        throw new Error('Invalid ClickHouse connection configuration.');
-      }
+  /** Varsayılan şema (veritabanı) başına ayrı HTTP istemcileri. */
+  private readonly schemaClients = new PoolRegistry<ClickHouseClient>((client) =>
+    client.close(),
+  );
 
-      // HTTP arayüzü: SSL kapalı/tercihli ise http, zorunlu ise https.
-      const protocol = ['require', 'verify-ca', 'verify-full'].includes(connection.ssl_mode)
-        ? 'https'
-        : 'http';
+  /**
+   * ClickHouse'ta veritabanı istek başına değil istemci başına verilir;
+   * profildekinden farklı bir varsayılan veritabanı için ayrı istemci tutulur.
+   */
+  private getClient(connection: ConnectionProfile, password: string | null, database?: string) {
+    const profileDatabase = connection.database || 'default';
 
-      return createClient({
-        url: `${protocol}://${connection.host}:${connection.port}`,
-        username: connection.username ?? 'default',
-        password: password ?? '',
-        database: connection.database || 'default',
-        request_timeout: 600_000,
-        application: 'TUKAKA Database Studio',
-      });
+    if (!database || database === profileDatabase) {
+      return this.clients.get(connection, password, async () =>
+        this.createClient(connection, password, profileDatabase),
+      );
+    }
+
+    return this.schemaClients.get(
+      { ...connection, id: `${connection.id}#${database}`, database },
+      password,
+      async () => this.createClient(connection, password, database),
+    );
+  }
+
+  private createClient(
+    connection: ConnectionProfile,
+    password: string | null,
+    database: string,
+  ): ClickHouseClient {
+    if (!connection.host || !connection.port) {
+      throw new Error('Invalid ClickHouse connection configuration.');
+    }
+
+    // HTTP arayüzü: SSL kapalı/tercihli ise http, zorunlu ise https.
+    const protocol = ['require', 'verify-ca', 'verify-full'].includes(connection.ssl_mode)
+      ? 'https'
+      : 'http';
+
+    return createClient({
+      url: `${protocol}://${connection.host}:${connection.port}`,
+      username: connection.username ?? 'default',
+      password: password ?? '',
+      database,
+      request_timeout: 600_000,
+      application: 'TUKAKA Database Studio',
     });
   }
 
@@ -121,7 +148,7 @@ export class ClickHouseDriver implements DatabaseDriver {
     parameters: unknown[],
     options: QueryOptions,
   ): Promise<QueryResult> {
-    const client = await this.getClient(connection, password);
+    const client = await this.getClient(connection, password, options.schema);
     const statements = splitSqlSegments(sql)
       .filter((part) => !isBlankSql(part))
       .map(stripTrailingSemicolons);
@@ -401,6 +428,7 @@ export class ClickHouseDriver implements DatabaseDriver {
     connection: ConnectionProfile,
     password: string | null,
     sql: string,
+    schema?: string,
   ): Promise<ExplainResult> {
     const statements = splitSqlSegments(sql).filter((part) => !isBlankSql(part));
 
@@ -408,12 +436,12 @@ export class ClickHouseDriver implements DatabaseDriver {
       throw new Error('EXPLAIN supports exactly one statement.');
     }
 
-    const rows = await this.rows<{ explain: string }>(
-      connection,
-      password,
-      `EXPLAIN PLAN indexes = 1 ${stripTrailingSemicolons(statements[0])}`,
-    );
-    const lines = rows.map((row) => row.explain);
+    const client = await this.getClient(connection, password, schema);
+    const result = await client.query({
+      query: `EXPLAIN PLAN indexes = 1 ${stripTrailingSemicolons(statements[0])}`,
+      format: 'JSONEachRow',
+    });
+    const lines = (await result.json<{ explain: string }>()).map((row) => row.explain);
 
     return { nodes: explainLinesToNodes(lines), raw: lines.join('\n') };
   }
@@ -426,11 +454,14 @@ export class ClickHouseDriver implements DatabaseDriver {
     throw new Error('ClickHouse does not support transactional row editing.');
   }
 
-  release(connectionId: string): Promise<void> {
-    return this.clients.release(connectionId);
+  async release(connectionId: string): Promise<void> {
+    await Promise.all([
+      this.clients.release(connectionId),
+      this.schemaClients.releaseWhere((key) => key.startsWith(`${connectionId}#`)),
+    ]);
   }
 
-  releaseAll(): Promise<void> {
-    return this.clients.releaseAll();
+  async releaseAll(): Promise<void> {
+    await Promise.all([this.clients.releaseAll(), this.schemaClients.releaseAll()]);
   }
 }

@@ -87,6 +87,14 @@ export class PoolRegistry<TPool> {
     await this.closeEntry(entry);
   }
 
+  /** Anahtarı koşulu sağlayan tüm havuzları kapatır. */
+  async releaseWhere(matches: (key: string) => boolean): Promise<void> {
+    const entries = [...this.entries].filter(([key]) => matches(key));
+
+    for (const [key] of entries) this.entries.delete(key);
+    await Promise.all(entries.map(([, entry]) => this.closeEntry(entry)));
+  }
+
   async releaseAll(): Promise<void> {
     const entries = [...this.entries.values()];
 

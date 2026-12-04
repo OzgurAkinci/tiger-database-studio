@@ -53,6 +53,35 @@ describe('SqliteDriver', () => {
     expect(result.truncated).toBe(false);
   });
 
+  it('resolves unqualified tables to the selected default schema', async () => {
+    const otherFile = path.join(directory, 'other.sqlite');
+    const seed = new Database(otherFile);
+    seed.exec(`
+      CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT);
+      INSERT INTO users (name) VALUES ('archived');
+    `);
+    seed.close();
+
+    await driver.executeQuery(
+      profile,
+      null,
+      `ATTACH DATABASE '${otherFile.replace(/'/g, "''")}' AS archive`,
+      [],
+      options,
+    );
+
+    const sql = 'SELECT u.name FROM users u ORDER BY u.id LIMIT 1';
+
+    const fromMain = await driver.executeQuery(profile, null, sql, [], options);
+    expect(fromMain.rows).toEqual([{ name: 'user 1' }]);
+
+    const fromArchive = await driver.executeQuery(profile, null, sql, [], {
+      ...options,
+      schema: 'archive',
+    });
+    expect(fromArchive.rows).toEqual([{ name: 'archived' }]);
+  });
+
   it('limits rows and flags truncation', async () => {
     const result = await driver.executeQuery(
       profile,

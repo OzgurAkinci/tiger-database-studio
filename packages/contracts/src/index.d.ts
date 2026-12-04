@@ -211,6 +211,11 @@ export interface ExecuteQueryPayload {
   timeoutMs?: number;
   /** İstemcinin ürettiği kimlik; sorguyu iptal etmek için kullanılır. */
   queryId?: string;
+  /**
+   * Varsayılan şema: nitelenmemiş tablo adları bu şemada aranır
+   * (ör. PostgreSQL search_path, MySQL USE, Oracle CURRENT_SCHEMA).
+   */
+  schema?: string;
 }
 
 export interface QueryResult {
@@ -489,6 +494,8 @@ export interface ExplainPlanNode {
 
 export interface ExplainPayload {
   sql: string;
+  /** Varsayılan şema (bkz. ExecuteQueryPayload.schema). */
+  schema?: string;
 }
 
 export interface ExplainResponse {

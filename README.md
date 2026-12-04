@@ -69,6 +69,27 @@ biri seçilir (yalnızca aynı veritabanı tipindeki sürücüler listelenir).
   jt400 sürümünü değiştirir, diğer her şey aynı kalır.
 - Kullanıcıda Java gerekmez: uygulama kendi Java 21 çalışma ortamını taşır (bkz. Gömülü Java).
 
+### Şemalar ve varsayılan şema
+
+Bağlantı ağacında, bağlantı kullanıcısının erişebildiği tüm şemalar listelenir
+(kendi şeması dışında yetki verilmiş olanlar da). Sorgu sekmesinde bağlantı
+seçicisinin yanındaki **şema seçicisi** ile o sekme için varsayılan şema
+belirlenir; nitelenmemiş tablo adları (`SELECT * FROM musteri`) bu şemada
+aranır. Seçim sekmeyle birlikte saklanır, sorgu planı (EXPLAIN) ve otomatik
+tamamlama da aynı şemayı kullanır.
+
+| Veritabanı | Uygulama |
+| --- | --- |
+| PostgreSQL | `search_path` = seçilen şema, `public` |
+| MySQL / MariaDB | `USE şema` |
+| Oracle | `ALTER SESSION SET CURRENT_SCHEMA` |
+| IBM i, özel JDBC sürücüleri | JDBC `setSchema` (gerekirse `SET SCHEMA`) |
+| ClickHouse | İstek veritabanı |
+| SQL Server, SQLite | Oturumda varsayılan şema olmadığından, seçilen şemadaki tablo adlarının önüne şema adı eklenir |
+
+Oturum ayarları yalnızca o sorgu için geçerlidir; bağlantı havuza dönmeden geri
+alınır.
+
 ### IBM i (AS400) notları
 
 - Bağlantı IBM'in açık kaynak **JTOpen (jt400)** JDBC sürücüsüyle yapılır. Servis, küçük bir

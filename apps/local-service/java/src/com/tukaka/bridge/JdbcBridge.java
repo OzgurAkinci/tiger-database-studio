@@ -15,6 +15,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
+import java.sql.SQLFeatureNotSupportedException;
 import java.sql.Statement;
 import java.sql.Timestamp;
 import java.util.ArrayDeque;
@@ -228,11 +229,27 @@ public final class JdbcBridge {
         int timeoutSeconds = intValue(request.get("timeoutSeconds"), 0);
         String queryId = request.get("queryId") != null ? String.valueOf(request.get("queryId")) : null;
 
+        String schema = request.get("schema") != null ? String.valueOf(request.get("schema")) : null;
+
         Connection connection = source.acquire();
         boolean broken = false;
         Statement statement = null;
+        // Varsayılan şema değiştirildiyse havuza dönmeden önce geri alınır.
+        boolean schemaChanged = false;
+        String originalSchema = null;
+        // "catalog": şemalar katalog olarak görünür (ör. MySQL); "none": şema yok.
+        String mode = null;
 
         try {
+            if (schema != null && !schema.isEmpty()) {
+                mode = source.metaMode(connection.getMetaData());
+                if (!"none".equals(mode)) {
+                    originalSchema = currentSchema(connection, mode);
+                    schemaChanged = true;
+                    applySchema(connection, mode, schema);
+                }
+            }
+
             boolean hasResultSet;
 
             if (parameters.isEmpty()) {
@@ -283,7 +300,41 @@ public final class JdbcBridge {
             if (statement != null) {
                 try { statement.close(); } catch (SQLException ignored) { /* kapanırken */ }
             }
+            if (schemaChanged && !broken) {
+                try {
+                    if (originalSchema == null) throw new SQLException("Unknown original schema.");
+                    applySchema(connection, mode, originalSchema);
+                } catch (SQLException | RuntimeException error) {
+                    // Geri alınamazsa bağlantı havuza dönmez, kapatılır.
+                    broken = true;
+                }
+            }
             source.release(connection, broken);
+        }
+    }
+
+    private static String currentSchema(Connection connection, String mode) {
+        try {
+            return "catalog".equals(mode) ? connection.getCatalog() : connection.getSchema();
+        } catch (SQLException | AbstractMethodError | RuntimeException error) {
+            return null;
+        }
+    }
+
+    /** JDBC 4.1 setSchema; desteklemeyen sürücülerde SET SCHEMA. */
+    private static void applySchema(Connection connection, String mode, String schema) throws SQLException {
+        if ("catalog".equals(mode)) {
+            connection.setCatalog(schema);
+            return;
+        }
+        try {
+            connection.setSchema(schema);
+            return;
+        } catch (SQLFeatureNotSupportedException | AbstractMethodError | UnsupportedOperationException error) {
+            // Aşağıdaki SQL yoluyla dene.
+        }
+        try (Statement statement = connection.createStatement()) {
+            statement.execute("SET SCHEMA \"" + schema.replace("\"", "\"\"") + "\"");
         }
     }
 

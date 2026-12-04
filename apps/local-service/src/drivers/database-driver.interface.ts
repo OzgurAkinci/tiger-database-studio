@@ -67,6 +67,11 @@ export interface QueryOptions {
    */
   timeoutMs: number;
   /**
+   * Varsayılan şema. Verilirse nitelenmemiş tablo adları bu şemada aranır;
+   * havuza dönen bağlantının oturum ayarı sorgudan sonra geri alınır.
+   */
+  schema?: string;
+  /**
    * Sürücü sorguyu başlattığında, sorguyu iptal edecek fonksiyonu bildirir.
    * İptali desteklemeyen sürücüler (SQLite) bunu hiç çağırmaz.
    */
@@ -227,6 +232,8 @@ export interface DatabaseDriver {
     connection: ConnectionProfile,
     password: string | null,
     sql: string,
+    /** Varsayılan şema (bkz. QueryOptions.schema). */
+    schema?: string,
   ): Promise<ExplainResult>;
 
   /**

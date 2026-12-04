@@ -21,6 +21,7 @@ import {
   groupCompletionRows,
 } from './database-driver.interface';
 import { sqliteDialect } from './sql-dialects';
+import { qualifyTableNames } from './sql-qualify';
 import { PoolRegistry } from './pool-registry';
 
 import {
@@ -125,6 +126,19 @@ export class SqliteDriver implements DatabaseDriver {
     options: QueryOptions,
   ): Promise<QueryResult> {
     const db = await this.getDatabase(connection);
+
+    // SQLite'ta oturum düzeyinde varsayılan şema yoktur: eklenmiş (ATTACH)
+    // bir veritabanı seçildiyse nitelenmemiş tablo adları ona yönlendirilir.
+    if (options.schema && options.schema !== 'main') {
+      const tables = await this.getTables(connection, _password, options.schema);
+      sql = qualifyTableNames(
+        sql,
+        options.schema,
+        tables.map((table) => table.name),
+        this.dialect.quoteIdentifier,
+      );
+    }
+
     const startedAt = performance.now();
 
     let statement: Database.Statement;
@@ -563,8 +577,19 @@ export class SqliteDriver implements DatabaseDriver {
     connection: ConnectionProfile,
     _password: string | null,
     sql: string,
+    schema?: string,
   ): Promise<ExplainResult> {
     const db = await this.getDatabase(connection);
+
+    if (schema && schema !== 'main') {
+      const tables = await this.getTables(connection, _password, schema);
+      sql = qualifyTableNames(
+        sql,
+        schema,
+        tables.map((table) => table.name),
+        this.dialect.quoteIdentifier,
+      );
+    }
 
     // prepare() tek ifadeye izin verir; ikinci bir ifade hata verir.
     const rows = db

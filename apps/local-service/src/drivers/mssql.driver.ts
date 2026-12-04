@@ -24,6 +24,7 @@ import {
 } from './database-driver.interface';
 import { PoolRegistry } from './pool-registry';
 import { mssqlDialect } from './sql-dialects';
+import { qualifyTableNames } from './sql-qualify';
 
 type Row = Record<string, unknown>;
 
@@ -172,6 +173,18 @@ export class MssqlDriver implements DatabaseDriver {
     parameters: unknown[],
     options: QueryOptions,
   ): Promise<QueryResult> {
+    // SQL Server'da varsayılan şema kullanıcıya bağlıdır, oturumda
+    // değiştirilemez: seçilen şemadaki tabloların adları nitelenir.
+    if (options.schema) {
+      const tables = await this.getTables(connection, password, options.schema);
+      text = qualifyTableNames(
+        text,
+        options.schema,
+        tables.map((table) => table.name),
+        this.dialect.quoteIdentifier,
+      );
+    }
+
     const pool = await this.getPool(connection, password);
     const request = pool.request();
 
@@ -587,7 +600,18 @@ export class MssqlDriver implements DatabaseDriver {
     connection: ConnectionProfile,
     password: string | null,
     text: string,
+    schema?: string,
   ): Promise<ExplainResult> {
+    if (schema) {
+      const tables = await this.getTables(connection, password, schema);
+      text = qualifyTableNames(
+        text,
+        schema,
+        tables.map((table) => table.name),
+        this.dialect.quoteIdentifier,
+      );
+    }
+
     // SHOWPLAN oturum ayarıdır; tüm istekler aynı bağlantıda çalışmalı.
     // SHOWPLAN açıkken ifadeler ÇALIŞTIRILMAZ, yalnızca planları döner.
     const pool = new sql.ConnectionPool(this.config(connection, password, 1));

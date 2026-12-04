@@ -51,6 +51,15 @@ import { resolveSsl } from './ssl-options';
 
 const NO_SSL_SUPPORT = /does not support SSL/i;
 
+/**
+ * Varsayılan şema için search_path: seçilen şema önce, ardından public
+ * (eklenti fonksiyonları ve ortak tablolar genelde oradadır).
+ */
+export function postgresSearchPath(schema: string): string {
+  const quote = (name: string) => `"${name.replace(/"/g, '""')}"`;
+  return schema === 'public' ? quote(schema) : `${quote(schema)}, public`;
+}
+
 export class PostgreSqlDriver implements DatabaseDriver {
   private readonly logger = new Logger(PostgreSqlDriver.name);
 
@@ -179,6 +188,13 @@ export class PostgreSqlDriver implements DatabaseDriver {
       await client.query(
         `SET statement_timeout = ${Math.max(0, Math.floor(options.timeoutMs))}`,
       );
+
+      if (options.schema) {
+        // Oturum ayarı; bağlantı havuza dönerken DISCARD ALL ile sıfırlanır.
+        await client.query("SELECT set_config('search_path', $1, false)", [
+          postgresSearchPath(options.schema),
+        ]);
+      }
 
       const backendPid = (client as unknown as { processID?: number })
         .processID;
@@ -671,9 +687,16 @@ export class PostgreSqlDriver implements DatabaseDriver {
     connection: ConnectionProfile,
     password: string | null,
     sql: string,
+    schema?: string,
   ): Promise<ExplainResult> {
     return this.withClient(connection, password, async (client) => {
       await client.query('SET statement_timeout = 30000');
+
+      if (schema) {
+        await client.query("SELECT set_config('search_path', $1, false)", [
+          postgresSearchPath(schema),
+        ]);
+      }
 
       try {
         // "extended" protokol birden fazla ifadeye izin vermez; böylece
@@ -718,6 +741,7 @@ export class PostgreSqlDriver implements DatabaseDriver {
         };
       } finally {
         await client.query('RESET statement_timeout').catch(() => undefined);
+        if (schema) await client.query('RESET search_path').catch(() => undefined);
       }
     });
   }
