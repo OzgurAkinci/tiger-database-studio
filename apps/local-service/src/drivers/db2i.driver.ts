@@ -83,7 +83,15 @@ export class Db2iDriver implements DatabaseDriver {
 
   private readonly pools: PoolRegistry<string>;
 
-  constructor(private readonly bridge: JdbcBridge = new JdbcBridge()) {
+  /**
+   * @param custom Kullanıcının tanımladığı jt400 sürümü (Drivers); yoksa köprüyle gelen.
+   * @param ownsBridge Köprü bu sürücüye aitse releaseAll onu da durdurur.
+   */
+  constructor(
+    private readonly bridge: JdbcBridge = new JdbcBridge(),
+    private readonly custom: { jars: string[]; driverClass: string | null } | null = null,
+    private readonly ownsBridge = true,
+  ) {
     this.pools = new PoolRegistry<string>((handle) =>
       this.bridge.close(handle).then(() => undefined),
     );
@@ -97,7 +105,8 @@ export class Db2iDriver implements DatabaseDriver {
         user: connection.username,
         password,
         properties,
-        driverClass: 'com.ibm.as400.access.AS400JDBCDriver',
+        driverClass: this.custom?.driverClass || 'com.ibm.as400.access.AS400JDBCDriver',
+        ...(this.custom && { jars: this.custom.jars }),
       });
       return handle;
     });
@@ -602,6 +611,6 @@ export class Db2iDriver implements DatabaseDriver {
 
   async releaseAll(): Promise<void> {
     await this.pools.releaseAll();
-    this.bridge.stop();
+    if (this.ownsBridge) this.bridge.stop();
   }
 }

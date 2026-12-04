@@ -13,6 +13,7 @@ import { UpdateConnectionDto } from './dto/update-connection.dto';
 import { CredentialService } from '../credentials/credential.service';
 import { ConnectionEventsService } from './connection-events.service';
 import { CollectionsService } from './collections.service';
+import { JdbcDriversService } from '../jdbc-drivers/jdbc-drivers.service';
 
 
 import type { ConnectionOptions, ConnectionProfile } from '@tukaka/contracts';
@@ -36,7 +37,13 @@ export class ConnectionsService {
         private readonly credentialService: CredentialService,
         private readonly connectionEvents: ConnectionEventsService,
         private readonly collectionsService: CollectionsService,
+        private readonly jdbcDrivers: JdbcDriversService,
     ) { }
+
+    /** Sürücü kimliğini ve bağlantı tipiyle uyumunu doğrular. */
+    private checkDriver(driverId: string | null | undefined, type: ConnectionProfile['type']): void {
+        if (driverId) this.jdbcDrivers.assertUsableFor(driverId, type);
+    }
 
     /** Koleksiyon kimliğini doğrular; undefined/null kontrol gerektirmez. */
     private checkCollection(collectionId: string | null | undefined): void {
@@ -47,6 +54,7 @@ export class ConnectionsService {
 
     create(dto: CreateConnectionDto): ConnectionProfile {
         this.checkCollection(dto.collectionId);
+        this.checkDriver(dto.driverId, dto.type);
 
         const database = this.databaseService.getDatabase();
         const id = randomUUID();
@@ -63,7 +71,8 @@ export class ConnectionsService {
           username,
           ssl_mode,
           options_json,
-          collection_id
+          collection_id,
+          driver_id
         )
         VALUES (
           @id,
@@ -75,7 +84,8 @@ export class ConnectionsService {
           @username,
           @ssl_mode,
           @options_json,
-          @collection_id
+          @collection_id,
+          @driver_id
         )
       `)
             .run({
@@ -89,6 +99,7 @@ export class ConnectionsService {
                 ssl_mode: dto.sslMode ?? 'prefer',
                 options_json: JSON.stringify(dto.options ?? {}),
                 collection_id: dto.collectionId ?? null,
+                driver_id: dto.driverId ?? null,
             });
 
         if (result.changes !== 1) {
@@ -131,6 +142,7 @@ export class ConnectionsService {
         const current = this.findOne(id);
 
         this.checkCollection(dto.collectionId);
+        this.checkDriver(dto.driverId, current.type);
 
         const updated = {
             name: dto.name?.trim() ?? current.name,
@@ -145,6 +157,7 @@ export class ConnectionsService {
                     : current.options_json,
             collection_id:
                 dto.collectionId !== undefined ? dto.collectionId : current.collection_id,
+            driver_id: dto.driverId !== undefined ? dto.driverId : current.driver_id,
         };
 
         if (current.type !== 'sqlite') {
@@ -170,6 +183,7 @@ export class ConnectionsService {
         ssl_mode = @ssl_mode,
         options_json = @options_json,
         collection_id = @collection_id,
+        driver_id = @driver_id,
         updated_at = CURRENT_TIMESTAMP
       WHERE id = @id
     `)

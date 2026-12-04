@@ -18,6 +18,7 @@ export function makeProfile(
     updated_at: '',
     last_connected_at: null,
     collection_id: null,
+    driver_id: null,
     ...overrides,
   };
 }

@@ -59,7 +59,7 @@ export class DatabaseService
     return this.database;
   }
 
-  private getDataDirectory(): string {
+  getDataDirectory(): string {
     if (process.env.TUKAKA_DATA_DIR) {
       return path.resolve(process.env.TUKAKA_DATA_DIR);
     }

@@ -60,7 +60,7 @@ export function locateBridge(env: NodeJS.ProcessEnv = process.env): JdbcBridgeLo
 
   if (!bridgeJar) {
     throw new JdbcBridgeError(
-      'IBM i support is not installed: the JDBC bridge was not found. ' +
+      'JDBC support is not installed: the JDBC bridge was not found. ' +
         'Run "pnpm --filter local-service build:java" (requires a JDK).',
     );
   }
@@ -105,6 +105,9 @@ export class JdbcBridge {
           '-Xmx512m',
           '-Dfile.encoding=UTF-8',
           '-Djava.awt.headless=true',
+          // Türkçe yerel ayarda "i".toUpperCase() → "İ" sürücü SQL'lerini bozar.
+          '-Duser.language=en',
+          '-Duser.country=US',
           '-cp',
           classpath.join(path.delimiter),
           MAIN_CLASS,
@@ -121,7 +124,7 @@ export class JdbcBridge {
       child.on('error', (error: NodeJS.ErrnoException) => {
         const message =
           error.code === 'ENOENT'
-            ? 'Java runtime not found. IBM i connections need Java 11 or newer: install it or set JAVA_HOME.'
+            ? 'Java runtime not found. JDBC drivers (and IBM i connections) need Java 11 or newer: install it or set JAVA_HOME.'
             : `JDBC bridge could not start: ${error.message}`;
 
         if (isCurrent()) this.fail(new JdbcBridgeError(message));
@@ -223,6 +226,8 @@ export class JdbcBridge {
     password?: string | null;
     properties?: Record<string, string>;
     driverClass?: string;
+    /** Kullanıcı sürücüsünün jar'ları; verilirse sürücü ayrı bir classloader'dan yüklenir. */
+    jars?: string[];
     poolSize?: number;
   }) {
     return this.request<{ handle: string }>('open', options);

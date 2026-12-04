@@ -1,0 +1,436 @@
+import { randomUUID } from 'node:crypto';
+
+import type { ConnectionProfile } from '../../connections/connections.service';
+import type { JdbcDriverRuntime } from '../../jdbc-drivers/jdbc-drivers.service';
+import {
+  CompletionData,
+  DatabaseColumn,
+  DatabaseDriver,
+  DatabaseForeignKey,
+  DatabaseIndex,
+  DatabaseRoutine,
+  DatabaseSchema,
+  DatabaseTable,
+  ExplainResult,
+  groupCompletionRows,
+  ParameterizedStatement,
+  QueryOptions,
+  QueryResult,
+  SchemaColumnRow,
+  SqlDialect,
+} from '../database-driver.interface';
+import { PoolRegistry } from '../pool-registry';
+import {
+  clickhouseDialect,
+  db2iDialect,
+  mssqlDialect,
+  mysqlDialect,
+  oracleDialect,
+  postgresDialect,
+  sqliteDialect,
+} from '../sql-dialects';
+import {
+  isBlankSql,
+  splitOracleScript,
+  splitSqlSegments,
+  stripTrailingSemicolons,
+} from '../sql-splitter';
+import { JdbcBridge, type JdbcQueryResult } from './jdbc-bridge';
+
+const DIALECTS: Record<ConnectionProfile['type'], SqlDialect> = {
+  postgresql: postgresDialect,
+  mysql: mysqlDialect,
+  mariadb: mysqlDialect,
+  sqlite: sqliteDialect,
+  mssql: mssqlDialect,
+  clickhouse: clickhouseDialect,
+  oracle: oracleDialect,
+  db2i: db2iDialect,
+};
+
+/** Gezginde gösterilmeyen sistem şemaları. */
+const HIDDEN_SCHEMAS: Partial<Record<ConnectionProfile['type'], RegExp>> = {
+  postgresql: /^(pg_toast|pg_temp_\d+|pg_toast_temp_\d+)$/,
+  mssql: /^(db_\w+|guest|INFORMATION_SCHEMA|sys)$/,
+  clickhouse: /^(INFORMATION_SCHEMA|information_schema|system)$/,
+};
+
+type Row = Record<string, unknown>;
+
+interface MetaResult<T> {
+  mode: 'schema' | 'catalog' | 'none';
+  rows: T[];
+}
+
+/** URL şablonundaki yer tutucuları bağlantı bilgileriyle doldurur. */
+export function buildJdbcUrl(template: string, connection: ConnectionProfile): string {
+  const values: Record<string, string> = {
+    host: connection.host ?? '',
+    port: connection.port ? String(connection.port) : '',
+    database: connection.database ?? '',
+    user: connection.username ?? '',
+  };
+
+  return template.replace(/\{(host|port|database|user)\}/g, (_, key: string) => values[key]);
+}
+
+const ROUTINE_DEFINITION_UNAVAILABLE =
+  'Routine definitions are not available through a custom JDBC driver. Switch the connection to the built-in driver to view them.';
+
+/**
+ * Kullanıcının tanımladığı JDBC sürücüsüyle çalışan genel sürücü. Gezgin,
+ * veritabanına özgü katalog sorguları yerine JDBC DatabaseMetaData kullanır;
+ * SQL sözdizimi (tırnaklama, sayfalama) bağlantının veritabanı tipine göredir.
+ */
+export class GenericJdbcDriver implements DatabaseDriver {
+  readonly dialect: SqlDialect;
+
+  readonly supportsCancel = true;
+
+  private readonly pools: PoolRegistry<string>;
+
+  constructor(
+    private readonly bridge: JdbcBridge,
+    private readonly runtime: JdbcDriverRuntime,
+  ) {
+    this.dialect = DIALECTS[runtime.dbType];
+    this.pools = new PoolRegistry<string>((handle) =>
+      this.bridge.close(handle).then(() => undefined),
+    );
+  }
+
+  private getHandle(connection: ConnectionProfile, password: string | null) {
+    return this.pools.get(connection, password, async () => {
+      const { handle } = await this.bridge.open({
+        url: buildJdbcUrl(this.runtime.urlTemplate, connection),
+        user: connection.username,
+        password,
+        jars: this.runtime.jars,
+        driverClass: this.runtime.driverClass ?? undefined,
+      });
+      return handle;
+    });
+  }
+
+  private async meta<T>(
+    connection: ConnectionProfile,
+    password: string | null,
+    kind: string,
+    options: { schema?: string; table?: string; maxRows?: number } = {},
+  ): Promise<MetaResult<T>> {
+    const handle = await this.getHandle(connection, password);
+
+    // SQLite gibi şemasız veritabanlarında "main" sanal şemadır.
+    const schema = options.schema;
+
+    return this.bridge.request<MetaResult<T>>('meta', {
+      handle,
+      kind,
+      ...(schema !== undefined && { schema }),
+      ...(options.table !== undefined && { table: options.table }),
+      ...(options.maxRows !== undefined && { maxRows: options.maxRows }),
+    });
+  }
+
+  async testConnection(connection: ConnectionProfile, password: string | null): Promise<void> {
+    await this.meta(connection, password, 'info');
+  }
+
+  /** Betiği veritabanı tipine uygun şekilde ifadelere böler. */
+  private splitStatements(sql: string): string[] {
+    switch (this.runtime.dbType) {
+      case 'oracle':
+      case 'db2i':
+        return splitOracleScript(sql).map(stripTrailingSemicolons);
+      case 'postgresql':
+      case 'mssql':
+        // Bu sürücüler çoklu ifadeyi (ve $$ / BEGIN…END gövdelerini) kendisi işler.
+        return isBlankSql(sql) ? [] : [sql];
+      default:
+        return splitSqlSegments(sql)
+          .filter((segment) => !isBlankSql(segment))
+          .map(stripTrailingSemicolons);
+    }
+  }
+
+  async executeQuery(
+    connection: ConnectionProfile,
+    password: string | null,
+    sql: string,
+    parameters: unknown[],
+    options: QueryOptions,
+  ): Promise<QueryResult> {
+    const statements = this.splitStatements(sql);
+
+    if (statements.length === 0) {
+      throw new Error('SQL query cannot be empty.');
+    }
+
+    if (parameters.length > 0 && statements.length > 1) {
+      throw new Error('Parameters can only be used with a single statement.');
+    }
+
+    const handle = await this.getHandle(connection, password);
+    let currentQueryId: string | null = null;
+    let cancelled = false;
+
+    options.onCancelAvailable?.(async () => {
+      cancelled = true;
+      if (currentQueryId) await this.bridge.cancel(currentQueryId);
+    });
+
+    const startedAt = performance.now();
+    let last: JdbcQueryResult | null = null;
+    let affected = 0;
+    let statementCount = 0;
+
+    for (const statement of statements) {
+      if (cancelled) break;
+
+      currentQueryId = randomUUID();
+
+      const result = await this.bridge.query({
+        handle,
+        sql: statement,
+        params: parameters,
+        maxRows: options.maxRows,
+        timeoutSeconds: Math.max(1, Math.ceil(options.timeoutMs / 1000)),
+        queryId: currentQueryId,
+      });
+
+      affected += result.affected;
+      statementCount += result.statementCount;
+
+      if (result.columns.length > 0 || !last || last.columns.length === 0) {
+        last = result;
+      }
+    }
+
+    if (cancelled) {
+      throw new Error('Query was cancelled.');
+    }
+
+    const isRead = last!.columns.length > 0;
+
+    return {
+      columns: last!.columns,
+      rows: last!.rows,
+      rowCount: isRead ? last!.rows.length : affected,
+      durationMs: Math.round(performance.now() - startedAt),
+      truncated: last!.truncated,
+      statementCount,
+    };
+  }
+
+  async getSchemas(connection: ConnectionProfile, password: string | null): Promise<DatabaseSchema[]> {
+    const { rows } = await this.meta<string>(connection, password, 'schemas');
+    const hidden = HIDDEN_SCHEMAS[this.runtime.dbType];
+
+    return rows
+      .filter((name) => name && !hidden?.test(name))
+      .sort((a, b) => a.localeCompare(b))
+      .map((name) => ({ name }));
+  }
+
+  async getTables(
+    connection: ConnectionProfile,
+    password: string | null,
+    schema: string,
+  ): Promise<DatabaseTable[]> {
+    const { rows } = await this.meta<{ name: string; type: 'table' | 'view' }>(
+      connection,
+      password,
+      'tables',
+      { schema },
+    );
+
+    return rows
+      .map((row) => ({ name: row.name, schema, type: row.type }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  async getColumns(
+    connection: ConnectionProfile,
+    password: string | null,
+    schema: string,
+    table: string,
+  ): Promise<DatabaseColumn[]> {
+    const { rows } = await this.meta<DatabaseColumn & { table: string }>(
+      connection,
+      password,
+      'columns',
+      { schema, table },
+    );
+
+    return rows
+      .filter((row) => row.table === table)
+      .map(({ table: _table, ...column }) => column)
+      .sort((a, b) => a.position - b.position);
+  }
+
+  async getCompletionData(
+    connection: ConnectionProfile,
+    password: string | null,
+    maxColumns: number,
+  ): Promise<CompletionData> {
+    const info = await this.meta<never>(connection, password, 'info');
+    const currentSchema = (info as unknown as { currentSchema: string | null }).currentSchema;
+    const limit = Math.max(1, Math.floor(maxColumns)) + 1;
+
+    // Bilinen varsayılan şemayla sınırlanır; büyük sunucularda tüm katalog çok yavaş olur.
+    const [{ rows: columns }, tables] = await Promise.all([
+      this.meta<{ table: string; name: string }>(connection, password, 'columns', {
+        ...(currentSchema && { schema: currentSchema }),
+        maxRows: limit,
+      }),
+      currentSchema ? this.getTables(connection, password, currentSchema) : Promise.resolve(null),
+    ]);
+
+    // Sistem tabloları (ör. sqlite_schema) tamamlamada gösterilmez.
+    const visible = tables && new Set(tables.map((table) => table.name));
+    const rows = visible ? columns.filter((row) => visible.has(row.table)) : columns;
+    const schemaName = currentSchema ?? '';
+
+    return {
+      defaultSchema: currentSchema,
+      ...groupCompletionRows(
+        rows.map((row) => ({ schema: schemaName, table: row.table, column: row.name })),
+        maxColumns,
+      ),
+    };
+  }
+
+  async getIndexes(
+    connection: ConnectionProfile,
+    password: string | null,
+    schema: string,
+    table: string,
+  ): Promise<DatabaseIndex[]> {
+    const { rows } = await this.meta<DatabaseIndex>(connection, password, 'indexes', {
+      schema,
+      table,
+    });
+    return rows;
+  }
+
+  async getForeignKeys(
+    connection: ConnectionProfile,
+    password: string | null,
+    schema: string,
+    table?: string,
+  ): Promise<DatabaseForeignKey[]> {
+    const { rows, mode } = await this.meta<DatabaseForeignKey>(
+      connection,
+      password,
+      'foreignKeys',
+      { schema, ...(table !== undefined && { table }) },
+    );
+
+    // Şemasız veritabanlarında başvurulan şema da sanal "main" şemasıdır.
+    return mode === 'none' ? rows.map((row) => ({ ...row, referencedSchema: schema })) : rows;
+  }
+
+  async getSchemaColumns(
+    connection: ConnectionProfile,
+    password: string | null,
+    schema: string,
+  ): Promise<SchemaColumnRow[]> {
+    const [columns, tables, primaryKeys] = await Promise.all([
+      this.meta<Row & { table: string; name: string; dataType: string; nullable: boolean }>(
+        connection,
+        password,
+        'columns',
+        { schema },
+      ),
+      this.getTables(connection, password, schema),
+      this.getForeignKeys(connection, password, schema),
+    ]);
+
+    const tableNames = new Set(tables.map((item) => item.name));
+    const foreign = new Set(
+      primaryKeys.flatMap((fk) => fk.columns.map((column) => `${fk.table}\u0000${column}`)),
+    );
+
+    // Toplu kolon sorgusunda birincil anahtar bilgisi yoktur; tablo başına indekslerden alınır.
+    const primary = new Set<string>();
+    await Promise.all(
+      [...tableNames].slice(0, 200).map(async (name) => {
+        const indexes = await this.getIndexes(connection, password, schema, name).catch(() => []);
+        for (const index of indexes.filter((item) => item.primary)) {
+          for (const column of index.columns) primary.add(`${name}\u0000${column}`);
+        }
+      }),
+    );
+
+    return columns.rows
+      .filter((row) => tableNames.has(row.table))
+      .map((row) => ({
+        table: row.table,
+        name: row.name,
+        dataType: row.dataType,
+        nullable: row.nullable,
+        isPrimaryKey: primary.has(`${row.table}\u0000${row.name}`),
+        isForeignKey: foreign.has(`${row.table}\u0000${row.name}`),
+      }));
+  }
+
+  /** DDL veritabanına özgüdür; genel JDBC ile üretilmez. */
+  getTableDdl(): Promise<string | null> {
+    return Promise.resolve(null);
+  }
+
+  async getRoutines(
+    connection: ConnectionProfile,
+    password: string | null,
+    schema: string,
+  ): Promise<DatabaseRoutine[]> {
+    const { rows } = await this.meta<{ name: string; type: 'function' | 'procedure'; id: string }>(
+      connection,
+      password,
+      'routines',
+      { schema },
+    );
+
+    return rows
+      .map((row) => ({ ...row, schema, arguments: null, returnType: null }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  getRoutineDefinition(): Promise<string> {
+    return Promise.reject(new Error(ROUTINE_DEFINITION_UNAVAILABLE));
+  }
+
+  explain(): Promise<ExplainResult> {
+    return Promise.reject(
+      new Error('EXPLAIN is not available through a custom JDBC driver. Use the built-in driver.'),
+    );
+  }
+
+  async executeInTransaction(
+    connection: ConnectionProfile,
+    password: string | null,
+    statements: ParameterizedStatement[],
+  ): Promise<number[]> {
+    const handle = await this.getHandle(connection, password);
+
+    const { affected } = await this.bridge.batch({
+      handle,
+      statements: statements.map((statement) => ({
+        sql: statement.sql,
+        params: statement.parameters,
+        expectedRows: statement.expectedRows,
+      })),
+    });
+
+    return affected;
+  }
+
+  release(connectionId: string): Promise<void> {
+    return this.pools.release(connectionId);
+  }
+
+  /** Köprü paylaşıldığı için yalnızca bu sürücünün havuzları kapatılır. */
+  releaseAll(): Promise<void> {
+    return this.pools.releaseAll();
+  }
+}

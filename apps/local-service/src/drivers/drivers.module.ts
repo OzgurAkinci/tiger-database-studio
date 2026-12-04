@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 
 import { ConnectionsModule } from '../connections/connections.module';
 import { CredentialModule } from '../credentials/credential.module';
+import { JdbcDriversModule } from '../jdbc-drivers/jdbc-drivers.module';
 import { QueriesModule } from '../queries/queries.module';
 
 import { ConnectionContextService } from './connection-context.service';
@@ -19,7 +20,7 @@ import { SshTunnelService } from './ssh-tunnel.service';
 import { TableDataService } from './table-data/table-data.service';
 
 @Module({
-  imports: [ConnectionsModule, CredentialModule, QueriesModule],
+  imports: [ConnectionsModule, CredentialModule, QueriesModule, JdbcDriversModule],
   controllers: [ConnectionTestController, QueryCancelController, SshController],
   providers: [
     DriverFactory,

@@ -47,6 +47,27 @@ SQL Server, Oracle, IBM i ve ClickHouse sürücüleri birim testleriyle (ClickHo
 protokolü taklidiyle, IBM i JDBC köprüsü için SQLite JDBC sürücüsüyle) doğrulandı; gerçek
 sunucularla henüz test edilmedi.
 
+### Sürücüler (Drivers)
+
+Bağlantılar varsayılan olarak yerleşik sürücüleri kullanır. **Drivers** bölümünde (sol alttaki
+"Drivers" düğmesi ya da File → Drivers…) her veritabanı tipi için adlandırılmış JDBC sürücüleri
+tanımlanabilir; bağlantı formundaki **Driver** alanından yerleşik sürücü ya da bu tanımlardan
+biri seçilir (yalnızca aynı veritabanı tipindeki sürücüler listelenir).
+
+- **Otomatik indirme:** Önerilen resmi sürücü (ör. `org.postgresql:postgresql`) seçilen sürümle
+  Maven Central'dan indirilir ve SHA-1 özeti doğrulanır. Başka bir Maven artifact'ı da girilebilir.
+- **Jar ekleme:** Sürücü ve gerektirdiği kütüphanelerin `.jar` dosyaları elle eklenebilir
+  (ör. üreticinin sitesinden indirilen sürücü). "Detect" sürücü sınıfını jar'lardan bulur.
+- **URL şablonu:** `{host}`, `{port}`, `{database}`, `{user}` bağlantıdan doldurulur; SSL gibi
+  sürücü seçenekleri şablona eklenir.
+- Dosyalar veri klasöründeki `drivers/<sürücü-id>/` altında tutulur. Her sürücü Java köprüsünde
+  kendi classloader'ıyla yüklenir; aynı sürücünün farklı sürümleri bir arada kullanılabilir.
+- Özel sürücüyle gezgin standart JDBC metadata'sını kullanır: tablolar, kolonlar, indeksler,
+  yabancı anahtarlar, ER diyagramı, sorgu ve satır düzenleme çalışır; EXPLAIN, tablo DDL'i ve
+  fonksiyon/prosedür tanımları yalnızca yerleşik sürücüde vardır. IBM i'de özel sürücü yalnızca
+  jt400 sürümünü değiştirir, diğer her şey aynı kalır.
+- Java gerekir (masaüstü paketinde gömülü JRE; geliştirmede `build:java`).
+
 ### IBM i (AS400) notları
 
 - Bağlantı IBM'in açık kaynak **JTOpen (jt400)** JDBC sürücüsüyle yapılır. Servis, küçük bir

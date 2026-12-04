@@ -58,6 +58,8 @@ export interface ConnectionProfile {
   last_connected_at: string | null;
   /** Bağlı olduğu koleksiyon; gruplanmamışsa null. */
   collection_id: string | null;
+  /** Kullanıcının tanımladığı JDBC sürücüsü; null yerleşik sürücü demektir. */
+  driver_id: string | null;
 }
 
 /** Bağlantıları gruplayan klasör. */
@@ -91,6 +93,8 @@ export interface CreateConnectionPayload {
   username?: string;
   sslMode?: SslMode;
   options?: ConnectionOptions;
+  /** JDBC sürücüsü (Drivers bölümünde tanımlı); null yerleşik sürücü demektir. */
+  driverId?: string | null;
 }
 
 export interface SetCredentialPayload {
@@ -103,6 +107,87 @@ export interface SetCredentialPayload {
 export type UpdateConnectionPayload = Partial<
   Omit<CreateConnectionPayload, 'type'>
 >;
+
+// ---------------------------------------------------------------------------
+// JDBC sürücüleri (Drivers)
+// ---------------------------------------------------------------------------
+
+/** Sürücü klasöründeki bir jar dosyası. */
+export interface JdbcDriverFile {
+  name: string;
+  size: number;
+}
+
+export interface JdbcDriver {
+  id: string;
+  name: string;
+  /** Sürücünün kullanılacağı veritabanı tipi. */
+  db_type: DatabaseType;
+  /** java.sql.Driver sınıfı; boşsa jar'lardan bulunur. */
+  driver_class: string | null;
+  /**
+   * JDBC URL şablonu; {host}, {port}, {database} yer tutucuları bağlantı
+   * bilgileriyle doldurulur.
+   */
+  url_template: string;
+  /** Maven Central'dan indirildiyse "grup:artifact:sürüm". */
+  maven_coordinates: string | null;
+  description: string | null;
+  created_at: string;
+  updated_at: string;
+  files: JdbcDriverFile[];
+  /** Sürücüyü kullanan bağlantı sayısı. */
+  connection_count: number;
+}
+
+export interface MavenArtifact {
+  group: string;
+  artifact: string;
+  /** Ör. ClickHouse için tek dosyalık "all" paketi. */
+  classifier?: string;
+}
+
+/** Veritabanı tipi için önerilen sürücü ayarları. */
+export interface JdbcDriverPreset {
+  dbType: DatabaseType;
+  driverClass: string;
+  urlTemplate: string;
+  maven: MavenArtifact;
+  /** Sürücü sitesi / dokümantasyonu. */
+  homepage: string;
+  notes?: string;
+}
+
+export interface CreateJdbcDriverPayload {
+  name: string;
+  dbType: DatabaseType;
+  driverClass?: string | null;
+  urlTemplate: string;
+  description?: string | null;
+}
+
+export type UpdateJdbcDriverPayload = Partial<Omit<CreateJdbcDriverPayload, 'dbType'>>;
+
+export interface MavenVersionsResponse {
+  artifact: MavenArtifact;
+  /** En yeni sürüm başta. */
+  versions: string[];
+  latest: string | null;
+}
+
+export interface DownloadDriverPayload {
+  version: string;
+  /** Verilmezse veritabanı tipinin önerilen artifact'ı kullanılır. */
+  group?: string;
+  artifact?: string;
+  classifier?: string;
+  /** true ise klasördeki mevcut jar'lar silinir. */
+  replace?: boolean;
+}
+
+export interface DetectDriverClassResponse {
+  classes: string[];
+}
 
 export interface ApiMessage {
   success: boolean;

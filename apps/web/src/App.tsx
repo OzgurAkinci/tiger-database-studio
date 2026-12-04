@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   Circle,
+  Cpu,
   FolderPlus,
   Info,
   History,
@@ -14,6 +15,7 @@ import {
 import type {
   ConnectionCollection,
   ConnectionProfile,
+  DatabaseType,
   DatabaseRoutine,
   SavedQuery,
 } from '@tukaka/contracts';
@@ -29,6 +31,7 @@ import ConnectionDialog, {
   type ConnectionConfig,
 } from './components/ConnectionDialog';
 import ColumnDesigner from './components/ColumnDesigner';
+import DriversDialog from './components/DriversDialog';
 import ErDiagramView from './components/ErDiagramView';
 import QueriesPanel, { type QueriesPanelTab } from './components/QueriesPanel';
 import QueryTabView from './components/QueryTabView';
@@ -39,6 +42,7 @@ import TableTabView from './components/TableTabView';
 import TabsBar from './components/TabsBar';
 import { useCompletion } from './hooks/useCompletion';
 import { useConnections } from './hooks/useConnections';
+import { useDrivers } from './hooks/useDrivers';
 import { useExplorer } from './hooks/useExplorer';
 import { useSettings } from './hooks/useSettings';
 import { formatShortcut, useMenuShortcuts, type MenuDefinition } from './lib/menu';
@@ -72,6 +76,7 @@ function App() {
   const { settings, updateSettings } = useSettings();
   const theme = useResolvedTheme(settings.theme);
   const connections = useConnections();
+  const jdbcDrivers = useDrivers();
   const explorer = useExplorer();
   const workspace = useWorkspaceTabs(settings);
 
@@ -83,6 +88,10 @@ function App() {
     null,
   );
   const [settingsOpen, setSettingsOpen] = useState(false);
+  /** Drivers bölümü; initialDbType verilirse o tip için yeni sürücü formu açılır. */
+  const [driversDialog, setDriversDialog] = useState<{ initialDbType?: DatabaseType } | null>(
+    null,
+  );
   const [collectionDialog, setCollectionDialog] =
     useState<CollectionDialogState>(null);
   const [aboutOpen, setAboutOpen] = useState(false);
@@ -342,6 +351,10 @@ function App() {
             shortcut: 'Ctrl+Shift+G',
             global: true,
             onSelect: () => setCollectionDialog({ mode: 'create' }),
+          },
+          {
+            label: 'Drivers…',
+            onSelect: () => setDriversDialog({}),
           },
           { separator: true },
           {
@@ -648,6 +661,15 @@ function App() {
 
               <button
                 type="button"
+                onClick={() => setDriversDialog({})}
+                className="w-full flex items-center gap-3 px-2 py-2 rounded hover:bg-(--c-252a34) text-gray-400"
+              >
+                <Cpu size={15} />
+                <span className="text-xs">Drivers</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setSettingsOpen(true)}
                 className="w-full flex items-center gap-3 px-2 py-2 rounded hover:bg-(--c-252a34) text-gray-400"
               >
@@ -759,11 +781,31 @@ function App() {
               : undefined
           }
           collections={connections.collections}
+          drivers={jdbcDrivers.drivers}
+          onManageDrivers={(type) =>
+            setDriversDialog({
+              // Bu tip için sürücü yoksa doğrudan yeni sürücü formu açılır.
+              ...(!jdbcDrivers.drivers.some((driver) => driver.db_type === type) && {
+                initialDbType: type,
+              }),
+            })
+          }
           defaultCollectionId={
             connectionDialog.mode === 'create' ? (connectionDialog.collectionId ?? null) : null
           }
           onClose={() => setConnectionDialog(null)}
           onSave={(config) => void handleConnectionSave(config)}
+        />
+      )}
+
+      {driversDialog && (
+        <DriversDialog
+          drivers={jdbcDrivers.drivers}
+          initialDbType={driversDialog.initialDbType}
+          onClose={() => setDriversDialog(null)}
+          onChanged={async () => {
+            await Promise.all([jdbcDrivers.reload(), connections.reloadConnections()]);
+          }}
         />
       )}
 

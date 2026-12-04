@@ -80,6 +80,7 @@ export function useConnections() {
       type: config.type,
       database: config.database,
       collectionId: config.collectionId ?? null,
+      driverId: config.driverId ?? null,
       ...serverFields(config),
     });
 
@@ -111,6 +112,7 @@ export function useConnections() {
         name: config.name,
         database: config.database,
         ...(config.collectionId !== undefined && { collectionId: config.collectionId }),
+        ...(config.driverId !== undefined && { driverId: config.driverId }),
         ...serverFields(config),
       });
 
@@ -241,8 +243,18 @@ export function useConnections() {
     }
   }, []);
 
+  /** Bağlantıları sunucudan yeniden okur (ör. sürücü silinince driver_id değişir). */
+  const reloadConnections = useCallback(async () => {
+    try {
+      setConnections(await connectionsApi.findAll());
+    } catch {
+      // Bir sonraki işlemde yeniden denenir.
+    }
+  }, []);
+
   return {
     connections,
+    reloadConnections,
     collections,
     createCollection,
     updateCollection,

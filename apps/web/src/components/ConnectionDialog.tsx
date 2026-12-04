@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { ChevronDown, ChevronRight, Database, FilePlus2, FolderOpen, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, Cpu, Database, FilePlus2, FolderOpen, X } from 'lucide-react';
 
 import type {
   ConnectionCollection,
   ConnectionOptions,
   DatabaseType,
+  JdbcDriver,
   SshTunnelConfig,
   SslMode,
 } from '@tukaka/contracts';
@@ -42,6 +43,8 @@ export interface ConnectionConfig {
   sshSecret?: string;
   /** Koleksiyon; null gruplanmamış demektir. */
   collectionId?: string | null;
+  /** JDBC sürücüsü (Drivers); null yerleşik sürücü demektir. */
+  driverId?: string | null;
 }
 
 interface ConnectionDialogProps {
@@ -51,8 +54,13 @@ interface ConnectionDialogProps {
   collections?: ConnectionCollection[];
   /** Yeni bağlantının varsayılan koleksiyonu. */
   defaultCollectionId?: string | null;
+  /** Tanımlı JDBC sürücüleri (Drivers bölümü). */
+  drivers?: JdbcDriver[];
+  /** Drivers bölümünü açar (verilen tip için yeni sürücü formuyla). */
+  onManageDrivers?: (type: DatabaseType) => void;
   initialConfig?: {
     collection_id?: string | null;
+    driver_id?: string | null;
     name: string;
     type: DatabaseType;
     host?: string | null;
@@ -84,6 +92,8 @@ export default function ConnectionDialog({
   onSave,
   collections = [],
   defaultCollectionId = null,
+  drivers = [],
+  onManageDrivers,
   initialConfig,
 }: ConnectionDialogProps) {
   const isEditMode = Boolean(initialConfig);
@@ -105,6 +115,7 @@ export default function ConnectionDialog({
     initialConfig ? (initialConfig.collection_id ?? null) : defaultCollectionId,
   );
   const [sslMode, setSslMode] = useState<SslMode>(toSslMode(initialConfig?.ssl_mode));
+  const [driverId, setDriverId] = useState<string | null>(initialConfig?.driver_id ?? null);
 
   const [sshOpen, setSshOpen] = useState(Boolean(initialSsh?.enabled));
   const [ssh, setSsh] = useState<SshTunnelConfig>(
@@ -140,6 +151,11 @@ export default function ConnectionDialog({
   const info = databases[type];
   const desktop = window.desktopAPI;
 
+  const typeDrivers = drivers.filter((driver) => driver.db_type === type);
+  const selectedDriver = drivers.find((driver) => driver.id === driverId) ?? null;
+  // Genel JDBC sürücüsünde SSL ayarları URL şablonundadır (IBM i hariç).
+  const sslFromTemplate = Boolean(selectedDriver) && type !== 'db2i';
+
   const handleTypeChange = (newType: DatabaseType) => {
     const next = databases[newType];
     setType(newType);
@@ -148,6 +164,7 @@ export default function ConnectionDialog({
     setUsername(next.defaultUsername);
     setSslMode('prefer');
     setName(`Local ${next.label}`);
+    setDriverId(null);
   };
 
   const updateSsh = (patch: Partial<SshTunnelConfig>) =>
@@ -169,6 +186,7 @@ export default function ConnectionDialog({
       type,
       database,
       collectionId,
+      driverId,
       ...(info.server && {
         host,
         port: Number(port),
@@ -238,6 +256,47 @@ export default function ConnectionDialog({
               <p className={hintClass}>
                 {info.description}
                 {isEditMode && ' The type of an existing connection cannot be changed.'}
+              </p>
+            </div>
+
+            <div>
+              <div className="mb-1.5 flex items-center justify-between">
+                <label className={`${labelClass} mb-0`} htmlFor="connection-driver">Driver</label>
+                {onManageDrivers && (
+                  <button
+                    type="button"
+                    onClick={() => onManageDrivers(type)}
+                    className="flex items-center gap-1 text-[11px] text-(--c-858d9b) hover:text-blue-400"
+                  >
+                    <Cpu size={11} />
+                    Manage drivers…
+                  </button>
+                )}
+              </div>
+              <select
+                id="connection-driver"
+                value={driverId ?? ''}
+                onChange={(event) => setDriverId(event.target.value || null)}
+                className={inputClass}
+              >
+                <option value="">Built-in driver</option>
+                {typeDrivers.map((driver) => (
+                  <option key={driver.id} value={driver.id}>
+                    {driver.name}
+                    {driver.files.length === 0 ? ' (no files)' : ''}
+                  </option>
+                ))}
+                {/* Silinmiş ya da tipi uymayan sürücü seçili kalmasın diye görünür tutulur. */}
+                {driverId && !typeDrivers.some((driver) => driver.id === driverId) && (
+                  <option value={driverId}>Unknown driver</option>
+                )}
+              </select>
+              <p className={hintClass}>
+                {selectedDriver
+                  ? `JDBC · ${selectedDriver.maven_coordinates ?? (selectedDriver.files.map((file) => file.name).join(', ') || 'no files')} · ${selectedDriver.url_template}`
+                  : typeDrivers.length > 0
+                    ? `Or choose one of your ${info.label} drivers.`
+                    : `No ${info.label} drivers defined. Use "Manage drivers…" to add one (download it automatically or add its .jar files).`}
               </p>
             </div>
 
@@ -383,7 +442,13 @@ export default function ConnectionDialog({
                   </div>
                 </div>
 
-                {info.supports.ssl && (
+                {info.supports.ssl && sslFromTemplate && (
+                  <p className={hintClass}>
+                    SSL for this driver is configured in its URL template (Drivers).
+                  </p>
+                )}
+
+                {info.supports.ssl && !sslFromTemplate && (
                   <div>
                     <label className={labelClass} htmlFor="connection-ssl">SSL Mode</label>
                     <select

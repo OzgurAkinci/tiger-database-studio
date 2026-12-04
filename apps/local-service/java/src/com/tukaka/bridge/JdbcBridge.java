@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.sql.Blob;
 import java.sql.Clob;
 import java.sql.Connection;
+import java.sql.Driver;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -149,13 +150,22 @@ public final class JdbcBridge {
                 if (request.get("user") != null) properties.setProperty("user", String.valueOf(request.get("user")));
                 if (request.get("password") != null) properties.setProperty("password", String.valueOf(request.get("password")));
 
-                String driver = (String) request.get("driverClass");
-                if (driver != null) Class.forName(driver);
+                String driverClass = (String) request.get("driverClass");
+                List<String> jars = stringList(request.get("jars"));
+                Driver driver = null;
+
+                if (!jars.isEmpty()) {
+                    // Kullanıcının tanımladığı sürücü: kendi classloader'ından yüklenir.
+                    driver = Drivers.load(jars, driverClass);
+                } else if (driverClass != null) {
+                    Class.forName(driverClass);
+                }
 
                 DataSource source = new DataSource(
                     String.valueOf(request.get("url")),
                     properties,
-                    intValue(request.get("poolSize"), 5)
+                    intValue(request.get("poolSize"), 5),
+                    driver
                 );
 
                 // Bağlantı bilgilerini hemen doğrula.
@@ -171,6 +181,15 @@ public final class JdbcBridge {
             }
             case "query": {
                 return query(request);
+            }
+            case "drivers": {
+                // Jar'lardaki JDBC sürücü sınıfları (META-INF/services/java.sql.Driver).
+                Map<String, Object> result = new LinkedHashMap<>();
+                result.put("classes", Drivers.discover(stringList(request.get("jars"))));
+                return result;
+            }
+            case "meta": {
+                return Metadata.read(source(request), request);
             }
             case "batch": {
                 return batch(request);
@@ -392,7 +411,17 @@ public final class JdbcBridge {
         return state != null && state.startsWith("08");
     }
 
-    private static int intValue(Object value, int fallback) {
+    static List<String> stringList(Object value) {
+        List<String> list = new ArrayList<>();
+        if (value instanceof List) {
+            for (Object item : (List<?>) value) {
+                if (item != null) list.add(String.valueOf(item));
+            }
+        }
+        return list;
+    }
+
+    static int intValue(Object value, int fallback) {
         if (value instanceof Number) return ((Number) value).intValue();
         if (value instanceof String) {
             try { return Integer.parseInt((String) value); } catch (NumberFormatException ignored) { return fallback; }
@@ -408,11 +437,36 @@ public final class JdbcBridge {
         private final Properties properties;
         private final Semaphore permits;
         private final Deque<Connection> idle = new ArrayDeque<>();
+        /** Ayrı classloader'dan yüklenen sürücü; null ise DriverManager kullanılır. */
+        private final Driver driver;
 
-        DataSource(String url, Properties properties, int size) {
+        DataSource(String url, Properties properties, int size, Driver driver) {
             this.url = url;
             this.properties = properties;
             this.permits = new Semaphore(Math.max(1, size));
+            this.driver = driver;
+        }
+
+        /** Metadata.detectMode sonucu (ilk kullanımda belirlenir). */
+        private volatile String metaMode;
+
+        String metaMode(java.sql.DatabaseMetaData md) throws SQLException {
+            String mode = metaMode;
+            if (mode == null) metaMode = mode = Metadata.detectMode(md);
+            return mode;
+        }
+
+        private Connection connect() throws SQLException {
+            if (driver == null) return DriverManager.getConnection(url, properties);
+
+            Connection connection = driver.connect(url, properties);
+            if (connection == null) {
+                throw new SQLException(
+                    "The driver " + driver.getClass().getName() + " does not accept the URL " + url + ".",
+                    "08001"
+                );
+            }
+            return connection;
         }
 
         Connection acquire() throws SQLException, InterruptedException {
@@ -421,7 +475,7 @@ public final class JdbcBridge {
                 while (true) {
                     Connection connection;
                     synchronized (idle) { connection = idle.pollFirst(); }
-                    if (connection == null) return DriverManager.getConnection(url, properties);
+                    if (connection == null) return connect();
                     if (isUsable(connection)) return connection;
                     closeQuietly(connection);
                 }

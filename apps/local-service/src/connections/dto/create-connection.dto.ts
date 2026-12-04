@@ -88,4 +88,9 @@ export class CreateConnectionDto {
   @IsOptional()
   @IsUUID()
   collectionId?: string | null;
+
+  /** JDBC sürücüsü (Drivers); null yerleşik sürücü demektir. */
+  @IsOptional()
+  @IsUUID()
+  driverId?: string | null;
 }

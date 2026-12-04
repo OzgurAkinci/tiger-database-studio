@@ -255,4 +255,31 @@ export const migrations: Migration[] = [
         ON connection_profiles(collection_id);
     `,
   },
+  {
+    version: 8,
+    description: 'User-defined JDBC drivers',
+    up: `
+      CREATE TABLE IF NOT EXISTS jdbc_drivers (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        db_type TEXT NOT NULL,
+        driver_class TEXT,
+        url_template TEXT NOT NULL,
+        maven_coordinates TEXT,
+        description TEXT,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_jdbc_drivers_type
+        ON jdbc_drivers(db_type);
+
+      ALTER TABLE connection_profiles
+        ADD COLUMN driver_id TEXT
+          REFERENCES jdbc_drivers(id) ON DELETE SET NULL;
+
+      CREATE INDEX IF NOT EXISTS idx_connection_profiles_driver
+        ON connection_profiles(driver_id);
+    `,
+  },
 ];

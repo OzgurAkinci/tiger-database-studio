@@ -15,9 +15,16 @@ import { MssqlDriver } from './mssql.driver';
 import { ClickHouseDriver } from './clickhouse.driver';
 import { OracleDriver } from './oracle.driver';
 import { Db2iDriver } from './db2i.driver';
+import { GenericJdbcDriver } from './jdbc/generic-jdbc.driver';
 
 import { ConnectionProfile } from '../connections/connections.service';
 import { ConnectionEventsService } from '../connections/connection-events.service';
+import { JdbcDriversService } from '../jdbc-drivers/jdbc-drivers.service';
+
+interface CustomDriverEntry {
+  version: string;
+  driver: DatabaseDriver;
+}
 
 @Injectable()
 export class DriverFactory implements OnModuleDestroy {
@@ -40,17 +47,63 @@ export class DriverFactory implements OnModuleDestroy {
     };
   })();
 
-  private readonly subscription: Subscription;
+  /** Kullanıcı sürücüleri (Drivers): sürücü kimliği → örnek. */
+  private readonly custom = new Map<string, CustomDriverEntry>();
 
-  constructor(connectionEvents: ConnectionEventsService) {
-    this.subscription = connectionEvents.invalidated$.subscribe(
-      (connectionId) => {
+  private readonly subscriptions: Subscription[];
+
+  constructor(
+    connectionEvents: ConnectionEventsService,
+    private readonly jdbcDrivers: JdbcDriversService,
+  ) {
+    this.subscriptions = [
+      connectionEvents.invalidated$.subscribe((connectionId) => {
         void this.release(connectionId);
-      },
-    );
+      }),
+      // Sürücü tanımı, dosyaları değişti ya da silindi: havuzları kapat.
+      jdbcDrivers.changed$.subscribe((driverId) => this.dropCustom(driverId)),
+    ];
+  }
+
+  private dropCustom(driverId: string): void {
+    const entry = this.custom.get(driverId);
+    if (!entry) return;
+
+    this.custom.delete(driverId);
+    void entry.driver.releaseAll().catch((error: unknown) => {
+      this.logger.warn(`Closing driver ${driverId} failed: ${String(error)}`);
+    });
+  }
+
+  private getCustomDriver(connection: ConnectionProfile, driverId: string): DatabaseDriver {
+    const runtime = this.jdbcDrivers.runtime(driverId);
+
+    if (runtime.dbType !== connection.type) {
+      throw new BadRequestException(
+        `The driver "${runtime.name}" is defined for another database type.`,
+      );
+    }
+
+    const existing = this.custom.get(driverId);
+    if (existing?.version === runtime.version) return existing.driver;
+    if (existing) this.dropCustom(driverId);
+
+    const bridge = this.jdbcDrivers.getBridge();
+    const driver =
+      runtime.dbType === 'db2i'
+        ? // IBM i: yerleşik katalog sorguları, kullanıcının jt400 sürümü.
+          new Db2iDriver(bridge, { jars: runtime.jars, driverClass: runtime.driverClass }, false)
+        : new GenericJdbcDriver(bridge, runtime);
+
+    this.custom.set(driverId, { version: runtime.version, driver });
+    return driver;
   }
 
   getDriver(connection: ConnectionProfile): DatabaseDriver {
+    if (connection.driver_id) {
+      return this.getCustomDriver(connection, connection.driver_id);
+    }
+
     const driver = this.drivers[connection.type];
 
     if (!driver) {
@@ -75,7 +128,7 @@ export class DriverFactory implements OnModuleDestroy {
   }
 
   async onModuleDestroy(): Promise<void> {
-    this.subscription.unsubscribe();
+    for (const subscription of this.subscriptions) subscription.unsubscribe();
 
     await Promise.all(
       this.uniqueDrivers().map((driver) =>
@@ -85,6 +138,11 @@ export class DriverFactory implements OnModuleDestroy {
   }
 
   private uniqueDrivers(): DatabaseDriver[] {
-    return [...new Set(Object.values(this.drivers))];
+    return [
+      ...new Set([
+        ...Object.values(this.drivers),
+        ...[...this.custom.values()].map((entry) => entry.driver),
+      ]),
+    ];
   }
 }

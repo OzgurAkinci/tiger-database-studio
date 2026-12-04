@@ -21,6 +21,7 @@ export function connectionFingerprint(
         connection.username,
         connection.ssl_mode,
         connection.options_json,
+        connection.driver_id ?? null,
         password ?? '',
       ]),
     )
