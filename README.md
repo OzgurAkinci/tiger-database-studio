@@ -16,7 +16,9 @@ veritabanı istemcisi (macOS ve Windows).
 
 - **Bağlantılar:** SSL modları, SSH tüneli (şifre ya da özel anahtar; sunucu anahtarı ilk
   bağlantıda sabitlenir), şifreler sistem anahtar zincirinde. SQLite için dosya seçici.
-- **SQL editörü:** sekmeler, bağlantıya göre sözdizimi, şema tabanlı otomatik tamamlama,
+- **SQL editörü:** sekmeler, bağlantıya göre sözdizimi, bağlama duyarlı otomatik tamamlama (`şema.` → tablolar, `alias.` → kolonlar,
+  SELECT/WHERE/ON içinde FROM tablolarının kolonları, CTE ve alt sorgu kolonları, INSERT kolon
+  listesi; gerektiğinde lehçeye uygun tırnaklama),
   ⌘/Ctrl+Enter (seçim ya da tümü), ⌘/Ctrl+Shift+Enter ile EXPLAIN, iptal, satır limiti,
   geçmiş ve kayıtlı sorgular, CSV/JSON dışa aktarma. ⌘/Ctrl+tık bir tablo adını (ya da
   `FROM musteri m` içindeki `m` gibi takma adını) gezgindeki gibi Data / Structure / DDL

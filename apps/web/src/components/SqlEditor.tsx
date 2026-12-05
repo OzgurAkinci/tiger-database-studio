@@ -21,12 +21,17 @@ import {
   SQLite,
   StandardSQL,
   sql,
-  type SQLNamespace,
 } from '@codemirror/lang-sql';
+import type { CompletionSource } from '@codemirror/autocomplete';
 import { oneDark } from '@codemirror/theme-one-dark';
 import type { CompletionMetadata, DatabaseType } from '@tukaka/contracts';
 
 import type { MenuEntry } from '../lib/menu';
+import {
+  connectionMetadata,
+  sqlCompletionSource,
+  type SqlCompletionEnv,
+} from '../lib/sql-completion';
 import { aliasTarget, tableReferenceAt, type TableReference } from '../lib/tableReference';
 import { formatSql } from '../lib/sqlFormat';
 import { useTheme, type ResolvedTheme } from '../lib/theme';
@@ -42,8 +47,15 @@ interface SqlEditorProps {
   onChange: (value: string) => void;
   /** Bağlantı tipi; sözdizimi vurgulama ve anahtar kelimeler buna göre seçilir. */
   databaseType?: DatabaseType | null;
-  /** Şema/tablo/kolon adları (otomatik tamamlama). */
+  /** Bağlantı özeti: varsayılan şema ve şema → tablo ipuçları. */
   completion?: CompletionMetadata | null;
+  /** Otomatik tamamlamanın şema/tablo/kolonları isteyeceği bağlantı. */
+  connectionId?: string | null;
+  /**
+   * Nitelenmemiş tablo adlarının arandığı şemalar (ör. sekmenin varsayılan
+   * şeması); bağlantının varsayılanı ardından denenir.
+   */
+  defaultSchemas?: Array<string | null | undefined>;
   /** Cmd/Ctrl+Enter: seçili metin varsa onu, yoksa tüm editörü çalıştırır. */
   onRun?: (selectedSql: string | null) => void;
   /** Cmd/Ctrl+Shift+Enter: sorgu planı (EXPLAIN). */
@@ -71,15 +83,16 @@ const dialects: Record<DatabaseType, typeof StandardSQL> = {
   db2i: StandardSQL,
 };
 
+/**
+ * Sözdizimi ve anahtar kelime tamamlaması lang-sql'den; şema, tablo ve kolon
+ * önerileri bağlama duyarlı kendi kaynağımızdan (lib/sql-completion).
+ */
 function languageExtension(
   databaseType: DatabaseType | null | undefined,
-  completion: CompletionMetadata | null | undefined,
+  objects: CompletionSource,
 ) {
-  return sql({
-    dialect: databaseType ? dialects[databaseType] : StandardSQL,
-    schema: (completion?.schemas ?? {}) as SQLNamespace,
-    defaultSchema: completion?.defaultSchema ?? undefined,
-  });
+  const dialect = databaseType ? dialects[databaseType] : StandardSQL;
+  return [sql({ dialect }), dialect.language.data.of({ autocomplete: objects })];
 }
 
 const editorThemeSpec = {
@@ -356,6 +369,8 @@ export default function SqlEditor({
   onChange,
   databaseType,
   completion,
+  connectionId,
+  defaultSchemas,
   onRun,
   onExplain,
   onSave,
@@ -375,6 +390,25 @@ export default function SqlEditor({
   useLayoutEffect(() => {
     databaseTypeRef.current = databaseType;
   }, [databaseType]);
+
+  // Tamamlama kaynağı tek sefer oluşur, güncel bağlamı bu ref'ten okur.
+  const completionEnv = useRef<SqlCompletionEnv>({
+    databaseType: null,
+    metadata: null,
+    defaultSchemas: [],
+  });
+
+  useLayoutEffect(() => {
+    completionEnv.current = {
+      databaseType: databaseType ?? null,
+      metadata: connectionId ? connectionMetadata(connectionId) : null,
+      defaultSchemas: [...(defaultSchemas ?? []), completion?.defaultSchema],
+      knownTables: completion?.schemas ?? null,
+    };
+  }, [databaseType, connectionId, defaultSchemas, completion]);
+
+  // Editörle birlikte oluşturulur (bkz. aşağıdaki efekt).
+  const objectCompletion = useRef<CompletionSource | null>(null);
 
   // Biçimlendirme hatası gibi kısa bildirimler birkaç saniye sonra kaybolur.
   useEffect(() => {
@@ -463,6 +497,8 @@ export default function SqlEditor({
       }),
     );
 
+    objectCompletion.current = sqlCompletionSource(() => completionEnv.current);
+
     const view = new EditorView({
       doc: value,
       parent: containerRef.current,
@@ -472,7 +508,7 @@ export default function SqlEditor({
         tableLinkHover,
         basicSetup,
         languageCompartment.current.of(
-          languageExtension(databaseType, completion),
+          languageExtension(databaseType, objectCompletion.current),
         ),
         themeCompartment.current.of(themeExtension(theme)),
         EditorView.lineWrapping,
@@ -529,14 +565,14 @@ export default function SqlEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Bağlantı tipi ya da şema bilgisi değişince dil ayarını güncelle.
+  // Bağlantı tipi değişince dil ayarını güncelle.
   useEffect(() => {
     viewRef.current?.dispatch({
       effects: languageCompartment.current.reconfigure(
-        languageExtension(databaseType, completion),
+        languageExtension(databaseType, objectCompletion.current!),
       ),
     });
-  }, [databaseType, completion]);
+  }, [databaseType]);
 
   useEffect(() => {
     viewRef.current?.dispatch({

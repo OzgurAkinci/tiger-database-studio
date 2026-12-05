@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CompletionMetadata } from '@tukaka/contracts';
 
 import { connectionsApi } from '../api/connections';
+import { invalidateMetadataCache } from '../lib/sql-completion';
 
 /**
  * Bağlantı başına editör otomatik tamamlama verisini önbelleğe alır.
@@ -34,6 +35,8 @@ export function useCompletion(connectionIds: Array<string | null>) {
 
   const invalidate = useCallback(
     (connectionId: string) => {
+      // Şema/tablo/kolon önbelleği de tazelensin (bağlantı yenilendi ya da düzenlendi).
+      invalidateMetadataCache(connectionId);
       setCache((previous) => {
         const next = { ...previous };
         delete next[connectionId];

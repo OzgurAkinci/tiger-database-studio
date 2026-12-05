@@ -62,14 +62,8 @@ export default function QueryTabView({
   const connection = connections.find((item) => item.id === tab.connectionId);
   const result = tab.result;
 
-  // Otomatik tamamlama da nitelenmemiş adları seçili şemada arar.
-  const editorCompletion = useMemo(
-    () =>
-      completion && tab.schema
-        ? { ...completion, defaultSchema: tab.schema }
-        : completion,
-    [completion, tab.schema],
-  );
+  // Otomatik tamamlama nitelenmemiş adları önce seçili şemada arar.
+  const defaultSchemas = useMemo(() => [tab.schema], [tab.schema]);
 
   // Kayıtlı seçim, liste yüklenmeden önce de görünsün.
   const schemaOptions = useMemo(() => {
@@ -223,7 +217,9 @@ export default function QueryTabView({
           value={tab.sql}
           onChange={handleSqlChange}
           databaseType={connection?.type ?? null}
-          completion={editorCompletion}
+          completion={completion}
+          connectionId={connection ? connection.id : null}
+          defaultSchemas={defaultSchemas}
           onRun={handleEditorRun}
           onExplain={handleEditorExplain}
           onSave={onSave}
