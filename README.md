@@ -36,6 +36,10 @@ veritabanı istemcisi (macOS ve Windows).
   sonuçlarda satır yoğunluğu ve NULL gösterimi; SQL biçimlendirme (Shift+Alt+F) için anahtar
   kelime/fonksiyon/veri tipi harf büyüklüğü, hizalı düzen, AND/OR konumu, satır genişliği ve canlı
   önizleme; WHERE'siz UPDATE/DELETE, DROP, TRUNCATE ve ALTER … DROP öncesi onay.
+- **Etkilenecek satır önizlemesi:** UPDATE/DELETE çalışmadan önce (varsayılan: yalnızca Production
+  bağlantılarda; Settings → Execution'da Never/Always seçilebilir) etkilenecek satırlar
+  `SELECT COUNT(*)` ile sayılıp onay penceresinde gösterilir. JOIN/FROM'lu güncelleme, LIMIT ya da
+  TOP içeren ifadelerde sayı gösterilmez; sayım sorguları geçmişe yazılmaz.
 - **Sonuç tablosu:** fareyle sürükleyerek ya da Shift+ok tuşlarıyla hücre aralığı seçimi, Ctrl+A,
   Ctrl+C (sekmeyle ayrılmış, Excel'e yapıştırılabilir; Ctrl+Shift+C başlıklarla). Seçim özeti:
   hücre, dolu, farklı değer sayısı; sayısal hücrelerde toplam, ortalama, min ve max. Değer paneli

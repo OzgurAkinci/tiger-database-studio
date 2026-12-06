@@ -1,10 +1,12 @@
-
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import type { ExecuteQueryResponse } from '@tukaka/contracts';
 
 import { QueryHistoryService } from '../queries/query-history.service';
 import { ConnectionContextService } from './connection-context.service';
-import { DEFAULT_QUERY_OPTIONS, QueryOptions } from './database-driver.interface';
+import {
+  DEFAULT_QUERY_OPTIONS,
+  QueryOptions,
+} from './database-driver.interface';
 import { ExecuteQueryDto } from './dto/execute-query.dto';
 import { errorPosition } from './error-position';
 import { assertReadOnlySql } from './read-only';
@@ -75,14 +77,15 @@ export class ConnectionQueryService {
 
       this.contextService.markConnected(connectionId);
 
-      this.recordHistory({
-        connectionId,
-        connectionName: connection.name,
-        sql: dto.sql,
-        status: 'success',
-        rowCount: result.rowCount,
-        durationMs: result.durationMs,
-      });
+      if (!dto.skipHistory)
+        this.recordHistory({
+          connectionId,
+          connectionName: connection.name,
+          sql: dto.sql,
+          status: 'success',
+          rowCount: result.rowCount,
+          durationMs: result.durationMs,
+        });
 
       this.logger.log(
         `Query executed successfully. Connection: ${connection.name}, Duration: ${result.durationMs}ms, Rows: ${result.rowCount}${result.truncated ? ' (truncated)' : ''}`,
@@ -101,14 +104,15 @@ export class ConnectionQueryService {
           ? error.message
           : 'Query execution failed.';
 
-      this.recordHistory({
-        connectionId,
-        connectionName: connection.name,
-        sql: dto.sql,
-        status: 'error',
-        errorMessage: message,
-        durationMs: Math.round(performance.now() - startedAt),
-      });
+      if (!dto.skipHistory)
+        this.recordHistory({
+          connectionId,
+          connectionName: connection.name,
+          sql: dto.sql,
+          status: 'error',
+          errorMessage: message,
+          durationMs: Math.round(performance.now() - startedAt),
+        });
 
       this.logger.warn(
         `Query execution failed. Connection: ${connection.name}, Error: ${message}`,
@@ -116,7 +120,9 @@ export class ConnectionQueryService {
 
       // Veritabanından gelen SQL hataları kullanıcı hatasıdır; 500 değil 400 dön.
       // Konum biliniyorsa editörde işaretlenmek üzere eklenir.
-      const position = handle?.cancelRequested ? null : errorPosition(error, dto.sql);
+      const position = handle?.cancelRequested
+        ? null
+        : errorPosition(error, dto.sql);
       throw new BadRequestException({
         statusCode: 400,
         error: 'Bad Request',

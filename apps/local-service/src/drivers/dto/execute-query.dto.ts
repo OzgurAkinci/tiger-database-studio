@@ -1,6 +1,7 @@
 import {
   ArrayMaxSize,
   IsArray,
+  IsBoolean,
   IsInt,
   IsNotEmpty,
   IsOptional,
@@ -60,4 +61,9 @@ export class ExecuteQueryDto {
   @IsOptional()
   @IsUUID()
   sessionId?: string;
+
+  /** Sorgu geçmişine yazılmasın (ör. onay penceresindeki satır sayımı). */
+  @IsOptional()
+  @IsBoolean()
+  skipHistory?: boolean;
 }

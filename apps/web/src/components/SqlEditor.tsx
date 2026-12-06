@@ -269,6 +269,8 @@ const editorThemeSpec = {
   '.cm-tooltip': {
     backgroundColor: 'var(--c-202530)',
     border: '1px solid var(--c-343a46)',
+    // Açık bir öneri listesi pencerelerin (z-50) üstünde kalmasın.
+    zIndex: '40',
   },
   '.cm-tooltip-autocomplete ul li[aria-selected]': {
     backgroundColor: 'var(--c-334155)',

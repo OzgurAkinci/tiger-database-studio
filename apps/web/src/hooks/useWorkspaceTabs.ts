@@ -18,7 +18,8 @@ import {
   type ParameterValue,
   type QueryParameter,
 } from '../lib/queryParameters';
-import { findDangerousStatements } from '../lib/sqlSafety';
+import type { RunConfirmRequest } from '../components/RunConfirmDialog';
+import { reviewStatements, type StatementReview } from '../lib/sqlSafety';
 import { ENVIRONMENTS, type EnvironmentInfo } from '../lib/environments';
 import { readStorage, writeStorage } from '../lib/storage';
 import type { AppSettings } from './useSettings';
@@ -243,26 +244,32 @@ interface WorkspaceOptions {
     parameters: QueryParameter[],
     databaseType: DatabaseType | null,
   ) => Promise<Record<string, ParameterValue> | null>;
+  /**
+   * Riskli ifade / veri değişikliği onayı (etkilenecek satır sayısıyla);
+   * true: çalıştır.
+   */
+  confirmRun?: (request: RunConfirmRequest) => Promise<boolean>;
 }
 
-/** Riskli ifadeler için kullanıcı onayı (Settings → Execution). */
-function confirmDangerous(
-  sql: string,
-  type: DatabaseType | null,
-  environment: EnvironmentInfo | null,
-): boolean {
-  const risky = findDangerousStatements(sql, type);
-  if (risky.length === 0) return true;
-
-  const list = risky
+/** Onay penceresi verilmediyse basit tarayıcı onayı. */
+function confirmWithBrowser(statements: StatementReview[], environment: EnvironmentInfo | null): boolean {
+  const list = statements
     .slice(0, 5)
-    .map((item) => `• ${item.reason}: ${item.preview}`)
+    .map((item) => `• ${item.reason ?? item.kind.toUpperCase()}: ${item.preview}`)
     .join('\n');
-  const more = risky.length > 5 ? `\n… and ${risky.length - 5} more` : '';
+  const more = statements.length > 5 ? `\n… and ${statements.length - 5} more` : '';
   const where = environment ? ` on a ${environment.label.toUpperCase()} connection` : '';
-  return window.confirm(
-    `This query may delete or change a lot of data${where}:\n\n${list}${more}\n\nRun it anyway?`,
-  );
+  return window.confirm(`This query changes or deletes data${where}:\n\n${list}${more}\n\nRun it anyway?`);
+}
+
+/** Sayım sorgusunun sonucundaki ilk hücre. */
+function firstNumber(rows: Array<Record<string, unknown>>): number {
+  const value = rows[0] ? Object.values(rows[0])[0] : undefined;
+  const count = Number(value);
+  if (value === null || value === undefined || !Number.isFinite(count)) {
+    throw new Error('Unexpected count result');
+  }
+  return count;
 }
 
 export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOptions = {}) {
@@ -270,12 +277,14 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
   const environmentOf = useRef(options.environmentOf);
   const supportsTransactions = useRef(options.supportsTransactions);
   const promptParameters = useRef(options.promptParameters);
+  const confirmRun = useRef(options.confirmRun);
   const transactionMode = useRef(settings.transactionMode);
   useLayoutEffect(() => {
     databaseTypeOf.current = options.databaseTypeOf;
     environmentOf.current = options.environmentOf;
     supportsTransactions.current = options.supportsTransactions;
     promptParameters.current = options.promptParameters;
+    confirmRun.current = options.confirmRun;
     transactionMode.current = settings.transactionMode;
   });
 
@@ -539,17 +548,52 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
 
       const environment = environmentOf.current?.(tab.connectionId) ?? null;
       const production = environment === ENVIRONMENTS.production;
-      if (
-        (settings.confirmDangerousQueries || production) &&
-        !confirmDangerous(sql, databaseTypeOf.current?.(tab.connectionId) ?? null, environment)
-      ) {
-        updateQueryTab(tabId, {
-          error: null,
-          result: null,
-          notice: 'Query was not run.',
-          panel: 'messages',
-        });
-        return;
+      // Riskli ifadeler (production'da her zaman) ve ayara göre tüm
+      // UPDATE/DELETE'ler, etkilenecek satır sayısıyla onaya sunulur.
+      const checkRisky = settings.confirmDangerousQueries || production;
+      const checkWrites =
+        settings.confirmDataChanges === 'always' ||
+        (settings.confirmDataChanges === 'production' && production);
+      const flagged =
+        checkRisky || checkWrites
+          ? reviewStatements(sql, databaseTypeOf.current?.(tab.connectionId) ?? null).filter(
+              (item) => (checkRisky && item.reason) || (checkWrites && item.kind !== 'other'),
+            )
+          : [];
+
+      if (flagged.length > 0) {
+        const connectionId = tab.connectionId;
+        const countRows = async (countSql: string) => {
+          const counted = await connectionsApi.executeQuery(connectionId, {
+            sql: countSql,
+            queryId: newId(),
+            ...(tab.schema ? { schema: tab.schema } : {}),
+            maxRows: 1,
+            timeoutMs: Math.min(settings.timeoutSeconds, 15) * 1000,
+            skipHistory: true,
+          });
+          return firstNumber(counted.rows);
+        };
+
+        preparing.current.add(tabId);
+        let confirmed: boolean;
+        try {
+          confirmed = confirmRun.current
+            ? await confirmRun.current({ statements: flagged, environment, countRows })
+            : confirmWithBrowser(flagged, environment);
+        } finally {
+          preparing.current.delete(tabId);
+        }
+
+        if (!confirmed) {
+          updateQueryTab(tabId, {
+            error: null,
+            result: null,
+            notice: 'Query was not run.',
+            panel: 'messages',
+          });
+          return;
+        }
       }
 
       const queryId = newId();
@@ -615,6 +659,7 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
     [
       prepareSql,
       settings.confirmDangerousQueries,
+      settings.confirmDataChanges,
       settings.maxRows,
       settings.timeoutSeconds,
       updateQueryTab,

@@ -227,6 +227,8 @@ export interface ExecuteQueryPayload {
    * çalışır; oturum yoksa açılır. Değişiklikler commit edilene kadar kalıcı olmaz.
    */
   sessionId?: string;
+  /** Sorgu geçmişine yazılmasın (ör. onay penceresindeki satır sayımı). */
+  skipHistory?: boolean;
 }
 
 /** Elle yönetilen transaction oturumunun durumu. */

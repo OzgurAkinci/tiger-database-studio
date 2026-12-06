@@ -910,6 +910,24 @@ export default function SettingsDialog({ settings, onClose, onSave }: SettingsDi
                 onChange={(confirmDangerousQueries) => set({ confirmDangerousQueries })}
               />
 
+              <div>
+                <span className={labelClass}>Confirm UPDATE / DELETE with affected row count</span>
+                <Segmented
+                  label="Confirm data changes"
+                  value={draft.confirmDataChanges}
+                  onChange={(confirmDataChanges) => set({ confirmDataChanges })}
+                  options={[
+                    ['never', 'Never'],
+                    ['production', 'On production'],
+                    ['always', 'Always'],
+                  ]}
+                />
+                <p className={hintClass}>
+                  Before an UPDATE or DELETE runs, the rows it would change are counted and shown for
+                  confirmation. Risky statements on production are always confirmed.
+                </p>
+              </div>
+
               <Toggle
                 label="Ask for query parameters"
                 hint="Queries with :name or ? placeholders open a dialog for the values (? is not used on PostgreSQL, where it is a JSON operator)."

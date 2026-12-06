@@ -59,6 +59,9 @@ export interface FormatSettings {
  */
 export type TransactionMode = 'auto' | 'manual' | 'production';
 
+/** UPDATE/DELETE öncesi etkilenecek satır sayısıyla onay. */
+export type ConfirmDataChanges = 'never' | 'production' | 'always';
+
 export interface AppSettings {
   /** SQL editöründen çalışan sorgularda döndürülecek en fazla satır. */
   maxRows: number;
@@ -75,6 +78,7 @@ export interface AppSettings {
   format: FormatSettings;
   /** WHERE'siz UPDATE/DELETE, DROP ve TRUNCATE öncesi onay iste. */
   confirmDangerousQueries: boolean;
+  confirmDataChanges: ConfirmDataChanges;
   transactionMode: TransactionMode;
   /** :ad ve ? içeren sorgularda değerleri sor. */
   queryParameters: boolean;
@@ -116,6 +120,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     newlineBeforeSemicolon: false,
   },
   confirmDangerousQueries: true,
+  confirmDataChanges: 'production',
   transactionMode: 'auto',
   queryParameters: true,
   snippets: DEFAULT_SNIPPETS,
@@ -221,6 +226,11 @@ export function normalizeSettings(raw: unknown): AppSettings {
       newlineBeforeSemicolon: bool(format.newlineBeforeSemicolon, d.format.newlineBeforeSemicolon),
     },
     confirmDangerousQueries: bool(source.confirmDangerousQueries, d.confirmDangerousQueries),
+    confirmDataChanges: oneOf(
+      source.confirmDataChanges,
+      ['never', 'production', 'always'] as const,
+      d.confirmDataChanges,
+    ),
     transactionMode: oneOf(
       source.transactionMode,
       ['auto', 'manual', 'production'] as const,

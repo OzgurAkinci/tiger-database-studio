@@ -40,6 +40,7 @@ import SettingsDialog from './components/SettingsDialog';
 import type { CursorPosition } from './components/SqlEditor';
 import TableTabView from './components/TableTabView';
 import ParametersDialog from './components/ParametersDialog';
+import RunConfirmDialog, { type RunConfirmRequest } from './components/RunConfirmDialog';
 import ResizeHandle from './components/ResizeHandle';
 import TabsBar from './components/TabsBar';
 import TransactionPromptDialog, {
@@ -98,9 +99,15 @@ function App() {
     resolve: (values: Record<string, ParameterValue> | null) => void;
   } | null>(null);
 
+  // Riskli ifade / veri değişikliği onayı (etkilenecek satır sayısıyla).
+  const [runConfirm, setRunConfirm] = useState<
+    (RunConfirmRequest & { resolve: (confirmed: boolean) => void }) | null
+  >(null);
+
   const workspace = useWorkspaceTabs(settings, {
     promptParameters: (parameters, databaseType) =>
       new Promise((resolve) => setParameterPrompt({ parameters, databaseType, resolve })),
+    confirmRun: (request) => new Promise((resolve) => setRunConfirm({ ...request, resolve })),
     databaseTypeOf: (id) => connections.connections.find((item) => item.id === id)?.type ?? null,
     environmentOf: (id) =>
       connectionSafety(connections.connections.find((item) => item.id === id)).info,
@@ -1064,6 +1071,22 @@ function App() {
           initialName={saveDialogTab.title.replace(/\.sql$/, '')}
           onClose={() => setSaveDialogTabId(null)}
           onSave={saveQueryAs}
+        />
+      )}
+
+      {runConfirm && (
+        <RunConfirmDialog
+          statements={runConfirm.statements}
+          environment={runConfirm.environment}
+          countRows={runConfirm.countRows}
+          onConfirm={() => {
+            runConfirm.resolve(true);
+            setRunConfirm(null);
+          }}
+          onCancel={() => {
+            runConfirm.resolve(false);
+            setRunConfirm(null);
+          }}
         />
       )}
 
