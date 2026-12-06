@@ -1,6 +1,6 @@
 /*
- * Otomatik üretildi (renkler → CSS değişkenleri). Koyu tema orijinal renkleri
- * kullanır; açık temada her rengin parlaklığı ters çevrilir.
+ * Generated (colors → CSS variables). The dark theme uses the original colors;
+ * in the light theme each color's lightness is inverted.
  */
 :root {
   --c-0d0f13: #0d0f13;

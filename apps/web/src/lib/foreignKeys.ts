@@ -2,7 +2,7 @@ import type { DatabaseForeignKey, TableFilter } from '@tukaka/contracts';
 
 type Row = Record<string, unknown>;
 
-/** Filtreye yazılacak değer; NULL ya da karmaşık değerde null (eşleşme aranmaz). */
+/** Value to put in the filter; null for NULL or complex values (no match is searched). */
 function filterValue(value: unknown): string | null {
   if (value === null || value === undefined) return null;
   if (typeof value === 'string') return value;
@@ -11,7 +11,7 @@ function filterValue(value: unknown): string | null {
   return null;
 }
 
-/** Eşitlik filtreleri; değerlerden biri NULL ise null (bağlantı yok). */
+/** Equality filters; null if any value is NULL (no link). */
 function equalities(columns: string[], values: unknown[]): TableFilter[] | null {
   const filters: TableFilter[] = [];
   for (const [index, column] of columns.entries()) {
@@ -22,7 +22,7 @@ function equalities(columns: string[], values: unknown[]): TableFilter[] | null 
   return filters.length ? filters : null;
 }
 
-/** Satırın bu anahtarla bağlandığı kaydı bulan filtreler (ör. customers.id = 42). */
+/** Filters finding the record this row references through the key (e.g. customers.id = 42). */
 export function referencedFilters(key: DatabaseForeignKey, row: Row): TableFilter[] | null {
   return equalities(
     key.referencedColumns,
@@ -30,7 +30,7 @@ export function referencedFilters(key: DatabaseForeignKey, row: Row): TableFilte
   );
 }
 
-/** Bu satıra bu anahtarla bağlanan kayıtları bulan filtreler (ör. orders.customer_id = 42). */
+/** Filters finding the records referencing this row through the key (e.g. orders.customer_id = 42). */
 export function referencingFilters(key: DatabaseForeignKey, row: Row): TableFilter[] | null {
   return equalities(
     key.columns,
@@ -38,7 +38,7 @@ export function referencingFilters(key: DatabaseForeignKey, row: Row): TableFilt
   );
 }
 
-/** Kolon → o kolonu içeren dış anahtar (ilk bulunan). */
+/** Column → the foreign key containing it (first match). */
 export function keysByColumn(keys: DatabaseForeignKey[]): Map<string, DatabaseForeignKey> {
   const result = new Map<string, DatabaseForeignKey>();
   for (const key of keys) {

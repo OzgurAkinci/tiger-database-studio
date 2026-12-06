@@ -180,7 +180,7 @@ describe('Local service (e2e)', () => {
       })
       .expect(201);
 
-    // stock dolu olanlar çift id'ler; adında 'item 1' geçenler: 10, 12, 14, 16, 18.
+    // Rows with stock are the even ids; names containing 'item 1': 10, 12, 14, 16, 18.
     expect(filtered.body.totalCount).toBe(5);
     expect(filtered.body.hasMore).toBe(false);
 
@@ -213,7 +213,7 @@ describe('Local service (e2e)', () => {
       .set(auth)
       .expect(200);
 
-    // Data Viewer sorguları geçmişe yazılmaz; yalnızca editörden çalışan sorgu.
+    // Data Viewer queries are not recorded in history; only the query run from the editor is.
     expect(history.body).toHaveLength(1);
     expect(history.body[0]).toMatchObject({
       status: 'success',
@@ -305,7 +305,7 @@ describe('Local service (e2e)', () => {
 
     expect(applied.body.affectedRows).toEqual([1, 1, 1]);
 
-    // Var olmayan satırı güncellemek tüm işlemi geri alır.
+    // Updating a nonexistent row rolls back the whole operation.
     await request(server)
       .post(changesUrl)
       .set(auth)

@@ -17,7 +17,7 @@ export interface TableDataQueryInput {
 }
 
 export interface TableDataQuery {
-  /** `limit + 1` satır getirir; fazladan satır `hasMore` için kullanılır. */
+  /** Fetches `limit + 1` rows; the extra row determines `hasMore`. */
   dataSql: string;
   countSql: string;
   parameters: string[];
@@ -32,17 +32,17 @@ const COMPARISON: Partial<Record<FilterOperator, string>> = {
   gte: '>=',
 };
 
-/** LIKE desenindeki özel karakterleri `!` ile kaçırır. */
+/** Escapes LIKE pattern characters with `!`. */
 function escapeLike(value: string): string {
   return value.replace(/[!%_]/g, (character) => `!${character}`);
 }
 
 /**
- * Data Viewer için sayfalı, sıralı ve filtreli SELECT sorgusu üretir.
+ * Builds a paged, sorted and filtered SELECT for the Data Viewer.
  *
- * Tanımlayıcılar sürücü diyalektiyle tırnaklanır, filtre değerleri her zaman
- * parametre olarak gönderilir. Kolon adlarının tabloda var olduğu çağıran
- * tarafından ayrıca doğrulanmalıdır.
+ * Identifiers are quoted with the driver dialect and filter values are always
+ * sent as parameters. The caller must separately verify that the column names
+ * exist in the table.
  */
 export function buildTableDataQuery(
   dialect: SqlDialect,

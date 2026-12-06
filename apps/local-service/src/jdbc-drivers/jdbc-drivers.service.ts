@@ -36,14 +36,14 @@ import type {
   UpdateJdbcDriverDto,
 } from './dto/jdbc-driver.dto';
 
-/** Tek bir jar için üst sınır. */
+/** Size limit for a single jar. */
 export const MAX_JAR_BYTES = 200 * 1024 * 1024;
 
 export const JDBC_BRIDGE = Symbol('JDBC_BRIDGE');
 
 type DriverRow = Omit<JdbcDriver, 'files' | 'connection_count'>;
 
-/** Bağlantının kullanacağı sürücü (sürücü fabrikası için). */
+/** Driver used by a connection (for the driver factory). */
 export interface JdbcDriverRuntime {
   id: string;
   name: string;
@@ -51,11 +51,11 @@ export interface JdbcDriverRuntime {
   driverClass: string | null;
   urlTemplate: string;
   jars: string[];
-  /** Tanım ya da dosyalar değişince değişir; havuzlar yeniden kurulur. */
+  /** Changes when the definition or files change; pools are recreated. */
   version: string;
 }
 
-/** Yüklenen dosya adını güvenli hale getirir (klasör bileşeni yok). */
+/** Sanitizes an uploaded file name (no directory components). */
 export function safeJarName(name: string): string {
   const base = path.basename(name.replace(/\\/g, '/')).replace(/[^A-Za-z0-9._ ()+-]/g, '_');
 
@@ -68,7 +68,7 @@ export function safeJarName(name: string): string {
 
 @Injectable()
 export class JdbcDriversService implements OnModuleDestroy {
-  /** Değişen sürücünün kimliği; fabrika eski havuzları kapatır. */
+  /** Id of the changed driver; the factory closes its old pools. */
   readonly changed$ = new Subject<string>();
 
   constructor(
@@ -136,7 +136,7 @@ export class JdbcDriversService implements OnModuleDestroy {
     return this.toDriver(this.findRow(id));
   }
 
-  /** Bağlantı kaydederken: sürücü var mı ve tipi uyuyor mu? */
+  /** When saving a connection: does the driver exist and does its type match? */
   assertUsableFor(id: string, type: DatabaseType): void {
     const row = this.db.prepare('SELECT db_type FROM jdbc_drivers WHERE id = ?').get(id) as
       | { db_type: DatabaseType }
@@ -196,7 +196,7 @@ export class JdbcDriversService implements OnModuleDestroy {
   remove(id: string): void {
     this.findRow(id);
 
-    // Bağlantılar ON DELETE SET NULL ile yerleşik sürücüye döner.
+    // Connections fall back to the built-in driver through ON DELETE SET NULL.
     this.db.prepare('DELETE FROM jdbc_drivers WHERE id = ?').run(id);
     this.changed$.next(id);
 
@@ -220,7 +220,7 @@ export class JdbcDriversService implements OnModuleDestroy {
   }
 
   private writeJar(id: string, fileName: string, data: Buffer): void {
-    // Jar bir ZIP arşividir: "PK" imzası.
+    // A jar is a ZIP archive: "PK" signature.
     if (data.length < 4 || data[0] !== 0x50 || data[1] !== 0x4b) {
       throw new BadRequestException(`${fileName} is not a valid .jar file.`);
     }
@@ -228,7 +228,7 @@ export class JdbcDriversService implements OnModuleDestroy {
     const dir = this.directory(id);
     fs.mkdirSync(dir, { recursive: true });
 
-    // Önce geçici dosyaya yaz; yarım kalan dosya sürücüyü bozmasın.
+    // Write to a temporary file first so a partial file cannot break the driver.
     const target = path.join(dir, fileName);
     const temporary = `${target}.${process.pid}.tmp`;
     fs.writeFileSync(temporary, data);
@@ -258,7 +258,7 @@ export class JdbcDriversService implements OnModuleDestroy {
     fs.rmSync(target, { force: true });
 
     const row = this.findRow(id);
-    // Maven'den gelen jar silindiyse koordinat bilgisi artık geçerli değil.
+    // If the jar from Maven was deleted, its coordinates are no longer valid.
     this.touch(id, this.listFiles(id).length === 0 ? null : row.maven_coordinates);
     return this.findOne(id);
   }
@@ -315,7 +315,7 @@ export class JdbcDriversService implements OnModuleDestroy {
 
     this.writeJar(id, jar.fileName, jar.data);
 
-    // Sınıf adı boşsa ve önerilen artifact indirildiyse önerilen sınıfı kullan.
+    // If the class name is empty and the recommended artifact was downloaded, use the recommended class.
     const preset = DRIVER_PRESETS[row.db_type];
     if (!row.driver_class && artifact.artifact === preset.maven.artifact) {
       this.db
@@ -381,7 +381,7 @@ export class JdbcDriversService implements OnModuleDestroy {
     };
   }
 
-  /** Sürücü fabrikasının paylaştığı köprü. */
+  /** Bridge shared by the driver factory. */
   getBridge(): JdbcBridge {
     return this.bridge;
   }

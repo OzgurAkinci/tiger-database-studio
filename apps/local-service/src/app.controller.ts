@@ -27,8 +27,8 @@ export class AppController {
   }
 
   /**
-   * Electron kapanırken servisi düzgünce kapatır. Yalnızca oturum token'ı
-   * tanımlıyken (uygulama başlattığında) vardır ve token ister.
+   * Shuts the service down gracefully when Electron quits. Only available (and
+   * token-protected) when a session token is configured, i.e. when started by the app.
    */
   @Post('internal/shutdown')
   @HttpCode(202)
@@ -37,7 +37,7 @@ export class AppController {
       throw new NotFoundException();
     }
 
-    // Yanıt gönderildikten sonra kapan.
+    // Shut down after the response has been sent.
     setImmediate(() => void shutdown('requested by the app'));
     return { success: true, message: 'Shutting down.' };
   }

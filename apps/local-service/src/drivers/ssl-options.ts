@@ -10,23 +10,23 @@ export type SslMode =
 
 export interface ResolvedSsl {
   /**
-   * Bağlantıda kullanılacak TLS ayarları. `false` ise SSL kullanılmaz.
+   * TLS settings for the connection. `false` means no SSL.
    */
   tls: ConnectionOptions | false;
   /**
-   * true ise sunucu SSL desteklemediğinde SSL'siz bağlantıya düşülür.
+   * When true, falls back to a non-SSL connection if the server does not support SSL.
    */
   allowFallback: boolean;
 }
 
 /**
- * libpq `sslmode` semantiğini Node TLS ayarlarına çevirir.
+ * Maps libpq `sslmode` semantics to Node TLS settings.
  *
- * - disable:     SSL yok.
- * - prefer:      SSL dene, sunucu desteklemiyorsa SSL'siz bağlan. Sertifika doğrulanmaz.
- * - require:     SSL zorunlu, sertifika doğrulanmaz.
- * - verify-ca:   SSL zorunlu, sertifika zinciri doğrulanır, host adı doğrulanmaz.
- * - verify-full: SSL zorunlu, sertifika zinciri ve host adı doğrulanır.
+ * - disable:     no SSL.
+ * - prefer:      try SSL, connect without it if the server does not support it. No certificate check.
+ * - require:     SSL required, certificate not verified.
+ * - verify-ca:   SSL required, certificate chain verified, host name not verified.
+ * - verify-full: SSL required, certificate chain and host name verified.
  */
 export function resolveSsl(mode: string | null | undefined): ResolvedSsl {
   switch (mode as SslMode) {

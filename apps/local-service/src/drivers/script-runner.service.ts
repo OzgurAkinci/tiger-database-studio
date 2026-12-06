@@ -30,18 +30,18 @@ import {
 
 export type EmitScriptEvent = (event: ScriptEvent) => Promise<void> | void;
 
-/** Tek istekte gruplanan en fazla ifade / karakter. */
+/** Maximum statements / characters grouped into one request. */
 const CHUNK_STATEMENTS = 500;
 const CHUNK_CHARS = 512 * 1024;
-/** Toplu commit: bu kadar ifadede ya da sürede bir. */
+/** Batched commit: once per this many statements or this much time. */
 const COMMIT_EVERY_STATEMENTS = 1000;
 const COMMIT_EVERY_MS = 1000;
-/** Ardışık yazma sonuçları en fazla bu aralıkla tek olayda gönderilir. */
+/** Consecutive write results are sent as one event at most this often. */
 const RESULT_FLUSH_MS = 100;
 const SAVEPOINT = 'tukaka_script';
 /**
- * Eşzamanlı sürücüler (better-sqlite3) olay döngüsünü bloklar: bu aralıkla
- * döngüye sıra verilir ki iptal isteği ve diğer istekler işlenebilsin.
+ * Synchronous drivers (better-sqlite3) block the event loop, so control is
+ * yielded at this interval to let cancel and other requests through.
  */
 const YIELD_EVERY_MS = 50;
 const yieldToEventLoop = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -51,11 +51,11 @@ export interface PreparedScript {
   context: ConnectionContext;
   dto: ExecuteScriptDto;
   statements: string[];
-  /** Betik tek parça çalışacaksa nedeni. */
+  /** Reason the script runs as a single unit, if any. */
   batchReason: string | null;
-  /** Auto-commit modunda betik için ayrılmış bağlantı. */
+  /** Connection reserved for a script in auto-commit mode. */
   session: DriverSession | null;
-  /** Ayrılmış bağlantı sayacını bırakır. */
+  /** Releases the dedicated connection counter. */
   releaseSlot: () => void;
 }
 
@@ -73,17 +73,17 @@ const rolledBackByServer = (error: unknown) =>
   );
 
 /**
- * Betiği ifade ifade çalıştırır ve her ifadenin sonucunu akış olarak bildirir.
+ * Runs a script statement by statement and streams the result of each one.
  *
- * - Tüm ifadeler aynı bağlantıda çalışır (SET, geçici tablolar, USE korunur).
- * - Auto-commit: her başarılı ifade commit edilir. PostgreSQL ve SQLite'ta
- *   her ifade savepoint içinde çalıştığından commit'ler toplu yapılır; ardışık
- *   INSERT/UPDATE/DELETE'ler gruplanarak tek istekte gider, grup hata verirse
- *   geri alınıp ifadeler tek tek yeniden çalıştırılır (hangi ifadenin hatalı
- *   olduğu kesin bilinir).
- * - Manual: ifadeler sekmenin transaction oturumunda çalışır, commit edilmez.
- * - Betik kendi transaction'ını yönetiyorsa (BEGIN/COMMIT) auto-commit
- *   modunda tek parça çalışır; araya commit sokmak anlamını değiştirirdi.
+ * - All statements run on the same connection (SET, temporary tables and USE persist).
+ * - Auto-commit: each successful statement is committed. On PostgreSQL and
+ *   SQLite every statement runs in a savepoint, so commits are batched;
+ *   consecutive INSERT/UPDATE/DELETE statements are sent together in one
+ *   request, and if the group fails it is rolled back and rerun one by one
+ *   (so the failing statement is known exactly).
+ * - Manual: statements run in the tab's transaction session and are not committed.
+ * - A script that manages its own transaction (BEGIN/COMMIT) runs as a single
+ *   unit in auto-commit mode; inserting commits would change its meaning.
  */
 @Injectable()
 export class ScriptRunnerService {
@@ -96,7 +96,7 @@ export class ScriptRunnerService {
     private readonly sessions: TransactionSessionsService,
   ) {}
 
-  /** Akış başlamadan önceki denetimler: hatalar normal HTTP yanıtı olur. */
+  /** Checks before streaming starts: failures become normal HTTP responses. */
   async prepare(
     connectionId: string,
     dto: ExecuteScriptDto,
@@ -119,7 +119,7 @@ export class ScriptRunnerService {
     let session: DriverSession | null = null;
     let releaseSlot = () => undefined as void;
     if (!manual && !batchReason && driver.openSession) {
-      // Betik süresince havuzdan bir bağlantı tutulur: sınıra dahildir.
+      // A pool connection is held for the duration of the script and counts toward the limit.
       releaseSlot = this.sessions.reserveDedicated(connection.id, connection.type);
       try {
         session = await driver.openSession(connection, password);
@@ -228,7 +228,7 @@ export class ScriptRunnerService {
       let rowCount = 0;
 
       if (sets?.length === total) {
-        // Sürücü ifade başına sonuç verdi: ifadeler tek tek işaretlenir.
+        // The driver returned per-statement results: mark each statement individually.
         const writes = new ResultBuffer(emit);
         for (const [index, set] of sets.entries()) {
           if (set.columns.length > 0) {
@@ -294,7 +294,7 @@ export class ScriptRunnerService {
     const startedAt = performance.now();
     const now = () => performance.now();
 
-    // --- Çalıştırıcı ------------------------------------------------------
+    // --- Runner -----------------------------------------------------------
     const exec = (sql: string): Promise<QueryResult> =>
       manual
         ? this.sessions
@@ -308,12 +308,12 @@ export class ScriptRunnerService {
 
     const transactional = manual || session !== null;
     const fastPath = type === 'postgresql' || type === 'sqlite';
-    // PostgreSQL oturumu her çalıştırmayı zaten savepoint'e alır; SQLite'ta biz alırız.
+    // The PostgreSQL session already wraps each run in a savepoint; for SQLite we do it.
     const explicitSavepoint = transactional && type === 'sqlite';
     const chunking = transactional && fastPath;
     const batchedCommit = !manual && session !== null && fastPath;
 
-    /** Hata verirse yalnızca kendi etkisini geri alır. */
+    /** On error, undoes only its own effect. */
     const atomic = async (sql: string): Promise<QueryResult> => {
       if (!explicitSavepoint) return exec(sql);
       await exec(`SAVEPOINT ${SAVEPOINT}`);
@@ -326,7 +326,7 @@ export class ScriptRunnerService {
           await exec(`ROLLBACK TO ${SAVEPOINT}`);
           await exec(`RELEASE ${SAVEPOINT}`);
         } catch {
-          // Savepoint yok: veritabanı transaction'ı tümden geri aldı.
+          // No savepoint: the database rolled back the whole transaction.
           throw Object.assign(
             error instanceof Error ? error : new Error(errorText(error)),
             {
@@ -338,7 +338,7 @@ export class ScriptRunnerService {
       }
     };
 
-    // --- Durum ------------------------------------------------------------
+    // --- State ------------------------------------------------------------
     const writes = new ResultBuffer(emit);
     const send = async (event: ScriptEvent) => {
       await writes.flush();
@@ -351,7 +351,7 @@ export class ScriptRunnerService {
     let fatal: string | null = null;
     let firstError: string | null = null;
 
-    /** Commit edilmemiş ilk ifade (auto-commit). */
+    /** First uncommitted statement (auto-commit). */
     let uncommittedFrom = 0;
     let sinceCommit = 0;
     let lastCommit = now();
@@ -420,7 +420,7 @@ export class ScriptRunnerService {
           break;
         }
 
-        // --- Gruplanmış veri değiştirme ifadeleri ------------------------
+        // --- Grouped data modification statements ----------------------------
         if (
           chunking &&
           index >= noChunkBefore &&
@@ -451,7 +451,7 @@ export class ScriptRunnerService {
                 for (const [offset, set] of sets.entries())
                   await report(index + offset, set, each);
               } else {
-                // Sürücü ifade başına sayı vermedi.
+                // The driver returned no per-statement counts.
                 affected += Math.max(0, result.rowCount);
                 for (let offset = 0; offset < count; offset++)
                   await writes.add(index + offset, -1, each);
@@ -480,14 +480,14 @@ export class ScriptRunnerService {
                 }
                 throw error;
               }
-              // Grup geri alındı: hatalı ifadeyi bulmak için tek tek çalıştır.
+              // The group was rolled back: run one by one to find the failing statement.
               noChunkBefore = end;
               continue;
             }
           }
         }
 
-        // --- Tek ifade ---------------------------------------------------
+        // --- Single statement --------------------------------------------
         const sql = statements[index];
         const outside = Boolean(session) && needsAutocommit(type, sql);
         if (outside) await commit(index);
@@ -499,7 +499,7 @@ export class ScriptRunnerService {
           const sets = result.resultSets;
 
           if (sets && sets.length > 1) {
-            // Aralık birden fazla ifade içeriyordu (ör. noktalı virgülsüz T-SQL).
+            // The range contained several statements (e.g. T-SQL without semicolons).
             const lastRead = sets
               .filter((set) => set.columns.length > 0)
               .at(-1);
@@ -565,8 +565,8 @@ export class ScriptRunnerService {
             fatal = message;
             break;
           }
-          // Savepoint'siz sürücülerde hatalı ifadenin izini temizle
-          // (öncekiler zaten commit edildi).
+          // For drivers without savepoints, clear the failed statement's trace
+          // (earlier ones are already committed).
           if (session && !batchedCommit)
             await session.rollback().catch(() => undefined);
 
@@ -579,7 +579,7 @@ export class ScriptRunnerService {
       }
 
       await writes.flush();
-      // Durdurulsa ya da hata alınsa da başarılı ifadeler kalıcı olur (auto-commit).
+      // Successful statements persist even if stopped or failed (auto-commit).
       await commit(index);
     } catch (error) {
       await writes.flush().catch(() => undefined);
@@ -633,7 +633,7 @@ interface Outcome {
   error?: string;
 }
 
-/** Ardışık başarılı yazma ifadelerini tek `result` olayında toplar. */
+/** Collects consecutive successful write statements into one `result` event. */
 class ResultBuffer {
   private pending: {
     index: number;
@@ -673,7 +673,7 @@ class ResultBuffer {
   }
 }
 
-/** [from, to, …] aralıklarını doğrular ve ifade metinlerine çevirir. */
+/** Validates [from, to, …] ranges and converts them to statement texts. */
 export function statementTexts(sql: string, ranges: number[]): string[] {
   if (ranges.length % 2 !== 0)
     throw new BadRequestException('Statement ranges must be pairs.');

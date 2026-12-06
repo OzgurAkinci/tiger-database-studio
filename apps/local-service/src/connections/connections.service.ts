@@ -20,7 +20,7 @@ import type { ConnectionOptions, ConnectionProfile } from '@tukaka/contracts';
 
 export type { ConnectionProfile };
 
-/** `options_json` alanını güvenle ayrıştırır. */
+/** Safely parses the `options_json` field. */
 export function parseOptions(json: string | null | undefined): ConnectionOptions {
     try {
         const value: unknown = JSON.parse(json || '{}');
@@ -31,8 +31,8 @@ export function parseOptions(json: string | null | undefined): ConnectionOptions
 }
 
 /**
- * Güncellemede gönderilen seçenekleri mevcutların üzerine yazar; gönderilmeyen
- * alanlar korunur. `environment: null` etiketi kaldırır.
+ * Merges the options sent with an update over the existing ones; omitted fields
+ * are kept. `environment: null` removes the label.
  */
 export function mergeOptions(
     current: ConnectionOptions,
@@ -55,12 +55,12 @@ export class ConnectionsService {
         private readonly jdbcDrivers: JdbcDriversService,
     ) { }
 
-    /** Sürücü kimliğini ve bağlantı tipiyle uyumunu doğrular. */
+    /** Validates the driver id and its compatibility with the connection type. */
     private checkDriver(driverId: string | null | undefined, type: ConnectionProfile['type']): void {
         if (driverId) this.jdbcDrivers.assertUsableFor(driverId, type);
     }
 
-    /** Koleksiyon kimliğini doğrular; undefined/null kontrol gerektirmez. */
+    /** Validates the collection id; undefined/null needs no check. */
     private checkCollection(collectionId: string | null | undefined): void {
         if (collectionId && !this.collectionsService.exists(collectionId)) {
             throw new BadRequestException('Collection not found.');
@@ -215,11 +215,11 @@ export class ConnectionsService {
     remove(id: string): void {
         this.findOne(id);
 
-        // Önce işletim sistemi güvenli kasasındaki sırları sil.
+        // First delete the secrets from the OS credential store.
         this.credentialService.deletePassword(id);
         this.credentialService.deleteSshSecret(id);
 
-        // Ardından bağlantı profilini SQLite'tan sil.
+        // Then delete the connection profile from SQLite.
         const result = this.databaseService
             .getDatabase()
             .prepare(`
@@ -236,7 +236,7 @@ export class ConnectionsService {
     }
 
     /**
-     * Başarılı bir bağlantı/sorgu sonrasında son bağlantı zamanını günceller.
+     * Updates the last connection time after a successful connection or query.
      */
     markConnected(id: string): void {
         this.databaseService

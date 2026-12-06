@@ -35,27 +35,27 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * TUKAKA Database Studio JDBC köprüsü.
+ * TUKAKA Database Studio JDBC bridge.
  *
- * Node.js servisi bu süreci başlatır ve stdin/stdout üzerinden satır başına bir
- * JSON mesajıyla konuşur:
+ * The Node.js service starts this process and talks to it over stdin/stdout,
+ * one JSON message per line:
  *
- *   istek:  {"id": 1, "op": "query", ...}
- *   yanıt:  {"id": 1, "ok": true, "result": {...}}
- *           {"id": 1, "ok": false, "error": {"message": "...", "sqlState": "...", "code": 0}}
+ *   request:  {"id": 1, "op": "query", ...}
+ *   response: {"id": 1, "ok": true, "result": {...}}
+ *             {"id": 1, "ok": false, "error": {"message": "...", "sqlState": "...", "code": 0}}
  *
- * İşlemler: open, query, batch, cancel, close, ping. İstekler paralel işlenir.
- * stdin kapanınca (servis kapandı) süreç sonlanır.
+ * Operations: open, query, batch, cancel, close, ping. Requests are handled in
+ * parallel. The process exits when stdin closes (the service has stopped).
  */
 public final class JdbcBridge {
     static final String VERSION = "1";
 
-    /** Hücre başına okunacak en fazla LOB uzunluğu (karakter/bayt). */
+    /** Maximum LOB length read per cell (characters/bytes). */
     private static final int MAX_LOB = 1_048_576;
 
     private static final Map<String, DataSource> SOURCES = new ConcurrentHashMap<>();
     private static final Map<String, Statement> RUNNING = new ConcurrentHashMap<>();
-    /** Manual transaction oturumları: auto-commit'i kapalı, ayrılmış bağlantılar. */
+    /** Manual transaction sessions: dedicated connections with auto-commit off. */
     private static final Map<String, Session> SESSIONS = new ConcurrentHashMap<>();
     private static final AtomicLong HANDLES = new AtomicLong();
     private static final Object OUTPUT_LOCK = new Object();
@@ -65,7 +65,7 @@ public final class JdbcBridge {
 
     public static void main(String[] args) throws Exception {
         out = new PrintStream(System.out, true, "UTF-8");
-        // Sürücülerin kendi loglarını stdout'a yazması protokolü bozmasın.
+        // Keep drivers that log to stdout from corrupting the protocol.
         System.setOut(System.err);
 
         ExecutorService workers = Executors.newCachedThreadPool(runnable -> {
@@ -127,8 +127,8 @@ public final class JdbcBridge {
         if (expected && message != null && !message.isEmpty()) {
             details.put("message", message);
         } else {
-            // SQL dışı hatalarda (ör. NegativeArraySizeException: "-186369") mesaj tek
-            // başına anlamsızdır: tür ve hatanın oluştuğu yer de gönderilir.
+            // For non-SQL errors (e.g. NegativeArraySizeException: "-186369") the message
+            // alone is meaningless, so the type and location are sent as well.
             StringBuilder text = new StringBuilder(error.getClass().getName());
             if (message != null && !message.isEmpty()) text.append(": ").append(message);
             StackTraceElement[] frames = error.getStackTrace();
@@ -136,7 +136,7 @@ public final class JdbcBridge {
                 text.append("\n    at ").append(frames[i]);
             }
             details.put("message", text.toString());
-            // Tam yığın izi servis günlüğüne düşer.
+            // The full stack trace goes to the service log.
             System.err.println("[bridge] request failed:");
             error.printStackTrace(System.err);
         }
@@ -180,7 +180,7 @@ public final class JdbcBridge {
                 Driver driver = null;
 
                 if (!jars.isEmpty()) {
-                    // Kullanıcının tanımladığı sürücü: kendi classloader'ından yüklenir.
+                    // User-defined driver: loaded from its own class loader.
                     driver = Drivers.load(jars, driverClass);
                 } else if (driverClass != null) {
                     Class.forName(driverClass);
@@ -193,7 +193,7 @@ public final class JdbcBridge {
                     driver
                 );
 
-                // Bağlantı bilgilerini hemen doğrula.
+                // Validate the connection details right away.
                 Connection connection = source.acquire();
                 source.release(connection, false);
 
@@ -208,7 +208,7 @@ public final class JdbcBridge {
                 return query(request);
             }
             case "drivers": {
-                // Jar'lardaki JDBC sürücü sınıfları (META-INF/services/java.sql.Driver).
+                // JDBC driver classes in the jars (META-INF/services/java.sql.Driver).
                 Map<String, Object> result = new LinkedHashMap<>();
                 result.put("classes", Drivers.discover(stringList(request.get("jars"))));
                 return result;
@@ -262,7 +262,7 @@ public final class JdbcBridge {
                 return new LinkedHashMap<String, Object>();
             }
             case "end": {
-                // Commit edilmemiş değişiklikler geri alınır (release rollback yapar).
+                // Uncommitted changes are rolled back (release performs a rollback).
                 Session session = SESSIONS.remove(String.valueOf(request.get("session")));
                 if (session != null) session.source.release(session.connection, session.broken);
                 return new LinkedHashMap<String, Object>();
@@ -270,7 +270,7 @@ public final class JdbcBridge {
             case "close": {
                 DataSource source = SOURCES.remove(String.valueOf(request.get("handle")));
                 if (source != null) {
-                    // Bu havuzun açık transaction oturumları geri alınıp kapatılır.
+                    // Open transaction sessions of this pool are rolled back and closed.
                     SESSIONS.entrySet().removeIf(entry -> {
                         if (entry.getValue().source != source) return false;
                         entry.getValue().source.release(entry.getValue().connection, true);
@@ -292,7 +292,7 @@ public final class JdbcBridge {
         return session;
     }
 
-    /** Ayrılmış bağlantı ve ait olduğu havuz. */
+    /** A dedicated connection and the pool it belongs to. */
     static final class Session {
         final DataSource source;
         final Connection connection;
@@ -304,7 +304,7 @@ public final class JdbcBridge {
         }
     }
 
-    /** Oturumun bağlantısı koptu: istemci oturumu kapatmalı. */
+    /** The session's connection was lost: the client should close the session. */
     static final class SessionLostException extends IllegalStateException {
         SessionLostException(String message) { super(message); }
     }
@@ -328,15 +328,15 @@ public final class JdbcBridge {
 
         String schema = request.get("schema") != null ? String.valueOf(request.get("schema")) : null;
 
-        // Manual transaction: oturumun bağlantısı kullanılır ve havuza dönmez.
+        // Manual transaction: the session's connection is used and not returned to the pool.
         Session session = request.get("session") != null ? session(request) : null;
         Connection connection = session != null ? session.connection : source.acquire();
         boolean broken = false;
         Statement statement = null;
-        // Varsayılan şema değiştirildiyse havuza dönmeden önce geri alınır.
+        // Restore the default schema before returning the connection to the pool.
         boolean schemaChanged = false;
         String originalSchema = null;
-        // "catalog": şemalar katalog olarak görünür (ör. MySQL); "none": şema yok.
+        // "catalog": schemas appear as catalogs (e.g. MySQL); "none": no schemas.
         String mode = null;
 
         try {
@@ -397,14 +397,14 @@ public final class JdbcBridge {
         } finally {
             if (queryId != null) RUNNING.remove(queryId);
             if (statement != null) {
-                try { statement.close(); } catch (SQLException ignored) { /* kapanırken */ }
+                try { statement.close(); } catch (SQLException ignored) { /* while closing */ }
             }
             if (schemaChanged && !broken) {
                 try {
                     if (originalSchema == null) throw new SQLException("Unknown original schema.");
                     applySchema(connection, mode, originalSchema);
                 } catch (SQLException | RuntimeException error) {
-                    // Geri alınamazsa bağlantı havuza dönmez, kapatılır.
+                    // If it cannot be restored, the connection is closed instead of returned to the pool.
                     broken = true;
                 }
             }
@@ -424,7 +424,7 @@ public final class JdbcBridge {
         }
     }
 
-    /** JDBC 4.1 setSchema; desteklemeyen sürücülerde SET SCHEMA. */
+    /** JDBC 4.1 setSchema; SET SCHEMA for drivers that do not support it. */
     private static void applySchema(Connection connection, String mode, String schema) throws SQLException {
         if ("catalog".equals(mode)) {
             connection.setCatalog(schema);
@@ -434,7 +434,7 @@ public final class JdbcBridge {
             connection.setSchema(schema);
             return;
         } catch (SQLFeatureNotSupportedException | AbstractMethodError | UnsupportedOperationException error) {
-            // Aşağıdaki SQL yoluyla dene.
+            // Fall back to the SQL path below.
         }
         try (Statement statement = connection.createStatement()) {
             statement.execute("SET SCHEMA \"" + schema.replace("\"", "\"\"") + "\"");
@@ -442,7 +442,7 @@ public final class JdbcBridge {
     }
 
     private static void prepare(Statement statement, int maxRows, int timeoutSeconds, String queryId) throws SQLException {
-        // Fazlası veritabanından hiç alınmaz; bir fazlası kesildiğini anlamak için.
+        // Rows beyond the limit are never fetched; one extra row detects truncation.
         statement.setMaxRows(maxRows + 1);
         if (timeoutSeconds > 0) statement.setQueryTimeout(timeoutSeconds);
         if (queryId != null) RUNNING.put(queryId, statement);
@@ -528,14 +528,14 @@ public final class JdbcBridge {
         return result;
     }
 
-    /** JDBC değerini JSON'a uygun türe çevirir. */
+    /** Converts a JDBC value to a JSON-compatible type. */
     static Object convert(Object value) throws SQLException {
         if (value == null || value instanceof String || value instanceof Boolean) return value;
         if (value instanceof Integer || value instanceof Long || value instanceof Short || value instanceof Byte) return value;
         if (value instanceof Double || value instanceof Float) return value;
         if (value instanceof BigDecimal) {
             BigDecimal decimal = (BigDecimal) value;
-            // JavaScript'te kesin gösterilemeyen sayılar metin olarak gider.
+            // Numbers JavaScript cannot represent exactly are sent as text.
             return decimal.precision() <= 15 ? decimal : decimal.toPlainString();
         }
         if (value instanceof BigInteger) return value.toString();
@@ -585,11 +585,11 @@ public final class JdbcBridge {
 
     // ------------------------------------------------------------ data source
 
-    /** Basit bağlantı havuzu (en fazla `size` eşzamanlı bağlantı). */
+    /** Simple connection pool (at most `size` concurrent connections). */
     static final class DataSource {
-        /** Havuz doluysa bir bağlantı için en fazla bu kadar beklenir. */
+        /** Maximum wait for a connection when the pool is full. */
         static final long ACQUIRE_TIMEOUT_SECONDS = 15;
-        /** Bu süre kullanılmayan bağlantı kapatılır (Node tarafındaki havuzlarla aynı). */
+        /** Connections idle longer than this are closed (same as the Node pools). */
         static final long IDLE_TIMEOUT_MS = 60_000;
         static final String BUSY_MESSAGE =
             "All connections to this database are busy (long-running queries or open transactions). "
@@ -601,7 +601,7 @@ public final class JdbcBridge {
             return thread;
         });
 
-        /** Boştaki bağlantı ve havuza dönüş zamanı. */
+        /** An idle connection and when it was returned to the pool. */
         private static final class Idle {
             final Connection connection;
             final long since;
@@ -614,9 +614,9 @@ public final class JdbcBridge {
         private final String url;
         private final Properties properties;
         private final Semaphore permits;
-        /** Baştaki en son kullanılan; sondakiler en eski. */
+        /** Most recently used first; oldest last. */
         private final Deque<Idle> idle = new ArrayDeque<>();
-        /** Ayrı classloader'dan yüklenen sürücü; null ise DriverManager kullanılır. */
+        /** Driver loaded from a separate class loader; null means DriverManager is used. */
         private final Driver driver;
         private final ScheduledFuture<?> sweep;
 
@@ -628,7 +628,7 @@ public final class JdbcBridge {
             this.sweep = SWEEPER.scheduleWithFixedDelay(this::closeStale, 30, 30, TimeUnit.SECONDS);
         }
 
-        /** Metadata.detectMode sonucu (ilk kullanımda belirlenir). */
+        /** Result of Metadata.detectMode (determined on first use). */
         private volatile String metaMode;
 
         String metaMode(java.sql.DatabaseMetaData md) throws SQLException {
@@ -686,7 +686,7 @@ public final class JdbcBridge {
             }
         }
 
-        /** Uzun süre boşta kalan bağlantıları kapatır: veritabanında oturum tutmasın. */
+        /** Closes long-idle connections so they do not hold database sessions. */
         void closeStale() {
             long cutoff = System.currentTimeMillis() - IDLE_TIMEOUT_MS;
             List<Connection> stale = new ArrayList<>();
@@ -717,7 +717,7 @@ public final class JdbcBridge {
         }
 
         private static void closeQuietly(Connection connection) {
-            try { connection.close(); } catch (SQLException ignored) { /* zaten kapalı */ }
+            try { connection.close(); } catch (SQLException ignored) { /* already closed */ }
         }
     }
 }

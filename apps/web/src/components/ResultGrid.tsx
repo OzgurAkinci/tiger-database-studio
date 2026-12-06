@@ -39,64 +39,64 @@ export type RowState = 'new' | 'deleted' | 'selected' | null;
 
 export interface RowPanelControls {
   close: () => void;
-  /** true: çift tık / Enter ile açıldı, odaklanan kolonun alanına klavye geçsin. */
+  /** true: opened by double-click / Enter, so keyboard focus moves to the focused column's field. */
   focusField: boolean;
-  /** Alan odaklandıktan sonra çağrılır. */
+  /** Called after the field has been focused. */
   onFieldFocused: () => void;
 }
 
 interface ResultGridProps {
   columns: string[];
   rows: Record<string, unknown>[];
-  /** Satır numaralarının başlangıcı (sayfalı görünümde offset + 1). */
+  /** First row number (offset + 1 in paged views). */
   startIndex?: number;
   sort?: TableSort | null;
-  /** Verilirse kolon başlıkları tıklanarak sıralanabilir. */
+  /** When set, columns can be sorted by clicking their headers. */
   onSortChange?: (sort: TableSort | null) => void;
-  /** Başlıkta anahtar simgesiyle gösterilecek birincil anahtar kolonları. */
+  /** Primary key columns, marked with a key icon in the header. */
   primaryKey?: string[];
-  /** Tablonun altında, kaydırma alanında gösterilecek içerik (ör. "boş tablo"). */
+  /** Content shown below the table inside the scroll area (e.g. "empty table"). */
   children?: ReactNode;
   /**
-   * Üstte arama/filtre çubuğu: gelen satırlar içinde, sorgu yeniden
-   * çalıştırılmadan. Düzenlenebilir tablolarda kullanılmaz (satır sırası değişir).
+   * Search/filter bar on top: filters the loaded rows without rerunning the
+   * query. Not used for editable tables (it changes row order).
    */
   searchable?: boolean;
   /**
-   * Verilirse arama çubuğu tablonun üstü yerine bu öğenin içine (ör. sonuç
-   * panelinin başlık satırı) çizilir; tablo tüm yüksekliği kullanır.
+   * When set, the search bar is rendered inside this element (e.g. the header
+   * row of the results panel) instead of above the table, which then uses the full height.
    */
   searchTarget?: HTMLElement | null;
-  /** "INSERT olarak kopyala" için tablo adı ve tırnaklama. */
+  /** Table name and quoting for "Copy as INSERT". */
   tableName?: string | null;
   databaseType?: DatabaseType | null;
 
-  // --- Düzenleme (Data Viewer) ---
+  // --- Editing (Data Viewer) ---
   getRowState?: (rowIndex: number) => RowState;
   isCellChanged?: (rowIndex: number, column: string) => boolean;
-  /** Yeni satırlarda dokunulmamış hücre (veritabanı varsayılanı kullanılacak). */
+  /** Untouched cell in a new row (the database default will be used). */
   isCellDefault?: (rowIndex: number, column: string) => boolean;
   editingCell?: { rowIndex: number; column: string } | null;
   renderEditor?: (rowIndex: number, column: string) => ReactNode;
-  /** Verilirse çift tık / Enter / F2 hücreyi düzenler; verilmezse detay panelini açar. */
+  /** When set, double-click / Enter / F2 edits the cell; otherwise the detail panel opens. */
   onCellDoubleClick?: (rowIndex: number, column: string) => void;
   onRowNumberClick?: (rowIndex: number, event: React.MouseEvent) => void;
 
-  // --- İlişkiler (yabancı anahtarla gezinme) ---
-  /** Hücre bağlı bir kayda gidiyorsa açıklaması (düğmenin ipucu), yoksa null. */
+  // --- Relationships (foreign key navigation) ---
+  /** Description of the linked record if the cell references one (button tooltip), else null. */
   cellLink?: (rowIndex: number, column: string) => string | null;
-  /** Bağlı kaydı açar (hücredeki düğme ya da Ctrl+tık). */
+  /** Opens the linked record (cell button or Ctrl+click). */
   onCellLink?: (rowIndex: number, column: string) => void;
-  /** Sağ tık menüsüne eklenecek satıra özel öğeler. */
+  /** Row-specific items added to the context menu. */
   rowMenu?: (rowIndex: number, column: string) => MenuEntry[];
 
-  // --- Satır paneli (sorgu sonucunu düzenleme) ---
+  // --- Row panel (editing query results) ---
   /**
-   * Verilirse çift tık / Enter sağda bu paneli açar (detay paneli yerine);
-   * panel odaklanan satırı izler. F2 yine `onCellDoubleClick` ile hücreyi düzenler.
+   * When set, double-click / Enter opens this panel on the right (instead of the
+   * detail panel); it follows the focused row. F2 still edits the cell via `onCellDoubleClick`.
    */
   rowPanel?: (rowIndex: number, column: string, panel: RowPanelControls) => ReactNode;
-  /** Durum çubuğundaki satır paneli düğmesinin etiketi. */
+  /** Label of the row panel button in the status bar. */
   rowPanelLabel?: string;
 }
 
@@ -107,7 +107,7 @@ interface Pos {
 
 type CopyFormat = 'tsv' | 'tsvHeader' | 'csv' | 'json' | 'markdown' | 'insert';
 
-/** Bu sayıdan fazla hücre seçilirse özet hesaplanmaz (arayüz donmasın). */
+/** No summary is computed when more cells are selected (keeps the UI responsive). */
 const MAX_SUMMARY_CELLS = 500_000;
 const PAGE_ROWS = 20;
 const MIN_COLUMN_WIDTH = 48;
@@ -124,7 +124,7 @@ function nextSort(
   return null;
 }
 
-/** Aramada eşleşen metnin vurgulanması. */
+/** Highlights the matching text when searching. */
 function Highlighted({ text, needle }: { text: string; needle: string }) {
   const lower = text.toLowerCase();
   const parts: ReactNode[] = [];
@@ -175,7 +175,7 @@ function Cell({
   return needle ? <Highlighted text={text} needle={needle} /> : <>{text}</>;
 }
 
-/** Aramada karşılaştırılan metin (tabloda görünenle aynı). */
+/** Text compared when searching (same as what the table shows). */
 function searchText(value: unknown, nullText: string, display: Display): string {
   return value === null || value === undefined ? nullText : display(value);
 }
@@ -220,8 +220,8 @@ export default function ResultGrid({
   const keyColumns = new Set(primaryKey);
   const settings = useAppSettings();
   const { nullText, dates } = settings.results;
-  // Tarihler ayardaki biçimle gösterilir (yalnızca gösterim; kopyalama ve
-  // dışa aktarma ham değeri kullanır). Fare üstünde ham değer görünür.
+  // Dates use the format from settings (display only; copy and export use the
+  // raw value). The raw value is shown on hover.
   const display = useMemo<Display>(() => {
     const formatDate = dateFormatter(dates);
     return (value) => formatDate(value) ?? formatCellValue(value);
@@ -235,23 +235,23 @@ export default function ResultGrid({
   const [focus, setFocus] = useState<Pos | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
   const [rowPanelOpen, setRowPanelOpen] = useState(false);
-  /** Çift tık / Enter: panel odaklanan kolonun alanına klavyeyi geçirsin. */
+  /** Double-click / Enter: the panel moves keyboard focus to the focused column's field. */
   const [panelFocus, setPanelFocus] = useState(false);
   const panelOpen = rowPanel ? rowPanelOpen : false;
   const [copied, setCopied] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [search, setSearch] = useState('');
   const [searchColumn, setSearchColumn] = useState('');
-  /** Sürüklenerek ayarlanan kolon genişlikleri; boşsa tablo içeriğe göre yerleşir. */
+  /** Column widths set by dragging; when empty the table sizes to its content. */
   const [widths, setWidths] = useState<Record<string, number>>({});
 
-  // Yeni sonuç (farklı kolonlar) gelince seçim sıfırlanır.
+  // Reset the selection when a new result (different columns) arrives.
   const [lastColumns, setLastColumns] = useState(columns);
   if (columns !== lastColumns) {
     setLastColumns(columns);
     setAnchor(null);
     setFocus(null);
-    // Kolonlar değiştiyse genişlikler ve kolon filtresi de sıfırlanır.
+    // If the columns changed, widths and the column filter are reset too.
     if (columns.join('\u0000') !== lastColumns.join('\u0000')) {
       setWidths({});
       setSearch('');
@@ -259,7 +259,7 @@ export default function ResultGrid({
     }
   }
 
-  // --- Arama / filtre -------------------------------------------------------
+  // --- Search / filter ------------------------------------------------------
   const needle = searchable ? search.trim().toLowerCase() : '';
   const visible = useMemo(() => {
     if (!needle) return null;
@@ -276,7 +276,7 @@ export default function ResultGrid({
     () => (visible ? visible.map((index) => rows[index]) : rows),
     [visible, rows],
   );
-  /** Görünen satırın asıl sırası (düzenleme geri çağrıları için). */
+  /** Original index of a visible row (for editing callbacks). */
   const sourceIndex = (index: number) => (visible ? visible[index] : index);
   const highlightColumn = (column: string) =>
     needle && (!searchColumn || searchColumn === column) ? needle : '';
@@ -288,7 +288,7 @@ export default function ResultGrid({
     setFocus(null);
   };
 
-  // Satır sayısı azaldıysa (sayfa, silme, filtre) seçim sınırlara çekilir.
+  // If the row count shrank (page, delete, filter), clamp the selection.
   const lastRow = viewRows.length - 1;
   const lastCol = columns.length - 1;
   const fit = (pos: Pos | null): Pos | null =>
@@ -325,7 +325,7 @@ export default function ResultGrid({
     return () => window.clearTimeout(timer);
   }, [copied]);
 
-  // Klavyeyle taşınan hücre görünür kalsın.
+  // Keep the cell moved with the keyboard in view.
   useEffect(() => {
     if (!focus) return;
     scrollRef.current
@@ -344,10 +344,10 @@ export default function ResultGrid({
     return { ...selectionStats(values), tooMany: false as const };
   }, [range, viewRows, columns]);
 
-  // --- Kopyalama -----------------------------------------------------------
+  // --- Copying -------------------------------------------------------------
   /**
-   * Seçimi verilen biçimde panoya kopyalar. wholeRows: seçili satırların
-   * tüm kolonları (yalnızca seçili hücreler yerine).
+   * Copies the selection to the clipboard in the given format. wholeRows: all
+   * columns of the selected rows (instead of only the selected cells).
    */
   const copyAs = useCallback(
     async (format: CopyFormat, wholeRows = false) => {
@@ -488,10 +488,10 @@ export default function ResultGrid({
     select(pos, event.shiftKey);
   };
 
-  // --- Kolon genişliği -----------------------------------------------------
+  // --- Column width ---------------------------------------------------------
   const fixedLayout = Object.keys(widths).length > 0;
 
-  /** İlk sürüklemede tüm kolonların o anki genişliği alınır; tablo sabit düzene geçer. */
+  /** The first drag captures every column's current width and switches the table to a fixed layout. */
   const startColumnResize = (column: string, event: React.PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
     event.preventDefault();
@@ -532,7 +532,7 @@ export default function ResultGrid({
   const widthStyle = (key: string) =>
     widths[key] !== undefined ? { width: widths[key], minWidth: widths[key], maxWidth: widths[key] } : undefined;
 
-  // --- Sağ tık menüsü ------------------------------------------------------
+  // --- Context menu ---------------------------------------------------------
   const openMenu = (event: React.MouseEvent, row: number, col: number) => {
     event.preventDefault();
     if (!inRange(row, col)) select({ row, col }, false);
@@ -779,7 +779,7 @@ export default function ResultGrid({
                           style={width !== undefined ? { maxWidth: width } : undefined}
                           onMouseDown={(event) => {
                             if (event.button !== 0 || editing) return;
-                            // Ctrl/Cmd+tık: bağlı kaydı aç.
+                            // Ctrl/Cmd+click: open the linked record.
                             if (link && (event.ctrlKey || event.metaKey)) {
                               event.preventDefault();
                               onCellLink?.(source, column);
@@ -959,7 +959,7 @@ export default function ResultGrid({
   );
 }
 
-/** Satır panelini çizer (çağıranın verdiği içerik). */
+/** Renders the row panel (content provided by the caller). */
 function RowPanelHost({
   render,
   rowIndex,
@@ -983,7 +983,7 @@ const COPY_LABELS: Record<CopyFormat, string> = {
   insert: 'INSERT statements',
 };
 
-/** "Ctrl+F" → macOS'ta "⌘F". */
+/** "Ctrl+F" → "⌘F" on macOS. */
 function formatShortcutLabel(shortcut: string): string {
   if (!shortcut) return 'no shortcut';
   return isMac ? shortcut.replace('Ctrl+', '⌘').replace('Shift+', '⇧').replace('Alt+', '⌥') : shortcut;
@@ -998,7 +998,7 @@ function Stat({ label, value }: { label: string; value: string }) {
 }
 
 // ---------------------------------------------------------------------------
-// Hücre detay paneli
+// Cell detail panel
 // ---------------------------------------------------------------------------
 
 const KIND_LABELS: Record<CellDetail['kind'], string> = {
@@ -1047,7 +1047,7 @@ function CellDetailPanel({
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1200);
     } catch {
-      // Panoya erişim yoksa sessizce geç.
+      // Ignore if the clipboard is unavailable.
     }
   };
 

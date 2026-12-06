@@ -1,8 +1,8 @@
 import type { DatabaseType } from '@tukaka/contracts';
 
 /**
- * Betik çalıştırıcının ifade sınıflandırması. İfadeler istemcide bölünür ve
- * ilk anlamlı sözcükle başlar; yine de baştaki yorumlar atlanır.
+ * Statement classification for the script runner. Statements are split on the
+ * client and start with their first significant word; leading comments are skipped anyway.
  */
 
 const LEADING_COMMENTS =
@@ -11,9 +11,9 @@ const LEADING_COMMENTS =
 const head = (sql: string) => sql.replace(LEADING_COMMENTS, '').slice(0, 300);
 
 /**
- * Transaction'ı kendisi yöneten ifade (BEGIN / COMMIT / ROLLBACK …).
- * Auto-commit modunda böyle bir betik tek parça çalıştırılır: araya giren
- * commit'ler betiğin kendi transaction'ını bozardı.
+ * Statement that manages the transaction itself (BEGIN / COMMIT / ROLLBACK …).
+ * In auto-commit mode such a script runs as a single unit, since inserted
+ * commits would break the script's own transaction.
  */
 export function isTransactionControl(sql: string): boolean {
   const text = head(sql);
@@ -29,8 +29,8 @@ export function isTransactionControl(sql: string): boolean {
 }
 
 /**
- * Transaction içinde çalışamayan ifade: auto-commit modunda bekleyen
- * değişiklikler commit edilir ve ifade havuzdan bir bağlantıda çalışır.
+ * Statement that cannot run inside a transaction: in auto-commit mode pending
+ * changes are committed and the statement runs on a pool connection.
  */
 export function needsAutocommit(type: DatabaseType, sql: string): boolean {
   const text = head(sql);
@@ -51,8 +51,8 @@ export function needsAutocommit(type: DatabaseType, sql: string): boolean {
 }
 
 /**
- * Ayrı bir oturumda çalışınca anlamını yitiren ifade (SQLite ATTACH:
- * bağlantıya özeldir). Böyle bir betik tek parça çalıştırılır.
+ * Statement that loses its meaning in a separate session (SQLite ATTACH is
+ * connection-specific). Such a script runs as a single unit.
  */
 export function needsSingleConnection(
   type: DatabaseType,
@@ -62,15 +62,15 @@ export function needsSingleConnection(
 }
 
 /**
- * Gruplanarak (tek istekte, savepoint içinde) çalıştırılabilecek veri
- * değiştirme ifadesi. Büyük INSERT dosyalarını hızlandırır; grup hata
- * verirse geri alınır ve ifadeler tek tek yeniden çalıştırılır.
+ * Data modification statement that can be grouped (one request, inside a
+ * savepoint). Speeds up large INSERT files; if the group fails it is rolled
+ * back and the statements are rerun one by one.
  */
 export function isBulkDml(sql: string): boolean {
   return /^(INSERT|UPDATE|DELETE|REPLACE|UPSERT)\b/i.test(head(sql));
 }
 
-/** Sonuna `;` ekler (grup metninde ifadeleri ayırmak için). */
+/** Appends `;` (to separate statements in the group text). */
 export function terminated(sql: string): string {
   return /;\s*$/.test(sql) ? sql : `${sql.trimEnd()};`;
 }

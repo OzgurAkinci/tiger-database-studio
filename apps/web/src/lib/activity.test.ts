@@ -28,7 +28,7 @@ const session = (id: string, status: ActivitySession['status'], blockedBy: strin
   ownApp: null,
 });
 
-// 1 (boşta, transaction açık) → 2'yi bekletiyor → 2 de 3'ü bekletiyor.
+// 1 (idle, transaction open) → blocks 2 → 2 blocks 3.
 const sessions = [
   session('1', 'idleInTransaction'),
   session('2', 'waiting', ['1'], 'UPDATE orders SET a = 1'),

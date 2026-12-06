@@ -3,17 +3,17 @@ import type { DatabaseType } from '@tukaka/contracts';
 import { tokenize, tokenizerOptions, type Token } from './sql-completion/tokenizer.ts';
 
 /**
- * Betiği tek tek çalıştırılacak ifadelere böler. Her ifade için metindeki
- * aralık döner: `from` ilk anlamlı sözcük (öndeki yorumlar dahil değil),
- * `to` sonlandırıcı `;` dahil biter. İstemci komutları (`GO`, `/`,
- * `DELIMITER`) ifadeye dahil edilmez.
+ * Splits a script into statements to run one by one. Returns each statement's
+ * range in the text: `from` is the first meaningful token (leading comments
+ * excluded), `to` ends after the terminating `;`. Client commands (`GO`, `/`,
+ * `DELIMITER`) are not part of the statement.
  *
- * Gövdesinde `;` olan yapılar bölünmez:
- * - `BEGIN … END` ve `CASE … END` blokları (tetikleyici, prosedür, T-SQL `IF … BEGIN … END`)
- * - PostgreSQL `$$ … $$` gövdeleri (sözcük ayırıcı tek dizge olarak okur)
- * - Oracle PL/SQL blokları: `/` satırına (yoksa bloğun sonuna) kadar
- * - SQL Server prosedür / fonksiyon / tetikleyici / view: `GO` satırına kadar
- * - MySQL `DELIMITER` ile değiştirilmiş sonlandırıcılar
+ * Constructs with `;` in their body are not split:
+ * - `BEGIN … END` and `CASE … END` blocks (triggers, procedures, T-SQL `IF … BEGIN … END`)
+ * - PostgreSQL `$$ … $$` bodies (read by the tokenizer as a single string)
+ * - Oracle PL/SQL blocks: up to the `/` line (otherwise the end of the block)
+ * - SQL Server procedures / functions / triggers / views: up to the `GO` line
+ * - MySQL terminators changed with `DELIMITER`
  */
 export interface StatementRange {
   from: number;
@@ -21,7 +21,7 @@ export interface StatementRange {
 }
 
 const ROUTINE = new Set(['PROCEDURE', 'PROC', 'FUNCTION', 'TRIGGER', 'PACKAGE', 'EVENT', 'VIEW', 'TYPE']);
-/** `BEGIN` bunlardan biriyle devam ediyorsa blok değil transaction komutudur. */
+/** If `BEGIN` is followed by one of these, it is a transaction command, not a block. */
 const BEGIN_NOT_BLOCK = new Set([
   'TRAN',
   'TRANSACTION',
@@ -36,13 +36,13 @@ const BEGIN_NOT_BLOCK = new Set([
   'DIALOG',
   'CONVERSATION',
 ]);
-/** `END` bunlardan biriyle devam ediyorsa açılışı sayılmayan bir yapıyı kapatır. */
+/** If `END` is followed by one of these, it closes a construct whose opening is not counted. */
 const END_NOT_BLOCK = new Set(['IF', 'LOOP', 'WHILE', 'REPEAT', 'FOR']);
 
 const significant = (token: Token) => token.type !== 'space' && token.type !== 'comment';
 const upper = (token: Token | undefined) => (token?.type === 'word' ? token.text.toUpperCase() : null);
 
-/** `pos`'tan satır sonuna kadarki metin. */
+/** Text from `pos` to the end of the line. */
 function restOfLine(sql: string, pos: number): string {
   const newline = sql.indexOf('\n', pos);
   return sql.slice(pos, newline === -1 ? sql.length : newline).replace(/\r$/, '');
@@ -56,22 +56,22 @@ export function splitStatements(sql: string, type: DatabaseType | null | undefin
   const mssql = type === 'mssql';
 
   let delimiter = ';';
-  // Satırın başında mıyız (önünde yalnızca boşluk var mı)?
+  // Are we at the start of a line (only whitespace before)?
   let lineStart = true;
 
-  // Geçerli ifade.
+  // Current statement.
   let start = -1;
   let end = -1;
   let depth = 0;
-  /** İlk anlamlı sözcükler (ifadenin türü için). */
+  /** First meaningful tokens (for the statement kind). */
   let head: string[] = [];
-  /** Oracle PL/SQL ya da T-SQL rutini: yalnızca `/` / `GO` satırında biter. */
+  /** Oracle PL/SQL or T-SQL routine: ends only at a `/` / `GO` line. */
   let lineTerminated = false;
-  /** `/` satırı olmayan Oracle betiğinde PL/SQL bloğu: ilk BEGIN … END'den sonra biter. */
+  /** PL/SQL block in an Oracle script without `/` lines: ends after the first BEGIN … END. */
   let needsBegin = false;
   let sawBegin = false;
 
-  // Oracle: metinde hiç `/` satırı yoksa PL/SQL blokları BEGIN … END ile biter.
+  // Oracle: if the text has no `/` line, PL/SQL blocks end with BEGIN … END.
   const oracleSlashLines = oracle && /^[ \t]*\/[ \t]*\r?$/m.test(sql);
 
   const finish = (to: number) => {
@@ -91,7 +91,7 @@ export function splitStatements(sql: string, type: DatabaseType | null | undefin
       const createsCode =
         (first === 'CREATE' || first === 'ALTER') &&
         head.some((word, index) => index > 0 && ROUTINE.has(word) && word !== 'VIEW') &&
-        // `CREATE TYPE … AS OBJECT (…)` gövdesizdir; `TYPE BODY` bloktur.
+        // `CREATE TYPE … AS OBJECT (…)` has no body; `TYPE BODY` is a block.
         !(head.includes('TYPE') && !head.includes('BODY'));
       const block = createsCode || first === 'DECLARE' || first === 'BEGIN';
       lineTerminated = oracleSlashLines && block;
@@ -118,7 +118,7 @@ export function splitStatements(sql: string, type: DatabaseType | null | undefin
     const atLineStart = lineStart;
     lineStart = false;
 
-    // --- Satır başı istemci komutları -------------------------------------
+    // --- Client commands at line start -------------------------------------
     if (atLineStart) {
       const line = restOfLine(sql, token.from);
 
@@ -140,8 +140,8 @@ export function splitStatements(sql: string, type: DatabaseType | null | undefin
       }
     }
 
-    // --- Özel sonlandırıcı (MySQL DELIMITER) ------------------------------
-    // Sözcüğe yapışık olabilir (`END$$`): sözcüğün içinde de aranır.
+    // --- Custom terminator (MySQL DELIMITER) ------------------------------
+    // May be attached to a token (`END$$`): also searched inside the token.
     const at = delimiter === ';' || token.type === 'quoted' || token.type === 'string' ? -1 : sql.indexOf(delimiter, token.from);
     if (at >= 0 && at < token.to) {
       if (at > token.from) {
@@ -155,13 +155,13 @@ export function splitStatements(sql: string, type: DatabaseType | null | undefin
     }
 
     if (token.type === 'punct' && token.text === ';' && delimiter === ';') {
-      if (start < 0) continue; // boş ifade
+      if (start < 0) continue; // empty statement
       end = token.to;
       if (depth === 0 && !lineTerminated && (!needsBegin || sawBegin)) finish(end);
       continue;
     }
 
-    // --- İfadenin parçası -------------------------------------------------
+    // --- Part of the statement --------------------------------------------
     if (start < 0) start = token.from;
     end = token.to;
 
@@ -195,7 +195,7 @@ function nextSignificant(tokens: Token[], index: number): Token | undefined {
   return undefined;
 }
 
-/** `stop` konumuna kadarki sözcükleri atlar; son atlananın indisini döndürür. */
+/** Skips tokens up to position `stop`; returns the index of the last skipped token. */
 function skipLine(tokens: Token[], index: number, stop: number): number {
   while (index + 1 < tokens.length && tokens[index + 1].from < stop) index++;
   return index;

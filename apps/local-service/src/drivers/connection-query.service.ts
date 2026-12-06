@@ -57,7 +57,7 @@ export class ConnectionQueryService {
       let result;
 
       if (dto.sessionId) {
-        // Manual transaction: ayrılmış oturumda, commit edilmeden çalışır.
+        // Manual transaction: runs on the dedicated session without committing.
         ({ result, state: transaction } = await this.sessions.execute(
           dto.sessionId,
           context,
@@ -118,8 +118,8 @@ export class ConnectionQueryService {
         `Query execution failed. Connection: ${connection.name}, Error: ${message}`,
       );
 
-      // Veritabanından gelen SQL hataları kullanıcı hatasıdır; 500 değil 400 dön.
-      // Konum biliniyorsa editörde işaretlenmek üzere eklenir.
+      // SQL errors from the database are user errors: return 400, not 500.
+      // Included when known so the editor can highlight the position.
       const position = handle?.cancelRequested
         ? null
         : errorPosition(error, dto.sql);
@@ -134,7 +134,7 @@ export class ConnectionQueryService {
     }
   }
 
-  /** Geçmiş kaydı başarısız olursa sorgu sonucu etkilenmemeli. */
+  /** A failure to record history must not affect the query result. */
   private recordHistory(
     input: Parameters<QueryHistoryService['record']>[0],
   ): void {

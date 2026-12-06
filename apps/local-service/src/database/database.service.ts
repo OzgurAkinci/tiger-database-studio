@@ -92,7 +92,7 @@ export class DatabaseService
   }
 
   /**
-   * Bekleyen şema geçişlerini sırayla uygular.
+   * Applies pending schema migrations in order.
    */
   private initializeSchema(): void {
     const currentVersion = this.database.pragma('user_version', {
@@ -104,7 +104,7 @@ export class DatabaseService
       .sort((a, b) => a.version - b.version);
 
     for (const migration of pending) {
-      // PRAGMA foreign_keys transaction içinde değiştirilemez.
+      // PRAGMA foreign_keys cannot be changed inside a transaction.
       if (migration.disableForeignKeys) {
         this.database.pragma('foreign_keys = OFF');
       }

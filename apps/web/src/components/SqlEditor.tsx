@@ -72,20 +72,20 @@ import ContextMenu from './ContextMenu';
 export interface CursorPosition {
   line: number;
   column: number;
-  /** Seçili karakter sayısı (seçim yoksa 0). */
+  /** Number of selected characters (0 without a selection). */
   selected?: number;
 }
 
-/** Editörün dışarıdan (ör. Run düğmesi) kullanılan işlemleri. */
+/** Editor operations used from outside (e.g. the Run button). */
 export interface SqlEditorHandle {
-  /** Seçili metin ve editördeki başlangıç konumu; seçim yoksa null. */
+  /** Selected text and its start position in the editor; null without a selection. */
   selection: () => { text: string; from: number } | null;
   focus: () => void;
-  /** İmleci konuma taşıyıp görünür yapar (ör. hata konumu). */
+  /** Moves the cursor to a position and scrolls it into view (e.g. an error position). */
   reveal: (from: number, to?: number) => void;
 }
 
-/** Editörde altı çizilen hata aralığı. */
+/** Error range underlined in the editor. */
 export interface EditorErrorRange {
   from: number;
   to: number;
@@ -96,7 +96,7 @@ const setErrorRange = StateEffect.define<EditorErrorRange | null>();
 
 const errorMark = Decoration.mark({ class: 'cm-sql-error' });
 
-/** Hata aralığı: metin değiştikçe konumu izlenir; içi düzenlenince kalkar. */
+/** Error range: its position follows text changes; it is removed when edited. */
 const errorField = StateField.define<DecorationSet>({
   create: () => Decoration.none,
   update(value, transaction) {
@@ -128,7 +128,7 @@ const errorField = StateField.define<DecorationSet>({
 });
 
 // ---------------------------------------------------------------------------
-// İfade durumları (betik ifade ifade çalışırken kenar çubuğunda ✓ / ✗)
+// Statement states (✓ / ✗ in the gutter while a script runs statement by statement)
 // ---------------------------------------------------------------------------
 
 const STATUS_RANK: Record<StatementStatus, number> = { ok: 0, rolledBack: 1, running: 2, error: 3 };
@@ -137,7 +137,7 @@ const STATUS_GLYPH: Record<StatementStatus, string> = { ok: '✓', rolledBack: '
 class StatementMarker extends GutterMarker {
   readonly status: StatementStatus;
   readonly detail: string;
-  /** İfadenin önüne satır eklenince işaret de ifadeyle birlikte aşağı kayar. */
+  /** When lines are inserted before a statement, its marker moves down with it. */
   override startSide = 1;
 
   constructor(status: StatementStatus, detail: string) {
@@ -164,17 +164,17 @@ const setStatementMarks = StateEffect.define<StatementMarks | null>();
 interface StatementMarksState {
   epoch: string | null;
   /**
-   * İşaretlerin ait olduğu metinden bu yana yapılan değişiklikler: çalışma
-   * sürerken gelen işaretler bunlarla taşınır. null: metin eşleşmedi.
+   * Changes made since the text the markers belong to: markers arriving while
+   * a run is in progress are mapped through them. null: the text did not match.
    */
   since: ChangeSet | null;
-  /** Satır başından ifade sonuna aralıklar; satır başına tek işaret. */
+  /** Ranges from line start to statement end; one marker per line. */
   set: RangeSet<StatementMarker>;
 }
 
 /**
- * Değişiklik ifadenin metnini değiştiriyor mu? İfadenin hemen önüne satır
- * eklemek (Enter) ifadeyi değiştirmez; işaret yalnızca kayar.
+ * Does the change modify the statement's text? Inserting lines right before a
+ * statement (Enter) does not; the marker only moves.
  */
 function editsRange(changes: ChangeSet, from: number, to: number): boolean {
   let hit = false;
@@ -206,7 +206,7 @@ function buildStatementMarks(state: EditorState, marks: StatementMarks, since: C
   };
 
   for (const item of marks.items) {
-    if (editsRange(since, item.from, item.to)) continue; // ifade düzenlendi
+    if (editsRange(since, item.from, item.to)) continue; // the statement was edited
     const from = Math.min(since.mapPos(item.from, 1), doc.length);
     const to = Math.min(since.mapPos(item.to, -1), doc.length);
     const start = doc.lineAt(from).from;
@@ -234,7 +234,7 @@ const statementMarksField = StateField.define<StatementMarksState>({
 
       let since = value.epoch === marks.epoch ? value.since : null;
       if (value.epoch !== marks.epoch) {
-        // Yeni çalıştırma (ya da editör yeniden açıldı): metin aynıysa geçerli.
+        // New run (or the editor was reopened): valid if the text matches.
         since = state.doc.toString() === marks.sql ? ChangeSet.empty(state.doc.length) : null;
       }
       return {
@@ -249,7 +249,7 @@ const statementMarksField = StateField.define<StatementMarksState>({
     const since = value.since?.compose(transaction.changes) ?? null;
     if (value.set.size === 0) return { ...value, since };
 
-    // Düzenlenen ifadelerin işareti kalkar, diğerleri metinle birlikte kayar.
+    // Markers of edited statements are removed; others move with the text.
     const changes = transaction.changes;
     let first = -1;
     let last = -1;
@@ -275,7 +275,7 @@ const statementGutter = [
     markers: (view) => view.state.field(statementMarksField).set,
     initialSpacer: () => new StatementMarker('ok', ''),
     domEventHandlers: {
-      // İşarete tıklamak ifadeyi seçer.
+      // Clicking a marker selects the statement.
       mousedown: (view, line) => {
         const found: number[] = [];
         view.state.field(statementMarksField).set.between(line.from, line.from, (from, to) => {
@@ -294,48 +294,49 @@ const statementGutter = [
 interface SqlEditorProps {
   value: string;
   onChange: (value: string) => void;
-  /** Bağlantı tipi; sözdizimi vurgulama ve anahtar kelimeler buna göre seçilir. */
+  /** Connection type; determines syntax highlighting and keywords. */
   databaseType?: DatabaseType | null;
-  /** Bağlantı özeti: varsayılan şema ve şema → tablo ipuçları. */
+  /** Connection summary: default schema and schema → table hints. */
   completion?: CompletionMetadata | null;
-  /** Otomatik tamamlamanın şema/tablo/kolonları isteyeceği bağlantı. */
+  /** Connection from which autocompletion requests schemas, tables and columns. */
   connectionId?: string | null;
   /**
-   * Nitelenmemiş tablo adlarının arandığı şemalar (ör. sekmenin varsayılan
-   * şeması); bağlantının varsayılanı ardından denenir.
+   * Schemas searched for unqualified table names (e.g. the tab's default
+   * schema); the connection's default is tried next.
    */
   defaultSchemas?: Array<string | null | undefined>;
   /**
-   * Cmd/Ctrl+Enter: seçili metin varsa onu, yoksa tüm editörü çalıştırır.
-   * offset: seçimin editördeki başlangıcı (hata konumunu işaretlemek için).
+   * Cmd/Ctrl+Enter: runs the selected text, or the whole editor without a selection.
+   * offset: start of the selection in the editor (for marking the error position).
    */
   onRun?: (selectedSql: string | null, offset?: number) => void;
-  /** Cmd/Ctrl+Shift+Enter: sorgu planı (EXPLAIN). */
+  /** Cmd/Ctrl+Shift+Enter: query plan (EXPLAIN). */
   onExplain?: (selectedSql: string | null) => void;
   /** Cmd/Ctrl+S. */
   onSave?: () => void;
   /**
-   * Ctrl/Cmd+tıklanan tablo adını açar. Hata/uyarı metni dönerse editörde
-   * bildirim olarak gösterilir.
+   * Opens a Ctrl/Cmd+clicked table name. A returned error/warning text is shown
+   * as a notice in the editor.
    */
   onOpenTable?: (reference: TableReference) => Promise<string | null>;
   onCursorChange?: (position: CursorPosition) => void;
   autoFocus?: boolean;
   editorRef?: Ref<SqlEditorHandle>;
-  /** Son çalıştırmanın hata konumu (editör metnindeki aralık). */
+  /** Error position of the last run (range in the editor text). */
   errorRange?: EditorErrorRange | null;
-  /** İfade ifade çalışan betiğin durumları (kenar çubuğu). */
+  /** States of a script running statement by statement (gutter). */
   statementMarks?: StatementMarks | null;
   /**
-   * Editöre bir SQL dosyası alındı (bırakma ya da "Insert SQL File…").
-   * `replaced`: editör boştu, dosya tüm içerik oldu (sekme adı değişebilir).
+   * An SQL file was loaded into the editor (drop or "Insert SQL File…").
+   * `replaced`: the editor was empty and the file became its whole content (the tab name may change).
    */
   onFileLoaded?: (name: string, replaced: boolean) => void;
 }
 
 /**
- * Dosyayı kodlamasını tespit ederek editöre alır: editör boşsa içeriğin
- * tamamı olur, değilse `at` aralığına (bırakılan yer ya da seçim) eklenir.
+ * Loads a file into the editor after detecting its encoding: it becomes the
+ * whole content if the editor is empty, otherwise it is inserted at `at` (drop
+ * position or selection).
  */
 async function loadFileInto(
   view: EditorView,
@@ -378,13 +379,13 @@ const dialects: Record<DatabaseType, typeof StandardSQL> = {
   mssql: MSSQL,
   clickhouse: StandardSQL,
   oracle: PLSQL,
-  // Db2 for i için özel bir CodeMirror diyalekti yok.
+  // There is no dedicated CodeMirror dialect for Db2 for i.
   db2i: StandardSQL,
 };
 
 /**
- * Sözdizimi ve anahtar kelime tamamlaması lang-sql'den; şema, tablo ve kolon
- * önerileri bağlama duyarlı kendi kaynağımızdan (lib/sql-completion).
+ * Syntax and keyword completion come from lang-sql; schema, table and column
+ * suggestions come from our context-aware source (lib/sql-completion).
  */
 function languageExtension(
   databaseType: DatabaseType | null | undefined,
@@ -399,7 +400,7 @@ function languageExtension(
   ];
 }
 
-/** Öneri listesinde snippet'ler (tetikleyicinin başı yazılınca). */
+/** Snippets in the suggestion list (once the start of a trigger is typed). */
 function snippetSource(getSnippets: () => Snippet[]): CompletionSource {
   return (context) => {
     const word = context.matchBefore(/[A-Za-z_]\w*/);
@@ -420,7 +421,7 @@ function snippetSource(getSnippets: () => Snippet[]): CompletionSource {
   };
 }
 
-/** Tab: imlecin önündeki sözcük bir snippet tetikleyicisiyse genişletir. */
+/** Tab: expands the word before the cursor if it is a snippet trigger. */
 function expandSnippet(view: EditorView, snippets: Snippet[]): boolean {
   const selection = view.state.selection.main;
   if (!selection.empty || view.state.selection.ranges.length > 1) return false;
@@ -428,7 +429,7 @@ function expandSnippet(view: EditorView, snippets: Snippet[]): boolean {
   const before = line.text.slice(0, selection.head - line.from);
   const word = /[A-Za-z_]\w*$/.exec(before)?.[0];
   if (!word) return false;
-  // Sözcüğün içinde değil, sonunda olmalı.
+  // The cursor must be at the end of the word, not inside it.
   const after = line.text.slice(selection.head - line.from, selection.head - line.from + 1);
   if (/\w/.test(after)) return false;
   const match = findSnippet(snippets, word);
@@ -450,7 +451,7 @@ const editorThemeSpec = {
     lineHeight: 'var(--app-editor-line-height, 1.8)',
     fontVariantLigatures: 'var(--app-editor-ligatures, none)',
   },
-  // Öneri listesi ve ipuçları da editör fontuyla.
+  // The suggestion list and tooltips use the editor font too.
   '.cm-tooltip.cm-tooltip-autocomplete > ul': {
     fontFamily: 'var(--app-font-editor, monospace)',
   },
@@ -496,7 +497,7 @@ const editorThemeSpec = {
   '.cm-tooltip': {
     backgroundColor: 'var(--c-202530)',
     border: '1px solid var(--c-343a46)',
-    // Açık bir öneri listesi pencerelerin (z-50) üstünde kalmasın.
+    // An open suggestion list must not stay above dialogs (z-50).
     zIndex: '40',
   },
   '.cm-tooltip-autocomplete ul li[aria-selected]': {
@@ -510,10 +511,10 @@ const editorThemeSpec = {
   },
 };
 
-/** Ctrl (Windows/Linux) ya da Cmd (macOS). */
+/** Ctrl (Windows/Linux) or Cmd (macOS). */
 const isLinkModifier = (event: MouseEvent | KeyboardEvent) => event.ctrlKey || event.metaKey;
 
-/** Dizge, yorum ve anahtar kelimelerde tablo adı aranmaz. */
+/** Table names are not looked up in strings, comments or keywords. */
 const NOT_A_NAME = /String|Comment|Keyword|Number|Bool|Null|Operator|Punctuation|Bracket/;
 
 function referenceAt(state: EditorState, pos: number): TableReference | null {
@@ -521,11 +522,11 @@ function referenceAt(state: EditorState, pos: number): TableReference | null {
   const reference = tableReferenceAt(line.text, pos - line.from, line.from);
   if (!reference) return null;
 
-  // Adın ilk karakterindeki sözdizimi düğümü: anahtar kelime, dizge, yorum… değilse ad.
+  // Syntax node at the name's first character: a name unless it is a keyword, string, comment…
   const node = syntaxTree(state).resolveInner(reference.from, 1);
   if (NOT_A_NAME.test(node.name)) return null;
 
-  // `u.name` ya da `FROM users u` içindeki `u`: takma adın tablosu.
+  // `u` in `u.name` or `FROM users u`: the alias's table.
   const alias = reference.schema ? null : aliasTarget(state.doc.toString(), reference.name);
   return { ...reference, alias };
 }
@@ -533,11 +534,11 @@ function referenceAt(state: EditorState, pos: number): TableReference | null {
 const tableLinkMark = Decoration.mark({ class: 'cm-table-link' });
 
 /**
- * Ctrl/Cmd basılıyken fare altındaki tablo adını bağlantı gibi gösterir.
+ * Shows the table name under the mouse as a link while Ctrl/Cmd is held.
  */
 const paramMark = Decoration.mark({ class: 'cm-sql-param' });
 
-/** Bu boyuttan büyük metinlerde parametreler vurgulanmaz (her tuşta tüm metin taranır). */
+/** Parameters are not highlighted in texts larger than this (the whole text is scanned on every keystroke). */
 const MAX_PARAM_SCAN = 200_000;
 
 function parameterDecorations(state: EditorState, databaseType: DatabaseType | null): DecorationSet {
@@ -551,8 +552,8 @@ function parameterDecorations(state: EditorState, databaseType: DatabaseType | n
 }
 
 /**
- * `:ad` ve `?` parametrelerini renklendirir; çalıştırırken değeri sorulacak
- * olanlarla aynı kurallar (metin, yorum, `::` atlanır) kullanılır.
+ * Highlights `:name` and `?` parameters using the same rules as the values
+ * prompted on execution (strings, comments and `::` are skipped).
  */
 function parameterHighlighter(databaseType: DatabaseType | null, enabled: boolean) {
   if (!enabled) return [];
@@ -596,7 +597,7 @@ const tableLinkHover = ViewPlugin.fromClass(
 
       if (next.size === 0 && this.decorations.size === 0) return;
       this.decorations = next;
-      // Eklenti süslemeleri bir sonraki güncellemede okunur.
+      // Plugin decorations are read on the next update.
       this.view.dispatch({});
     }
 
@@ -633,15 +634,15 @@ const selectedText = (view: EditorView) => {
   return selection.empty ? null : view.state.sliceDoc(selection.from, selection.to);
 };
 
-/** Ana seçimin başlangıcı (seçim yoksa 0: tüm editör çalışır). */
+/** Start of the main selection (0 without a selection: the whole editor runs). */
 const selectionStart = (view: EditorView) => {
   const selection = view.state.selection.main;
   return selection.empty ? 0 : selection.from;
 };
 
 /**
- * Seçili SQL'i (seçim yoksa tüm editörü) biçimlendirir. Geri alınabilir tek
- * bir değişiklik olarak uygulanır. Ayrıştırılamazsa hata fırlatır.
+ * Formats the selected SQL (or the whole editor without a selection). Applied
+ * as a single undoable change. Throws if it cannot be parsed.
  */
 function formatInEditor(
   view: EditorView,
@@ -656,7 +657,7 @@ function formatInEditor(
 
   if (!text.trim()) return;
 
-  // Seçimin baş/son boşlukları korunur; yalnızca içerik biçimlenir.
+  // Leading/trailing whitespace of the selection is kept; only the content is formatted.
   const leading = text.match(/^\s*/)?.[0] ?? '';
   const trailing = text.match(/\s*$/)?.[0] ?? '';
   const formatted =
@@ -674,7 +675,7 @@ function formatInEditor(
   });
 }
 
-/** Seçili metnin harflerini değiştirir. */
+/** Changes the case of the selected text. */
 function transformSelection(view: EditorView, transform: (text: string) => string) {
   view.dispatch(
     view.state.changeByRange((range) => {
@@ -689,7 +690,7 @@ function transformSelection(view: EditorView, transform: (text: string) => strin
   );
 }
 
-/** Kullanıcının editör ayarları (Settings → Editor). */
+/** The user's editor settings (Settings → Editor). */
 function optionsExtension(options: EditorSettings) {
   return [
     EditorState.tabSize.of(options.tabSize),
@@ -705,13 +706,13 @@ function optionsExtension(options: EditorSettings) {
   ];
 }
 
-/** Koyu temada oneDark sözdizimi renkleri, açıkta CodeMirror varsayılanları. */
+/** oneDark syntax colors in the dark theme, CodeMirror defaults in the light theme. */
 function themeExtension(theme: ResolvedTheme) {
   const dark = theme === 'dark';
   const base = EditorView.theme(
     {
       ...editorThemeSpec,
-      // Parametreler (:id, ?) sözdizimi renklerinden ayrışsın.
+      // Make parameters (:id, ?) stand out from syntax colors.
       '.cm-sql-param': { color: dark ? '#e879f9' : '#a21caf', fontWeight: '600' },
     },
     { dark },
@@ -719,7 +720,7 @@ function themeExtension(theme: ResolvedTheme) {
   return dark ? [oneDark, base] : [base];
 }
 
-/** Sağ tık menüsü; açıldığı andaki seçime göre olay içinde oluşturulur. */
+/** Context menu; built in the event from the selection at the time it opens. */
 function buildMenuItems(
   view: EditorView,
   handlers: Pick<SqlEditorProps, 'onRun' | 'onExplain'>,
@@ -795,7 +796,7 @@ function buildMenuItems(
     { label: 'Cut', shortcut: 'Ctrl+X', disabled: !hasSelection, onSelect: after(() => copy(true)) },
     { label: 'Copy', shortcut: 'Ctrl+C', disabled: !hasSelection, onSelect: after(() => copy(false)) },
     { label: 'Paste', shortcut: 'Ctrl+V', onSelect: after(paste) },
-    // Dosya seçici kullanıcı hareketi içinde açılmalı: odak sonradan verilir.
+    // The file picker must open within the user gesture; focus is restored afterwards.
     { label: 'Insert SQL File…', onSelect: insertFile },
     { separator: true },
     {
@@ -859,7 +860,7 @@ export default function SqlEditor({
     formatOptionsRef.current = formatOptions;
   }, [databaseType, formatOptions]);
 
-  // Tamamlama kaynağı tek sefer oluşur, güncel bağlamı bu ref'ten okur.
+  // The completion source is created once and reads the current context from this ref.
   const completionEnv = useRef<SqlCompletionEnv>({
     databaseType: null,
     metadata: null,
@@ -875,10 +876,10 @@ export default function SqlEditor({
     };
   }, [databaseType, connectionId, defaultSchemas, completion]);
 
-  // Editörle birlikte oluşturulur (bkz. aşağıdaki efekt).
+  // Created together with the editor (see the effect below).
   const objectCompletion = useRef<CompletionSource | null>(null);
 
-  // Biçimlendirme hatası gibi kısa bildirimler birkaç saniye sonra kaybolur.
+  // Short notices such as formatting errors disappear after a few seconds.
   useEffect(() => {
     if (!notice) return;
     const timer = window.setTimeout(() => setNotice(null), 4000);
@@ -896,14 +897,14 @@ export default function SqlEditor({
     return true;
   }, []);
 
-  // Güncel callback'leri sakla (ref render sırasında değil, commit sonrası güncellenir).
+  // Keep the latest callbacks (the ref is updated after commit, not during render).
   const handlers = useRef({ onChange, onRun, onExplain, onSave, onOpenTable, onCursorChange, onFileLoaded });
 
   useLayoutEffect(() => {
     handlers.current = { onChange, onRun, onExplain, onSave, onOpenTable, onCursorChange, onFileLoaded };
   }, [onChange, onRun, onExplain, onSave, onOpenTable, onCursorChange, onFileLoaded]);
 
-  /** Ayarlardaki kısayollarla editör tuş haritası. */
+  /** Editor keymap with the shortcuts from settings. */
   const buildKeymap = useCallback(
     (overrides: ShortcutOverrides) => {
       const bindings: Array<[string, (view: EditorView) => boolean]> = [
@@ -943,20 +944,20 @@ export default function SqlEditor({
     [runFormat],
   );
 
-  // Kısayollar değişince tuş haritası yenilenir.
+  // Rebuild the keymap when the shortcuts change.
   useEffect(() => {
     viewRef.current?.dispatch({
       effects: keysCompartment.current.reconfigure(buildKeymap(shortcutOverrides)),
     });
   }, [buildKeymap, shortcutOverrides]);
 
-  // Editör örneğini yalnızca bir kez oluştur.
+  // Create the editor instance only once.
   useEffect(() => {
     if (!containerRef.current) return;
 
     const shortcuts = keysCompartment.current.of(buildKeymap(shortcutOverridesRef.current));
 
-    // Ctrl/Cmd+tık: tablo adını aç (CodeMirror'ın çoklu imleç eklemesinin önüne geçer).
+    // Ctrl/Cmd+click: open the table name (prevents CodeMirror from adding a cursor).
     const tableLinks = Prec.highest(
       EditorView.domEventHandlers({
         mousedown: (event, view) => {
@@ -986,7 +987,7 @@ export default function SqlEditor({
       extensions: [
         shortcuts,
         errorField,
-        // Snippet: tetikleyici + Tab (öneri listesi açık değilken de çalışır).
+        // Snippet: trigger + Tab (also works when the suggestion list is closed).
         Prec.high(
           keymap.of([{ key: 'Tab', run: (view) => expandSnippet(view, snippetsRef.current) }]),
         ),
@@ -1004,7 +1005,7 @@ export default function SqlEditor({
           contextmenu: (event, view) => {
             event.preventDefault();
 
-            // Seçimin dışına sağ tıklanırsa imleç oraya taşınır (seçim içindeyse korunur).
+            // Right-clicking outside the selection moves the cursor there (inside, the selection is kept).
             const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
             const insideSelection =
               pos !== null &&
@@ -1031,9 +1032,9 @@ export default function SqlEditor({
             });
             return true;
           },
-          // Bırakılan dosya: kodlaması tespit edilerek bırakılan yere eklenir
-          // (CodeMirror'ın kendi bırakması dosyayı UTF-8 sayar). Pencere
-          // düzeyindeki bırakma (yeni sekmede açma) preventDefault ile atlanır.
+          // Dropped file: inserted at the drop position after detecting its encoding
+          // (CodeMirror's own drop handling assumes UTF-8). The window-level drop
+          // (open in a new tab) is skipped via preventDefault.
           drop: (event, view) => {
             if (!hasFiles(event)) return false;
             const file = event.dataTransfer?.files[0];
@@ -1075,11 +1076,11 @@ export default function SqlEditor({
       view.destroy();
       viewRef.current = null;
     };
-    // Editörün yaşam döngüsü bileşen yaşam döngüsüne bağlıdır.
+    // The editor's lifecycle is tied to the component's lifecycle.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Parametre vurgusu: bağlantı tipine (PostgreSQL'de ? yok) ve ayara göre.
+  // Parameter highlighting depends on the connection type (no ? in PostgreSQL) and settings.
   useEffect(() => {
     viewRef.current?.dispatch({
       effects: paramsCompartment.current.reconfigure(
@@ -1088,17 +1089,17 @@ export default function SqlEditor({
     });
   }, [databaseType, queryParameters]);
 
-  // Son çalıştırmanın hata konumu.
+  // Error position of the last run.
   useEffect(() => {
     viewRef.current?.dispatch({ effects: setErrorRange.of(errorRange ?? null) });
   }, [errorRange]);
 
-  // İfade durumları.
+  // Statement states.
   useEffect(() => {
     viewRef.current?.dispatch({ effects: setStatementMarks.of(statementMarks ?? null) });
   }, [statementMarks]);
 
-  // Bağlantı tipi değişince dil ayarını güncelle.
+  // Update the language when the connection type changes.
   useEffect(() => {
     viewRef.current?.dispatch({
       effects: languageCompartment.current.reconfigure(
@@ -1113,21 +1114,21 @@ export default function SqlEditor({
     });
   }, [theme]);
 
-  // Editör ayarları ya da font değişince yeniden yapılandır (satırlar yeniden ölçülür).
+  // Reconfigure when editor settings or fonts change (lines are remeasured).
   useEffect(() => {
     viewRef.current?.dispatch({
       effects: optionsCompartment.current.reconfigure(optionsExtension(editorOptions)),
     });
   }, [editorOptions, fonts.editor]);
 
-  // Eklenen fontlar sonradan yüklenince satır yükseklikleri yeniden ölçülür.
+  // Remeasure line heights when added fonts finish loading.
   useEffect(() => {
     const remeasure = () => viewRef.current?.requestMeasure();
     document.fonts.addEventListener('loadingdone', remeasure);
     return () => document.fonts.removeEventListener('loadingdone', remeasure);
   }, []);
 
-  // React tarafından gelen değişiklikleri editöre uygula.
+  // Apply changes coming from React to the editor.
   useEffect(() => {
     const view = viewRef.current;
 
@@ -1204,8 +1205,8 @@ interface SqlViewerProps {
 }
 
 /**
- * Salt okunur SQL görüntüleyici (ör. DDL): editörle aynı renkler, satır
- * numaraları, katlama ve Ctrl+F araması.
+ * Read-only SQL viewer (e.g. DDL): same colors as the editor, line numbers,
+ * folding and Ctrl+F search.
  */
 export function SqlViewer({ value, databaseType }: SqlViewerProps) {
   const hostRef = useRef<HTMLDivElement>(null);

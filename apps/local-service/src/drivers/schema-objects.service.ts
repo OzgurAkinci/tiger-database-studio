@@ -35,17 +35,17 @@ import {
 } from './table-data/row-changes';
 import { assertReadOnlySql, assertWritable } from './read-only';
 
-/** ER diyagramında gösterilecek en fazla tablo. */
+/** Maximum number of tables shown in the ER diagram. */
 const MAX_ER_TABLES = 150;
 
-/** Şema karşılaştırmasında en fazla tablo. */
+/** Maximum number of tables in a schema comparison. */
 const MAX_SNAPSHOT_TABLES = 2000;
-/** Bundan fazla tabloda indeksler (tablo başına bir sorgu) alınmaz. */
+/** Indexes (one query per table) are not read above this many tables. */
 const MAX_SNAPSHOT_INDEX_TABLES = 300;
-/** İndeks sorgularının aynı anda en fazla kaçı çalışır. */
+/** Maximum number of index queries running at once. */
 const SNAPSHOT_CONCURRENCY = 4;
 
-/** İşleri en fazla `limit` tanesi aynı anda çalışacak şekilde yürütür. */
+/** Runs the tasks with at most `limit` of them in flight. */
 async function mapLimited<T, R>(
   items: T[],
   limit: number,
@@ -106,8 +106,8 @@ export class SchemaObjectsService {
   }
 
   /**
-   * Tablonun yabancı anahtarları: bağlandığı tablolar ve (aynı şemadan) ona
-   * bağlanan tablolar.
+   * Foreign keys of a table: the tables it references and the tables (in the
+   * same schema) that reference it.
    */
   async getTableRelations(
     connectionId: string,
@@ -166,7 +166,7 @@ export class SchemaObjectsService {
     const { connection, password, driver } =
       await this.contextService.resolve(connectionId);
 
-    // EXPLAIN ANALYZE gibi biçimler ifadeyi gerçekten çalıştırabilir.
+    // Forms such as EXPLAIN ANALYZE may actually execute the statement.
     assertReadOnlySql(connection, dto.sql);
 
     try {
@@ -174,14 +174,14 @@ export class SchemaObjectsService {
 
       return { success: true, connectionId, ...plan };
     } catch (error) {
-      // Plan alınamaması genellikle sorgunun kendisindeki hatadır.
+      // A plan failure is usually an error in the query itself.
       throw new BadRequestException(errorText(error));
     }
   }
 
   /**
-   * Şemanın karşılaştırma için yapısı: tablolar, kolonlar, yabancı anahtarlar
-   * ve (tablo sayısı makulse) indeksler.
+   * Structure of a schema for comparison: tables, columns, foreign keys and
+   * (when the table count is reasonable) indexes.
    */
   async getSchemaSnapshot(
     connectionId: string,
@@ -259,7 +259,7 @@ export class SchemaObjectsService {
         driver.getForeignKeys(connection, password, schema),
       ]);
 
-      // İlişkisi olan tablolar önce gelsin; sınır aşılırsa onlar kalsın.
+      // Tables with relationships come first, so they are kept when the limit is exceeded.
       const related = new Set(
         foreignKeys.flatMap((key) => [key.table, key.referencedTable]),
       );
@@ -416,7 +416,7 @@ export class SchemaObjectsService {
     }
   }
 
-  /** Hedef veritabanı hatalarını 502 olarak bildirir. */
+  /** Reports target database errors as 502. */
   private async upstream<T>(operation: string, work: () => Promise<T>): Promise<T> {
     try {
       return await work();

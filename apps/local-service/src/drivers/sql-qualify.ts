@@ -1,13 +1,12 @@
 /**
- * Varsayılan şemayı oturum düzeyinde destekleyemeyen veritabanları için
- * (SQL Server, SQLite), sorgu metnindeki nitelenmemiş tablo adlarının önüne
- * şema adı eklenir.
+ * For databases that cannot set a default schema per session (SQL Server,
+ * SQLite), unqualified table names in the query text are prefixed with the
+ * schema name.
  *
- * Yalnızca tablo bekleyen yerlerdeki adlar değiştirilir (FROM, JOIN, UPDATE,
- * INTO, TABLE, DELETE ve FROM listesindeki virgüller), ve yalnızca seçilen
- * şemada gerçekten var olan tablo/view adları. Dizgeler, yorumlar, zaten
- * nitelenmiş adlar (`x.tablo`) ve fonksiyon çağrıları (`tablo(`) olduğu gibi
- * kalır.
+ * Only names in positions that expect a table are changed (FROM, JOIN, UPDATE,
+ * INTO, TABLE, DELETE and commas in a FROM list), and only names of tables or
+ * views that actually exist in the selected schema. Strings, comments, already
+ * qualified names (`x.table`) and function calls (`table(`) are left unchanged.
  */
 
 type TokenKind = 'word' | 'quoted' | 'string' | 'punct' | 'trivia';
@@ -19,7 +18,7 @@ interface Token {
 
 const TABLE_KEYWORDS = new Set(['FROM', 'JOIN', 'UPDATE', 'INTO', 'TABLE', 'DELETE']);
 
-/** Tablo adı olarak yorumlanmaması gereken anahtar kelimeler. */
+/** Keywords that must not be read as table names. */
 const RESERVED = new Set([
   'ALL', 'AND', 'APPLY', 'AS', 'BY', 'CASE', 'CROSS', 'DELETE', 'DISTINCT', 'EXCEPT',
   'EXISTS', 'FROM', 'FULL', 'GROUP', 'HAVING', 'IF', 'IN', 'INNER', 'INSERT', 'INTERSECT',
@@ -38,7 +37,7 @@ function tokenize(sql: string): Token[] {
     index = end;
   };
 
-  /** Kapanış karakterine kadar (ikilenmiş kapanış kaçış sayılır). */
+  /** Up to the closing character (a doubled closing character is an escape). */
   const until = (close: string, from: number) => {
     let cursor = from;
     while (cursor < sql.length) {
@@ -111,10 +110,10 @@ export function qualifyTableNames(
   const prefix = `${quoteIdentifier(schema)}.`;
   const replaced = new Set<number>();
 
-  // Parantez derinliği başına "FROM listesindeyiz" bilgisi.
+  // "Inside a FROM list" flag per parenthesis depth.
   const fromList: boolean[] = [false];
   let expectTable = false;
-  // INSERT INTO t (kolonlar) — burada "(" fonksiyon çağrısı değildir.
+  // INSERT INTO t (columns): here "(" is not a function call.
   let lastKeyword = '';
 
   significant.forEach(({ token, position }, i) => {

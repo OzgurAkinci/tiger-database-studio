@@ -30,7 +30,7 @@ import { isBlankSql, splitSqlSegments, stripTrailingSemicolons } from './sql-spl
 
 type Row = Record<string, unknown>;
 
-/** Sonuç döndüren ifadeler (FORMAT JSON eklenebilir); diğerleri `command` ile. */
+/** Statements that return rows (FORMAT JSON can be appended); others use `command`. */
 const READ_STATEMENT = /^\s*(?:\(\s*)?(SELECT|WITH|SHOW|DESCRIBE|DESC|EXISTS|EXPLAIN|CHECK)\b/i;
 
 export function isReadStatement(sql: string): boolean {
@@ -40,7 +40,7 @@ export function isReadStatement(sql: string): boolean {
 const SYSTEM_DATABASES = ['system', 'INFORMATION_SCHEMA', 'information_schema'];
 
 /**
- * EXPLAIN PLAN çıktısını (her satır 2 boşluk girintili) ağaca çevirir.
+ * Converts EXPLAIN PLAN output (each level indented by 2 spaces) into a tree.
  */
 export function explainLinesToNodes(lines: string[]): ExplainPlanNode[] {
   const roots: ExplainPlanNode[] = [];
@@ -53,7 +53,7 @@ export function explainLinesToNodes(lines: string[]): ExplainPlanNode[] {
     const depth = line.length - line.trimStart().length;
     const text = line.trim();
 
-    // "Expression ((Projection + Before ORDER BY))" gibi satırlarda açıklamayı ayır.
+    // Split off the description in lines like "Expression ((Projection + Before ORDER BY))".
     const match = /^([^(]+?)\s*\((.*)\)$/.exec(text);
     const node: ExplainPlanNode = {
       id: String(++counter),
@@ -80,14 +80,14 @@ export class ClickHouseDriver implements DatabaseDriver {
 
   private readonly clients = new PoolRegistry<ClickHouseClient>((client) => client.close());
 
-  /** Varsayılan şema (veritabanı) başına ayrı HTTP istemcileri. */
+  /** Separate HTTP clients per default schema (database). */
   private readonly schemaClients = new PoolRegistry<ClickHouseClient>((client) =>
     client.close(),
   );
 
   /**
-   * ClickHouse'ta veritabanı istek başına değil istemci başına verilir;
-   * profildekinden farklı bir varsayılan veritabanı için ayrı istemci tutulur.
+   * ClickHouse sets the database per client, not per request, so a separate
+   * client is kept for each default database other than the profile's.
    */
   private getClient(connection: ConnectionProfile, password: string | null, database?: string) {
     const profileDatabase = connection.database || 'default';
@@ -114,7 +114,7 @@ export class ClickHouseDriver implements DatabaseDriver {
       throw new Error('Invalid ClickHouse connection configuration.');
     }
 
-    // HTTP arayüzü: SSL kapalı/tercihli ise http, zorunlu ise https.
+    // HTTP interface: http when SSL is disabled/preferred, https when required.
     const protocol = ['require', 'verify-ca', 'verify-full'].includes(connection.ssl_mode)
       ? 'https'
       : 'http';
@@ -201,7 +201,7 @@ export class ClickHouseDriver implements DatabaseDriver {
           abort_signal: controller.signal,
           clickhouse_settings: {
             ...settings,
-            // Fazlası sunucuda kesilir; böylece büyük sonuçlar belleğe alınmaz.
+            // Rows beyond the limit are cut off on the server, so large results are not buffered.
             max_result_rows: String(options.maxRows + 1),
             result_overflow_mode: 'break',
           },
@@ -232,7 +232,7 @@ export class ClickHouseDriver implements DatabaseDriver {
         });
         sets.push(writeSet(Number(summary.summary?.written_rows ?? 0)));
 
-        // Okuma sonucu varsa onu koru; yoksa yazma özetini göster.
+        // Keep the read result if there is one; otherwise show the write summary.
         if (!last || last.columns.length === 0) {
           last = {
             columns: [],
@@ -383,7 +383,7 @@ export class ClickHouseDriver implements DatabaseDriver {
   }
 
   async getForeignKeys(): Promise<DatabaseForeignKey[]> {
-    // ClickHouse yabancı anahtar desteklemez.
+    // ClickHouse does not support foreign keys.
     return [];
   }
 

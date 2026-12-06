@@ -2,7 +2,7 @@ import type { QueryResult, ResultSet } from '@tukaka/contracts';
 
 type Row = Record<string, unknown>;
 
-/** Okuma ifadesinin sonucu (en fazla `maxRows` satır). */
+/** Result of a read statement (at most `maxRows` rows). */
 export function readSet(
   columns: string[],
   allRows: Row[],
@@ -17,12 +17,12 @@ export function readSet(
   };
 }
 
-/** Yazma ifadesinin sonucu (etkilenen satır sayısı). */
+/** Result of a write statement (affected row count). */
 export function writeSet(affected: number): ResultSet {
   return { columns: [], rows: [], rowCount: affected, truncated: false };
 }
 
-/** Birden fazla ifade sonucu varsa sonuca ekler; tek ifadede yanıtı büyütmez. */
+/** Adds per-statement results when there are several; a single statement does not grow the response. */
 export function withResultSets<T extends QueryResult>(
   result: T,
   sets: ResultSet[],

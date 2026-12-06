@@ -1,4 +1,4 @@
-/** Servisin JSON'a çevirdiği Node Buffer'ı: `{ type: 'Buffer', data: [...] }`. */
+/** Node Buffer serialized to JSON by the service: `{ type: 'Buffer', data: [...] }`. */
 export function isSerializedBuffer(value: unknown): value is { type: 'Buffer'; data: number[] } {
   return (
     typeof value === 'object' &&
@@ -9,7 +9,7 @@ export function isSerializedBuffer(value: unknown): value is { type: 'Buffer'; d
 }
 
 /**
- * Hücre değerini tabloda gösterilecek metne çevirir.
+ * Converts a cell value to the text shown in the table.
  */
 export function formatCellValue(value: unknown): string {
   if (value === null || value === undefined) {
@@ -21,7 +21,7 @@ export function formatCellValue(value: unknown): string {
   }
 
   if (isSerializedBuffer(value)) {
-    // İkili veri (JSON'a çevrilmiş Buffer) onaltılık gösterilir.
+    // Binary data (a JSON-serialized Buffer) is shown as hex.
     return `0x${value.data.map((byte) => byte.toString(16).padStart(2, '0')).join('').toUpperCase()}`;
   }
 
@@ -33,7 +33,7 @@ export function formatCellValue(value: unknown): string {
 }
 
 export function formatRelativeTime(iso: string, now = Date.now()): string {
-  // SQLite CURRENT_TIMESTAMP "YYYY-MM-DD HH:MM:SS" (UTC, Z'siz) döndürür.
+  // SQLite CURRENT_TIMESTAMP returns "YYYY-MM-DD HH:MM:SS" (UTC, without Z).
   const normalized = /Z$|[+-]\d\d:?\d\d$/.test(iso)
     ? iso
     : `${iso.replace(' ', 'T')}Z`;

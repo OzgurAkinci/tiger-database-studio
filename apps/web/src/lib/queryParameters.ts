@@ -1,17 +1,17 @@
 import type { DatabaseType } from '@tukaka/contracts';
 
 /**
- * Parametreli sorgular: `:ad` ve `?` yer tutucuları bulunur, kullanıcının
- * girdiği değerler SQL'e literal olarak yerleştirilir. Böylece çok ifadeli
- * betiklerde ve her veritabanında aynı biçimde çalışır.
+ * Parameterized queries: `:name` and `?` placeholders are detected and the
+ * values entered by the user are inserted into the SQL as literals. This works
+ * the same way in multi-statement scripts and on every database.
  */
 
 export interface QueryParameter {
-  /** Değerin anahtarı: `:id` için "id" (küçük harf), `?` için "?1", "?2"… */
+  /** Value key: "id" for `:id` (lowercase), "?1", "?2"… for `?`. */
   key: string;
-  /** Görüntülenen ad: ":id" ya da "?1". */
+  /** Display name: ":id" or "?1". */
   label: string;
-  /** Yer tutucunun SQL'deki konumları. */
+  /** Positions of the placeholder in the SQL. */
   ranges: Array<{ from: number; to: number }>;
 }
 
@@ -26,16 +26,16 @@ const IDENTIFIER_START = /[A-Za-z_]/;
 const IDENTIFIER_PART = /[\w$#]/;
 
 /**
- * Prosedür/tetikleyici gövdeleri ve PL/SQL blokları `:new`, `:old` gibi
- * kendi değişkenlerini kullanır: bunlarda `:ad` aranmaz.
+ * Procedure/trigger bodies and PL/SQL blocks use their own variables such as
+ * `:new` and `:old`; `:name` is not searched in them.
  */
 const PROGRAM_BODY =
   /^\s*(?:CREATE\s+(?:OR\s+REPLACE\s+)?(?:EDITIONABLE\s+|NONEDITIONABLE\s+)?(?:TRIGGER|PROCEDURE|FUNCTION|PACKAGE|TYPE)\b|DECLARE\b|BEGIN\b)/i;
 
-/** SQL'deki parametreleri, yorum, metin ve tırnaklı adları atlayarak bulur. */
+/** Finds the parameters in the SQL, skipping comments, strings and quoted names. */
 export function findParameters(sql: string, type: DatabaseType | null): QueryParameter[] {
   const named = !PROGRAM_BODY.test(sql);
-  // PostgreSQL'de ? bir JSON operatörüdür.
+  // In PostgreSQL, ? is a JSON operator.
   const positional = type !== 'postgresql';
 
   const found = new Map<string, QueryParameter>();
@@ -52,7 +52,7 @@ export function findParameters(sql: string, type: DatabaseType | null): QueryPar
     const char = sql[index];
     const next = sql[index + 1];
 
-    // Yorumlar
+    // Comments
     if (char === '-' && next === '-') {
       const end = sql.indexOf('\n', index);
       index = end === -1 ? sql.length : end + 1;
@@ -64,7 +64,7 @@ export function findParameters(sql: string, type: DatabaseType | null): QueryPar
       continue;
     }
 
-    // Metinler ve tırnaklı adlar
+    // Strings and quoted names
     if (char === "'" || char === '"' || char === '`') {
       index = skipQuoted(sql, index, char, type);
       continue;
@@ -75,7 +75,7 @@ export function findParameters(sql: string, type: DatabaseType | null): QueryPar
       continue;
     }
 
-    // PostgreSQL dolar tırnakları: $$ … $$, $tag$ … $tag$
+    // PostgreSQL dollar quotes: $$ … $$, $tag$ … $tag$
     if (char === '$' && type === 'postgresql') {
       const tag = /^\$[A-Za-z_]*\$/.exec(sql.slice(index, index + 64))?.[0];
       if (tag) {
@@ -87,7 +87,7 @@ export function findParameters(sql: string, type: DatabaseType | null): QueryPar
 
     if (char === ':' && named) {
       const previous = sql[index - 1] ?? '';
-      // "::" (tip dönüşümü), ":=" (atama), "a:b" ve "::x" parametre değildir.
+      // "::" (cast), ":=" (assignment), "a:b" and "::x" are not parameters.
       if (
         next !== undefined &&
         IDENTIFIER_START.test(next) &&
@@ -119,7 +119,7 @@ export function findParameters(sql: string, type: DatabaseType | null): QueryPar
 }
 
 function skipQuoted(sql: string, start: number, quote: string, type: DatabaseType | null): number {
-  // MySQL'de metin içinde \' kaçışı geçerlidir.
+  // MySQL allows \' escapes inside strings.
   const backslash = quote === "'" && (type === 'mysql' || type === 'mariadb');
   let index = start + 1;
 
@@ -144,7 +144,7 @@ function skipQuoted(sql: string, start: number, quote: string, type: DatabaseTyp
 
 const NUMBER = /^[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?$/;
 
-/** Değeri SQL literaline çevirir; geçersiz sayıda hata fırlatır. */
+/** Converts a value to an SQL literal; throws on an invalid number. */
 export function parameterLiteral(
   parameter: ParameterValue,
   type: DatabaseType | null,
@@ -177,11 +177,11 @@ function quoteText(value: string, type: DatabaseType | null) {
 
 export interface SubstitutedSql {
   sql: string;
-  /** Oluşan SQL'deki bir konumu özgün SQL'deki konuma çevirir. */
+  /** Maps a position in the generated SQL to the position in the original SQL. */
   originalOffset: (offset: number) => number;
 }
 
-/** Parametreleri değerleriyle değiştirir. */
+/** Replaces the parameters with their values. */
 export function substituteParameters(
   sql: string,
   parameters: QueryParameter[],
@@ -216,7 +216,7 @@ export function substituteParameters(
       let delta = 0;
       for (const segment of segments) {
         if (offset < segment.start) break;
-        // Yerleştirilen değerin içindeki konum yer tutucunun başına düşer.
+        // A position inside an inserted value maps to the start of the placeholder.
         if (offset < segment.end) return segment.from;
         delta = segment.to - segment.end;
       }

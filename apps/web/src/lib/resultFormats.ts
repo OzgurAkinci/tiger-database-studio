@@ -3,8 +3,8 @@ import type { DatabaseType } from '@tukaka/contracts';
 import { isSerializedBuffer } from './format.ts';
 
 /**
- * Sonuç satırlarını farklı metin biçimlerine çevirir: INSERT ifadeleri,
- * Markdown tablosu, JSON ve CSV.
+ * Converts result rows to various text formats: INSERT statements, Markdown
+ * table, JSON and CSV.
  */
 
 type Row = Record<string, unknown>;
@@ -30,7 +30,7 @@ export function quoteIdentifier(name: string, type: DatabaseType | null): string
   }
 }
 
-/** Nitelenmiş adı (şema.tablo) parça parça tırnaklar; zaten tırnaklıysa olduğu gibi bırakır. */
+/** Quotes a qualified name (schema.table) part by part; leaves it as is if already quoted. */
 export function quoteQualifiedName(name: string, type: DatabaseType | null): string {
   if (/["`[]/.test(name)) return name;
   return name
@@ -39,14 +39,14 @@ export function quoteQualifiedName(name: string, type: DatabaseType | null): str
     .join('.');
 }
 
-/** Değerin SQL literali. */
+/** SQL literal of a value. */
 export function sqlLiteral(value: unknown, type: DatabaseType | null): string {
   if (value === null || value === undefined) return 'NULL';
 
   if (typeof value === 'number') return Number.isFinite(value) ? String(value) : 'NULL';
   if (typeof value === 'bigint') return value.toString();
   if (typeof value === 'boolean') {
-    // SQL Server, Oracle ve IBM i'de mantıksal tip yerine 1/0 yaygındır.
+    // SQL Server, Oracle and IBM i commonly use 1/0 instead of a boolean type.
     return type === 'mssql' || type === 'oracle' || type === 'db2i'
       ? value ? '1' : '0'
       : value ? 'TRUE' : 'FALSE';
@@ -89,7 +89,7 @@ export function toInsertStatements(
     .join('\n');
 }
 
-/** Hücre metni (Markdown/CSV için). */
+/** Cell text (for Markdown/CSV). */
 export function plainText(value: unknown): string {
   if (value === null || value === undefined) return '';
   const bytes = bufferBytes(value);
@@ -137,8 +137,8 @@ export function toCsvText(columns: string[], rows: Row[], header = true): string
 }
 
 /**
- * Tek tablodan okuyan basit sorgularda tablo adı (INSERT kopyası için);
- * birleştirme ya da alt sorgu varsa null.
+ * Table name for simple single-table queries (for INSERT copy); null if there
+ * is a join or subquery.
  */
 export function guessTableName(sql: string | null | undefined): string | null {
   if (!sql) return null;
@@ -149,7 +149,7 @@ export function guessTableName(sql: string | null | undefined): string | null {
     `\\bFROM\\s+(${name}(?:\\s*\\.\\s*${name}){0,2})(\\s+(?:AS\\s+)?[\\w$#]+)?\\s*(,)?`,
     'i',
   ).exec(text);
-  // "FROM a, b": birden fazla tablo.
+  // "FROM a, b": more than one table.
   if (!from || from[3]) return null;
   return from[1].replace(/\s*\.\s*/g, '.');
 }

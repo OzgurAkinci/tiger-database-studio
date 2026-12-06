@@ -5,9 +5,9 @@ import { getServiceMemory } from '../api/system';
 import { formatBytes, memorySnapshot, type MemorySnapshot } from '../lib/memoryUsage';
 
 const INTERVAL_MS = 2_000;
-/** Grafikte tutulan ölçüm sayısı (2 dakika). */
+/** Number of samples kept for the chart (2 minutes). */
 const HISTORY = 60;
-/** Bu toplamın üstünde gösterge uyarı rengini alır. */
+/** Above this total the indicator uses a warning color. */
 const WARN_BYTES = 2 * 1024 * 1024 * 1024;
 
 interface ChromeMemory {
@@ -24,7 +24,7 @@ async function measure(): Promise<MemorySnapshot> {
   return memorySnapshot(processes, service, heap);
 }
 
-/** Son ölçümlerin küçük çizgi grafiği. */
+/** Small line chart of recent samples. */
 function Trend({ values }: { values: number[] }) {
   if (values.length < 2) return null;
   const width = 240;
@@ -46,7 +46,7 @@ function Trend({ values }: { values: number[] }) {
   );
 }
 
-/** Durum çubuğunda uygulamanın anlık bellek kullanımı; tıklayınca ayrıntı. */
+/** The app's current memory usage in the status bar; click for details. */
 export default function MemoryIndicator() {
   const [snapshot, setSnapshot] = useState<MemorySnapshot | null>(null);
   const [history, setHistory] = useState<number[]>([]);
@@ -58,7 +58,7 @@ export default function MemoryIndicator() {
     let timer: number | undefined;
 
     const tick = async () => {
-      // Pencere görünmüyorken ölçülmez.
+      // Not measured while the window is hidden.
       if (document.visibilityState === 'visible') {
         const next = await measure();
         if (cancelled) return;

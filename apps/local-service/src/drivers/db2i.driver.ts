@@ -28,10 +28,10 @@ import { splitOracleScript, stripTrailingSemicolons } from './sql-splitter';
 
 type Row = Record<string, unknown>;
 
-/** jt400 varsayılan veritabanı sunucusu portları (port eşleyici bunları bulur). */
+/** jt400 default database server ports (found through the port mapper). */
 const DEFAULT_PORTS = new Set([8471, 9471]);
 
-/** Sistem kütüphaneleri gezginde gösterilmez (QGPL hariç). */
+/** System libraries are hidden in the explorer (except QGPL). */
 const SYSTEM_SCHEMA_FILTER = `(SCHEMA_NAME NOT LIKE 'Q%' OR SCHEMA_NAME = 'QGPL') AND SCHEMA_NAME NOT LIKE 'SYS%'`;
 
 export interface Db2iJdbcConfig {
@@ -40,9 +40,9 @@ export interface Db2iJdbcConfig {
 }
 
 /**
- * Veritabanı host sunucusu olmayan, sık karıştırılan IBM i portları. Bunlara
- * bağlanınca jt400 el sıkışmada anlamsız bir hata verir (ör. Telnet yanıtını
- * uzunluk sanıp NegativeArraySizeException).
+ * Commonly confused IBM i ports that are not the database host server.
+ * Connecting to them makes jt400 fail the handshake with a meaningless error
+ * (e.g. reading a Telnet reply as a length: NegativeArraySizeException).
  */
 const WRONG_PORTS: Record<number, string> = {
   23: '5250 Telnet (green screen)',
@@ -54,16 +54,16 @@ const WRONG_PORTS: Record<number, string> = {
 
 const MISSING_MEMBER = /\bSQL0204\b.*\btype \*MEM not found/i;
 
-/** Üyesi olmayan bir dosyayı okuma hatası mı? (bkz. Db2iDriver.isEmptyTableError) */
+/** Whether the error comes from reading a file without members (see Db2iDriver.isEmptyTableError). */
 export function isMissingMemberError(error: unknown): boolean {
   return MISSING_MEMBER.test(error instanceof Error ? error.message : String(error));
 }
 
 /**
- * jt400 JDBC URL'si ve bağlantı özellikleri.
+ * jt400 JDBC URL and connection properties.
  *
- * `database` alanı varsayılan kütüphanedir (SQL şeması). Port varsayılandaysa
- * URL'ye yazılmaz; jt400 port eşleyici (449) ile doğru sunucu portunu bulur.
+ * `database` is the default library (SQL schema). A default port is not written
+ * into the URL; jt400 finds the right server port through the port mapper (449).
  */
 export function db2iJdbcConfig(connection: ConnectionProfile): Db2iJdbcConfig {
   if (!connection.host) {
@@ -87,16 +87,16 @@ export function db2iJdbcConfig(connection: ConnectionProfile): Db2iJdbcConfig {
   return {
     url: `jdbc:as400://${connection.host}${port}${library ? `/${library}` : ''}`,
     properties: {
-      // LIB.TABLE (SQL) adlandırması; sistem adlandırması (LIB/FILE) değil.
+      // LIB.TABLE (SQL) naming, not system naming (LIB/FILE).
       naming: 'sql',
-      // Şifre eksikse jt400 grafik giriş penceresi açmasın.
+      // Keep jt400 from opening a graphical sign-on dialog when the password is missing.
       prompt: 'false',
       errors: 'full',
       'date format': 'iso',
       'time format': 'iso',
-      // CCSID 65535 alanlarını metin olarak göster.
+      // Show CCSID 65535 fields as text.
       'translate binary': 'true',
-      // setQueryTimeout tahmini süre sınırı yerine gerçek iptal kullansın.
+      // Make setQueryTimeout use real cancellation instead of an estimated time limit.
       'query timeout mechanism': 'cancel',
       'secure': secure ? 'true' : 'false',
       'application name': 'TUKAKA Database Studio',
@@ -104,7 +104,7 @@ export function db2iJdbcConfig(connection: ConnectionProfile): Db2iJdbcConfig {
   };
 }
 
-/** Plan görselleştirmesi IBM i'de SQL ile alınamaz. */
+/** Plan visualization is not available through SQL on IBM i. */
 const EXPLAIN_UNSUPPORTED =
   'EXPLAIN is not available for IBM i over JDBC. Use Visual Explain in IBM i Access Client Solutions.';
 
@@ -114,9 +114,9 @@ export class Db2iDriver implements DatabaseDriver {
   readonly supportsCancel = true;
 
   /**
-   * Kaynak fiziksel dosyalar (QDDSSRC, QRPGLESRC…) ve diğer çok üyeli
-   * dosyalar SQL ile ilk üyeden okunur; hiç üyesi yoksa SQL0204
-   * "*FIRST in *N type *MEM not found" döner. Bu durumda okunacak veri yoktur.
+   * Source physical files (QDDSSRC, QRPGLESRC…) and other multi-member files are
+   * read from the first member through SQL; without members SQL0204
+   * "*FIRST in *N type *MEM not found" is returned, meaning there is no data.
    */
   isEmptyTableError(error: unknown): boolean {
     return isMissingMemberError(error);
@@ -125,8 +125,8 @@ export class Db2iDriver implements DatabaseDriver {
   private readonly pools: PoolRegistry<string>;
 
   /**
-   * @param custom Kullanıcının tanımladığı jt400 sürümü (Drivers); yoksa köprüyle gelen.
-   * @param ownsBridge Köprü bu sürücüye aitse releaseAll onu da durdurur.
+   * @param custom User-defined jt400 version (Drivers); the bundled one if absent.
+   * @param ownsBridge If the bridge belongs to this driver, releaseAll stops it too.
    */
   constructor(
     private readonly bridge: JdbcBridge = new JdbcBridge(),
@@ -180,8 +180,8 @@ export class Db2iDriver implements DatabaseDriver {
   }
 
   /**
-   * Manual transaction oturumu: köprüde auto-commit'i kapalı, ayrılmış bir
-   * JDBC bağlantısı. Kapatılınca commit edilmemiş değişiklikler geri alınır.
+   * Manual transaction session: a dedicated JDBC connection with auto-commit off
+   * in the bridge. Closing it rolls back uncommitted changes.
    */
   async openSession(connection: ConnectionProfile, password: string | null): Promise<DriverSession> {
     const handle = await this.getHandle(connection, password);
@@ -210,8 +210,8 @@ export class Db2iDriver implements DatabaseDriver {
     options: QueryOptions,
     session: string | null,
   ): Promise<QueryResult> {
-    // SQL PL blokları (BEGIN…END, CREATE PROCEDURE…) "/" satırıyla biter;
-    // Db2 for i ifade sonundaki ";" işaretini kabul etmez.
+    // SQL PL blocks (BEGIN…END, CREATE PROCEDURE…) end with a "/" line;
+    // Db2 for i does not accept a trailing ";".
     const statements = splitOracleScript(sql).map(stripTrailingSemicolons);
 
     if (statements.length === 0) {
@@ -264,7 +264,7 @@ export class Db2iDriver implements DatabaseDriver {
           : writeSet(result.affected),
       );
 
-      // Okuma sonucu varsa onu koru.
+      // Keep the read result if there is one.
       if (result.columns.length > 0 || !last || last.columns.length === 0) {
         last = result;
       }
@@ -304,7 +304,7 @@ export class Db2iDriver implements DatabaseDriver {
     password: string | null,
     schema: string,
   ): Promise<DatabaseTable[]> {
-    // T: SQL tablosu, P: fiziksel dosya, V: view, L: mantıksal dosya, M: MQT.
+    // T: SQL table, P: physical file, V: view, L: logical file, M: MQT.
     const rows = await this.rows<{ name: string; type: string }>(
       connection,
       password,
@@ -328,7 +328,7 @@ export class Db2iDriver implements DatabaseDriver {
     table: string,
   ): Promise<DatabaseColumn[]> {
     // Db2 for i SELECT listesinde EXISTS kabul etmez (SQL0104); anahtar
-    // kolonları gruplanmış bir alt sorgudan LEFT JOIN ile alınır.
+    // columns are taken with a LEFT JOIN from a grouped subquery.
     const rows = await this.rows<Row>(
       connection,
       password,
@@ -455,7 +455,7 @@ export class Db2iDriver implements DatabaseDriver {
       const entry = result.get(key) ?? {
         name: row.name,
         columns: [],
-        // U: benzersiz, V: NULL olmayanlarda benzersiz, D: tekrara izin verir.
+        // U: unique, V: unique among non-NULL values, D: duplicates allowed.
         unique: row.unique === 'U' || row.unique === 'V',
         primary: false,
       };
@@ -584,7 +584,7 @@ export class Db2iDriver implements DatabaseDriver {
     const objectType = object.type === 'V' ? 'VIEW' : object.type === 'L' ? 'INDEX' : 'TABLE';
 
     try {
-      // IBM'in yerleşik DDL üreticisi; sonucu satır satır (SRCDTA) döner.
+      // IBM's built-in DDL generator; returns the result line by line (SRCDTA).
       const lines = await this.rows<Row>(
         connection,
         password,
@@ -604,7 +604,7 @@ export class Db2iDriver implements DatabaseDriver {
 
       if (text) return text;
     } catch {
-      // Eski sürümlerde ya da yetki yoksa kolonlardan üret.
+      // On older releases or without authority, build it from the columns.
     }
 
     if (objectType !== 'TABLE') return null;
@@ -683,7 +683,7 @@ export class Db2iDriver implements DatabaseDriver {
   ): Promise<number[]> {
     const handle = await this.getHandle(connection, password);
 
-    // Commitment control gerektirir: tablolar günlüklenmiş (journaled) olmalıdır.
+    // Requires commitment control: tables must be journaled.
     const { affected } = await this.bridge.batch({
       handle,
       statements: statements.map((statement) => ({

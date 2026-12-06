@@ -26,18 +26,18 @@ export type {
   QueryResult,
 } from '@tukaka/contracts';
 
-/** Transaction içinde çalıştırılacak parametreli ifade. */
+/** Parameterized statement to run inside a transaction. */
 export interface ParameterizedStatement {
   sql: string;
   parameters: unknown[];
   /**
-   * Verilirse, ifade tam olarak bu kadar satırı etkilemelidir; aksi halde
-   * transaction geri alınır (ör. birincil anahtarla güncelleme = 1 satır).
+   * When set, the statement must affect exactly this many rows or the
+   * transaction is rolled back (e.g. an update by primary key = 1 row).
    */
   expectedRows?: number;
 }
 
-/** expectedRows denetimi; tüm sürücüler transaction içinde çağırır. */
+/** expectedRows check; every driver calls it inside the transaction. */
 export function assertAffectedRows(
   statement: ParameterizedStatement,
   affected: number,
@@ -56,26 +56,26 @@ export interface ExplainResult {
   raw: string;
 }
 
-/** ER diyagramı ve şema geneli işlemler için kolon satırı. */
+/** Column row for the ER diagram and schema-wide operations. */
 export type SchemaColumnRow = ErTable['columns'][number] & { table: string };
 
 export interface QueryOptions {
   /**
-   * Arayüze döndürülecek en fazla satır sayısı.
+   * Maximum number of rows returned to the UI.
    */
   maxRows: number;
   /**
-   * Sorgu zaman aşımı (milisaniye).
+   * Query timeout in milliseconds.
    */
   timeoutMs: number;
   /**
-   * Varsayılan şema. Verilirse nitelenmemiş tablo adları bu şemada aranır;
-   * havuza dönen bağlantının oturum ayarı sorgudan sonra geri alınır.
+   * Default schema. When set, unqualified table names are resolved in this
+   * schema; the session setting is reset before the connection returns to the pool.
    */
   schema?: string;
   /**
-   * Sürücü sorguyu başlattığında, sorguyu iptal edecek fonksiyonu bildirir.
-   * İptali desteklemeyen sürücüler (SQLite) bunu hiç çağırmaz.
+   * Called by the driver once the query starts, with a function that cancels it.
+   * Drivers without cancel support (SQLite) never call it.
    */
   onCancelAvailable?: (cancel: () => Promise<void>) => void;
 }
@@ -86,23 +86,22 @@ export const DEFAULT_QUERY_OPTIONS = {
 } as const;
 
 /**
- * Elle yönetilen transaction için ayrılmış bağlantı (auto-commit kapalı).
- * İfadeler commit ya da rollback edilene kadar kalıcı olmaz. Aynı anda tek
- * işlem çalıştırılmalıdır (çağıran taraf sıraya koyar).
+ * Dedicated connection for a manually managed transaction (auto-commit off).
+ * Statements are not persisted until commit or rollback. Only one operation may
+ * run at a time (the caller queues them).
  */
 export interface DriverSession {
   execute(sql: string, parameters: unknown[], options: QueryOptions): Promise<QueryResult>;
   commit(): Promise<void>;
   rollback(): Promise<void>;
-  /** Kaydedilmemiş değişiklikleri geri alır ve bağlantıyı bırakır. */
+  /** Rolls back uncommitted changes and releases the connection. */
   close(): Promise<void>;
   /**
-   * Transaction'da henüz hiçbir değişiklik yoksa onu bitirir: okumaların
-   * tuttuğu kilitler (PostgreSQL tablo kilidi, MySQL metadata kilidi, SQLite
-   * paylaşımlı kilit) ve okuma görüntüsü bırakılır. Sonraki ifade yeni bir
-   * transaction'da çalışır. Değişiklik varsa ya da bilinemiyorsa dokunmaz.
-   * Okumalar kilit tutmayan veritabanlarında (SQL Server READ COMMITTED,
-   * Oracle) tanımlı değildir.
+   * Ends the transaction if it has no changes yet, releasing the locks held by
+   * reads (PostgreSQL table locks, MySQL metadata locks, SQLite shared locks) and
+   * the read snapshot. The next statement starts a new transaction. Does nothing
+   * if there are changes or this cannot be determined. Not defined for databases
+   * whose reads hold no locks (SQL Server READ COMMITTED, Oracle).
    */
   endIfClean?(): Promise<void>;
 }
@@ -114,53 +113,53 @@ export interface CompletionData {
 }
 
 /**
- * Sürücüye özgü SQL sözdizimi farkları.
+ * Driver-specific SQL syntax differences.
  */
 export interface SqlDialect {
-  /** Tanımlayıcıyı (tablo/kolon adı) güvenli şekilde tırnaklar. */
+  /** Safely quotes an identifier (table/column name). */
   quoteIdentifier: (name: string) => string;
-  /** 1 tabanlı parametre yer tutucusu ($1 ya da ?). */
+  /** 1-based parameter placeholder ($1 or ?). */
   placeholder: (index: number) => string;
-  /** İfadeyi metne dönüştürür (LIKE karşılaştırmaları için). */
+  /** Casts an expression to text (for LIKE comparisons). */
   castToText: (expression: string) => string;
-  /** Büyük/küçük harf duyarsız LIKE operatörü. */
+  /** Case-insensitive LIKE operator. */
   caseInsensitiveLike: string;
-  /** Önizleme için değeri SQL sabitine çevirir (çalıştırmada kullanılmaz). */
+  /** Converts a value to an SQL literal for previews (not used for execution). */
   formatLiteral: (value: unknown) => string;
   /**
-   * Hiç kolon verilmeden satır ekleme sözdizimi. `firstColumn`, sözdizimi bir
-   * kolon adı gerektiren veritabanları (Oracle) içindir.
+   * Syntax for inserting a row without any columns. `firstColumn` is for
+   * databases whose syntax requires a column name (Oracle).
    */
   insertDefaultValues: (tableRef: string, firstColumn: string) => string;
   /**
-   * Büyük/küçük harf duyarsız LIKE için parametreyi saran ifade
-   * (ILIKE olmayan veritabanlarında, ör. Oracle: UPPER(:1)).
+   * Expression wrapping the parameter for case-insensitive LIKE
+   * (on databases without ILIKE, e.g. Oracle: UPPER(:1)).
    */
   likeParameter?: (placeholder: string) => string;
   /**
-   * Çok satırlı INSERT biçimi: `values` = VALUES (..), (..) (varsayılan);
+   * Multi-row INSERT form: `values` = VALUES (..), (..) (default);
    * `union` = SELECT .. FROM DUAL UNION ALL .. (Oracle).
    */
   multiRowInsert?: 'values' | 'union';
-  /** Sayfalama: LIMIT/OFFSET ya da OFFSET/FETCH. */
+  /** Paging: LIMIT/OFFSET or OFFSET/FETCH. */
   paginate: (limit: number, offset: number, hasOrderBy: boolean) => string;
 }
 
 export interface DatabaseDriver {
   readonly dialect: SqlDialect;
 
-  /** Çalışan sorgular iptal edilebilir mi? */
+  /** Whether running queries can be cancelled. */
   readonly supportsCancel: boolean;
 
   /**
-   * Tablo okunurken gelen hata "tabloda okunacak veri yok" anlamına mı geliyor?
-   * (ör. IBM i'de üyesi olmayan çok üyeli / kaynak fiziksel dosya.) Öyleyse
-   * Data Viewer hata yerine boş tablo gösterir.
+   * Whether an error while reading a table means "the table has no data to read"
+   * (e.g. a multi-member or source physical file without members on IBM i). If
+   * so, the Data Viewer shows an empty table instead of an error.
    */
   isEmptyTableError?(error: unknown): boolean;
 
   /**
-   * Veritabanına bağlantıyı test eder.
+   * Tests the connection to the database.
    */
   testConnection(
     connection: ConnectionProfile,
@@ -168,7 +167,7 @@ export interface DatabaseDriver {
   ): Promise<void>;
 
   /**
-   * SQL sorgusunu çalıştırır ve sonucu döndürür.
+   * Runs an SQL query and returns its result.
    */
   executeQuery(
     connection: ConnectionProfile,
@@ -179,7 +178,7 @@ export interface DatabaseDriver {
   ): Promise<QueryResult>;
 
   /**
-   * Bağlantıdaki schema listesini getirir.
+   * Returns the schemas of the connection.
    */
   getSchemas(
     connection: ConnectionProfile,
@@ -187,7 +186,7 @@ export interface DatabaseDriver {
   ): Promise<DatabaseSchema[]>;
 
   /**
-   * Belirtilen schema içerisindeki tablo ve view listesini getirir.
+   * Returns the tables and views of a schema.
    */
   getTables(
     connection: ConnectionProfile,
@@ -196,7 +195,7 @@ export interface DatabaseDriver {
   ): Promise<DatabaseTable[]>;
 
   /**
-   * Belirtilen tablonun kolon metadata bilgilerini getirir.
+   * Returns the column metadata of a table.
    */
   getColumns(
     connection: ConnectionProfile,
@@ -206,7 +205,7 @@ export interface DatabaseDriver {
   ): Promise<DatabaseColumn[]>;
 
   /**
-   * Editör otomatik tamamlaması için şema/tablo/kolon adlarını getirir.
+   * Returns schema, table and column names for editor autocompletion.
    */
   getCompletionData(
     connection: ConnectionProfile,
@@ -214,7 +213,7 @@ export interface DatabaseDriver {
     maxColumns: number,
   ): Promise<CompletionData>;
 
-  /** Tablonun indeksleri. */
+  /** Indexes of the table. */
   getIndexes(
     connection: ConnectionProfile,
     password: string | null,
@@ -222,7 +221,7 @@ export interface DatabaseDriver {
     table: string,
   ): Promise<DatabaseIndex[]>;
 
-  /** Şemadaki (ya da yalnızca verilen tablodaki) yabancı anahtarlar. */
+  /** Foreign keys of the schema (or only of the given table). */
   getForeignKeys(
     connection: ConnectionProfile,
     password: string | null,
@@ -230,14 +229,14 @@ export interface DatabaseDriver {
     table?: string,
   ): Promise<DatabaseForeignKey[]>;
 
-  /** Şemadaki tüm tabloların kolonları (ER diyagramı için). */
+  /** Columns of every table in the schema (for the ER diagram). */
   getSchemaColumns(
     connection: ConnectionProfile,
     password: string | null,
     schema: string,
   ): Promise<SchemaColumnRow[]>;
 
-  /** Tablo ya da view için CREATE ifadesi (üretilemiyorsa null). */
+  /** CREATE statement for a table or view (null if it cannot be generated). */
   getTableDdl(
     connection: ConnectionProfile,
     password: string | null,
@@ -245,14 +244,14 @@ export interface DatabaseDriver {
     table: string,
   ): Promise<string | null>;
 
-  /** Şemadaki fonksiyon ve prosedürler. */
+  /** Functions and procedures of the schema. */
   getRoutines(
     connection: ConnectionProfile,
     password: string | null,
     schema: string,
   ): Promise<DatabaseRoutine[]>;
 
-  /** Fonksiyon/prosedür tanımı. */
+  /** Function/procedure definition. */
   getRoutineDefinition(
     connection: ConnectionProfile,
     password: string | null,
@@ -261,20 +260,20 @@ export interface DatabaseDriver {
   ): Promise<string>;
 
   /**
-   * Sorgu planını getirir. Sorgu ÇALIŞTIRILMAZ (ANALYZE yok) ve yalnızca tek
-   * ifadeye izin verilir.
+   * Returns the query plan. The query is NOT executed (no ANALYZE) and only a
+   * single statement is allowed.
    */
   explain(
     connection: ConnectionProfile,
     password: string | null,
     sql: string,
-    /** Varsayılan şema (bkz. QueryOptions.schema). */
+    /** Default schema (see QueryOptions.schema). */
     schema?: string,
   ): Promise<ExplainResult>;
 
   /**
-   * İfadeleri tek transaction içinde çalıştırır; ifade başına etkilenen satır
-   * sayısını döndürür. Hata olursa tümü geri alınır.
+   * Runs the statements in a single transaction and returns the affected row
+   * count of each. On error everything is rolled back.
    */
   executeInTransaction(
     connection: ConnectionProfile,
@@ -283,8 +282,8 @@ export interface DatabaseDriver {
   ): Promise<number[]>;
 
   /**
-   * Elle commit edilecek bir oturum açar (Manual transaction modu). Transaction
-   * desteklemeyen sürücülerde (ClickHouse) tanımlı değildir.
+   * Opens a session that is committed manually (Manual transaction mode). Not
+   * defined for drivers without transactions (ClickHouse).
    */
   openSession?(
     connection: ConnectionProfile,
@@ -292,12 +291,12 @@ export interface DatabaseDriver {
   ): Promise<DriverSession>;
 
   /**
-   * Activity Monitor: veritabanındaki oturumlar ve kilit beklemeleri. Havuz
-   * doluyken de çalışsın diye ayrı, tek bağlantılık bir izleme havuzu kullanır.
+   * Activity Monitor: sessions and lock waits in the database. Uses a separate
+   * single-connection monitoring pool so it works even when the main pool is full.
    */
   getActivity?(connection: ConnectionProfile, password: string | null): Promise<ActivitySnapshot>;
 
-  /** Bir oturumun sorgusunu iptal eder ya da oturumu sonlandırır. */
+  /** Cancels a session's query or terminates the session. */
   activityAction?(
     connection: ConnectionProfile,
     password: string | null,
@@ -306,18 +305,18 @@ export interface DatabaseDriver {
   ): Promise<void>;
 
   /**
-   * Bağlantıya ait havuzu / açık handle'ı kapatır.
+   * Closes the pool / open handle of the connection.
    */
   release(connectionId: string): Promise<void>;
 
   /**
-   * Tüm havuzları kapatır (servis kapanırken).
+   * Closes all pools (on service shutdown).
    */
   releaseAll(): Promise<void>;
 }
 
 /**
- * Düz (şema, tablo, kolon) satırlarını iç içe yapıya çevirir.
+ * Converts flat (schema, table, column) rows into a nested structure.
  */
 export function groupCompletionRows(
   rows: Array<{ schema: string; table: string; column: string }>,

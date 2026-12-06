@@ -27,15 +27,15 @@ interface Point {
 const boxHeight = (table: ErTable) =>
   HEADER + Math.min(table.columns.length, MAX_ROWS) * ROW + (table.columns.length > MAX_ROWS ? ROW : 0) + 6;
 
-/** Kolonun kutu içindeki dikey konumu (gizli kolonlar başlığa bağlanır). */
+/** Vertical position of a column within its box (hidden columns attach to the header). */
 function columnOffset(table: ErTable, column: string | undefined): number {
   const index = column ? table.columns.findIndex((item) => item.name === column) : -1;
   return index >= 0 && index < MAX_ROWS ? HEADER + index * ROW + ROW / 2 : HEADER / 2;
 }
 
 /**
- * Başlangıç yerleşimi: ilişkili tablolar (bağlı bileşenler) yan yana gelecek
- * şekilde sıralanır, ardından ızgaraya dizilir.
+ * Initial layout: related tables (connected components) are ordered next to
+ * each other, then laid out on a grid.
  */
 function initialLayout(data: ErDiagramResponse): Record<string, Point> {
   const neighbours = new Map<string, Set<string>>();
@@ -48,7 +48,7 @@ function initialLayout(data: ErDiagramResponse): Record<string, Point> {
 
   const order: string[] = [];
   const seen = new Set<string>();
-  // En çok bağlantısı olan tablodan başlayarak BFS.
+  // BFS starting from the table with the most relationships.
   const byDegree = [...data.tables].sort(
     (a, b) => (neighbours.get(b.name)?.size ?? 0) - (neighbours.get(a.name)?.size ?? 0),
   );
@@ -165,7 +165,7 @@ export default function ErDiagramView({
   const loading = result?.key !== requestKey;
   const data = result?.data ?? null;
 
-  // Yerleşim veriye bağlıdır; veri değişince başlangıç yerleşimi kullanılır.
+  // The layout depends on the data; when the data changes the initial layout is used.
   const resultKey = result?.key;
   const layout = useMemo<Record<string, Point>>(() => {
     if (positions && positions.key === resultKey) return positions.value;

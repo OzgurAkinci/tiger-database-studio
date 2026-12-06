@@ -47,7 +47,7 @@ describe('DatabaseService migrations', () => {
   });
 
   it('upgrades a pre-migration database without losing data', () => {
-    // Geçiş sisteminden önceki sürüm: user_version = 0, yalnızca eski tablolar.
+    // Version before the migration system: user_version = 0, legacy tables only.
     const legacy = new Database(path.join(directory, 'studio.sqlite'));
     legacy.exec(migrations[0].up);
     legacy
@@ -86,7 +86,7 @@ describe('Migration 3 (connection type constraint)', () => {
   });
 
   it('keeps history links when rebuilding connection_profiles', () => {
-    // v2 veritabanı: bağlantı + ona bağlı geçmiş kaydı.
+    // v2 database: a connection and a history entry referencing it.
     const legacy = new Database(path.join(directory, 'studio.sqlite'));
     legacy.pragma('foreign_keys = ON');
     legacy.exec(migrations[0].up);
@@ -113,7 +113,7 @@ describe('Migration 3 (connection type constraint)', () => {
     });
     expect(db.pragma('foreign_keys', { simple: true })).toBe(1);
 
-    // Yeni tipler artık kabul edilir.
+    // New types are now accepted.
     expect(() =>
       db
         .prepare(
@@ -122,7 +122,7 @@ describe('Migration 3 (connection type constraint)', () => {
         .run(),
     ).not.toThrow();
 
-    // Silme hâlâ geçmişi koruyarak bağlantıyı ayırır (FK çalışıyor).
+    // Deleting still detaches the connection while keeping history (FK works).
     db.prepare("DELETE FROM connection_profiles WHERE id = 'c1'").run();
     expect(db.prepare('SELECT connection_id FROM query_history').get()).toEqual({
       connection_id: null,

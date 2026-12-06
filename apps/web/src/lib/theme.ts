@@ -15,7 +15,7 @@ const systemTheme = (): ResolvedTheme =>
   window.matchMedia(query).matches ? 'dark' : 'light';
 
 /**
- * Tercihi (sistem dahil) çözer ve `<html data-theme>` özniteliğini günceller.
+ * Resolves the preference (including system) and updates the `<html data-theme>` attribute.
  */
 export function useResolvedTheme(preference: ThemePreference): ResolvedTheme {
   const system = useSyncExternalStore(subscribe, systemTheme, () => 'dark' as const);

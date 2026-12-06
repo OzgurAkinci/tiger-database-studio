@@ -1,19 +1,19 @@
 import type { DatabaseTable } from '@tukaka/contracts';
 
 /**
- * Editördeki bir tablo adı: `CUSTOMERS`, `RU920B.CUSTOMERS`,
+ * A table name in the editor: `CUSTOMERS`, `RU920B.CUSTOMERS`,
  * `"public"."users"`, `[dbo].[Orders]`, `` `shop`.`items` ``.
  */
 export interface TableReference {
-  /** Metindeki başlangıç ve bitiş (tüm nitelenmiş ad). */
+  /** Start and end in the text (the whole qualified name). */
   from: number;
   to: number;
-  /** Şema yazılmışsa (üç parçalıda sondan ikinci parça). */
+  /** Schema, if written (the second-to-last part in a three-part name). */
   schema: string | null;
   name: string;
   /**
-   * Ad bir takma adsa (`FROM users u` içindeki `u`), gösterdiği tablo.
-   * Tablo olarak bulunamazsa bu denenir.
+   * If the name is an alias (`u` in `FROM users u`), the table it refers to.
+   * Tried when the name is not found as a table.
    */
   alias?: { schema: string | null; name: string } | null;
 }
@@ -31,8 +31,8 @@ function unquote(part: string): string {
 }
 
 /**
- * `offset` konumundaki (satır içi) nitelenmiş adı bulur. `lineFrom` satırın
- * belgedeki başlangıcıdır; dönen konumlar belgeye göredir.
+ * Finds the qualified name at `offset` (within the line). `lineFrom` is the
+ * line's start in the document; returned positions are document-relative.
  */
 export function tableReferenceAt(
   line: string,
@@ -45,8 +45,8 @@ export function tableReferenceAt(
 
     if (offset < start || offset > end) continue;
 
-    // Tıklanan parçaya kadar olan kısım alınır: `orders.id` içinde `orders`a
-    // tıklanırsa tablo `orders`, `id`ye tıklanırsa şema `orders`, ad `id` olur.
+    // The part up to the clicked segment is used: in `orders.id`, clicking `orders`
+    // gives the table `orders`; clicking `id` gives schema `orders` and name `id`.
     const all = [...match[0].matchAll(SINGLE_PART)].map((part) => ({
       text: unquote(part[0]),
       end: start + (part.index ?? 0) + part[0].length,
@@ -69,8 +69,8 @@ export function tableReferenceAt(
 const ALIAS_KEYWORDS = new Set(['FROM', 'JOIN', 'UPDATE', 'INTO']);
 
 /**
- * Sorgudaki `FROM tablo [AS] takma` / `JOIN tablo [AS] takma` tanımından
- * takma adın gösterdiği tabloyu bulur.
+ * Finds the table an alias refers to from the query's
+ * `FROM table [AS] alias` / `JOIN table [AS] alias` definition.
  */
 export function aliasTarget(
   sql: string,
@@ -95,7 +95,7 @@ export function aliasTarget(
   return null;
 }
 
-/** Önce birebir, sonra büyük/küçük harf duyarsız eşleşme. */
+/** Exact match first, then case-insensitive. */
 function findName<T>(items: T[], name: string, nameOf: (item: T) => string): T | undefined {
   return (
     items.find((item) => nameOf(item) === name) ??
@@ -104,12 +104,12 @@ function findName<T>(items: T[], name: string, nameOf: (item: T) => string): T |
 }
 
 export interface ResolveContext {
-  /** Bağlantının şemaları. */
+  /** Schemas of the connection. */
   loadSchemas: () => Promise<string[]>;
   loadTables: (schema: string) => Promise<DatabaseTable[]>;
-  /** Şema yazılmamışsa sırayla denenecek şemalar (sekme ve bağlantı varsayılanı). */
+  /** Schemas tried in order when no schema is written (tab and connection default). */
   defaultSchemas: Array<string | null | undefined>;
-  /** Otomatik tamamlama verisi: şema → tablo → kolonlar. */
+  /** Autocompletion data: schema → table → columns. */
   knownTables?: Record<string, Record<string, unknown>>;
 }
 
@@ -120,13 +120,13 @@ export interface ResolvedTable {
 }
 
 /**
- * Editördeki adı gezgindeki bir tabloya çözer. Bulunamazsa null döner.
+ * Resolves a name in the editor to a table in the explorer. Returns null if not found.
  */
 export async function resolveTableReference(
   reference: Pick<TableReference, 'schema' | 'name' | 'alias'>,
   context: ResolveContext,
 ): Promise<ResolvedTable | null> {
-  // SQL'de takma ad aynı adlı tablonun önüne geçer.
+  // In SQL an alias takes precedence over a table with the same name.
   if (reference.alias) {
     const target = await resolveName(reference.alias, context);
     if (target) return target;

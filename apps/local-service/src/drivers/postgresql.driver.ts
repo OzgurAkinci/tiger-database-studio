@@ -35,7 +35,7 @@ import { readSet, withResultSets, writeSet } from './result-sets';
 import { postgresDialect } from './sql-dialects';
 import { stripTrailingSemicolons } from './sql-splitter';
 
-/** EXPLAIN (FORMAT JSON) çıktısındaki plan düğümü (kullanılan alanlar). */
+/** Plan node in EXPLAIN (FORMAT JSON) output (fields in use). */
 interface PgPlan {
   'Node Type': string;
   'Relation Name'?: string;
@@ -58,22 +58,21 @@ import { resolveSsl } from './ssl-options';
 const NO_SSL_SUPPORT = /does not support SSL/i;
 
 /**
- * Varsayılan şema için search_path: seçilen şema önce, ardından public
- * (eklenti fonksiyonları ve ortak tablolar genelde oradadır).
+ * search_path for the default schema: the selected schema first, then public
+ * (where extension functions and shared tables usually live).
  */
 export function postgresSearchPath(schema: string): string {
   const quote = (name: string) => `"${name.replace(/"/g, '""')}"`;
   return schema === 'public' ? quote(schema) : `${quote(schema)}, public`;
 }
 
-/** Havuzun kurulduğu ayarlar (iptal için ayrı bağlantı açmakta kullanılır). */
+/** Settings the pool was created with (used to open a separate connection for cancel). */
 const poolConfigs = new WeakMap<Pool, PoolConfig>();
 
 /**
- * Saat dilimi olmayan tarih tipleri veritabanındaki metin olarak okunur:
- * node-pg bunları yerel saatte `Date`'e çevirir ve `date` değeri UTC'de bir
- * önceki güne kayar (2000-01-02 → 2000-01-01T22:00:00Z). Gösterim biçimi
- * arayüzde ayarlanır.
+ * Date types without a time zone are read as the database's text: node-pg
+ * would convert them to a local-time `Date`, shifting a `date` to the previous
+ * day in UTC (2000-01-02 → 2000-01-01T22:00:00Z). The display format is set in the UI.
  */
 const DATE_OID = 1082;
 const TIMESTAMP_OID = 1114;
@@ -84,7 +83,7 @@ const TEXT_DATE_TYPES = {
       : pgTypes.getTypeParser(oid, format)) as typeof pgTypes.getTypeParser,
 };
 
-/** Çalışan sorguyu havuzun dışından, kısa ömürlü bir bağlantıyla iptal eder. */
+/** Cancels a running query through a short-lived connection outside the pool. */
 async function cancelBackend(pool: Pool, backendPid: number): Promise<void> {
   const config = poolConfigs.get(pool);
   if (!config) {
@@ -119,12 +118,12 @@ export class PostgreSqlDriver implements DatabaseDriver {
     );
   }
 
-  /** Activity Monitor'ün tek bağlantılık havuzu (ana havuz doluyken de çalışır). */
+  /** Single-connection pool for the Activity Monitor (works even when the main pool is full). */
   private readonly monitorPools = new PoolRegistry<Pool>((pool) => pool.end());
 
   private monitorPool(connection: ConnectionProfile, password: string | null): Promise<Pool> {
     return this.monitorPools.get(connection, password, async () => {
-      // Ana havuzun doğrulanmış ayarları (SSL geri dönüşü dahil).
+      // Validated settings of the main pool (including the SSL fallback).
       const config = poolConfigs.get(await this.getPool(connection, password));
       if (!config) throw new Error('PostgreSQL connection settings are not available.');
       const pool = new Pool({
@@ -195,8 +194,8 @@ export class PostgreSqlDriver implements DatabaseDriver {
       const pool = new Pool(config);
       poolConfigs.set(pool, config);
 
-      // Boştaki bir istemcide oluşan hata (ör. sunucu yeniden başladı)
-      // yakalanmazsa tüm servisi düşürür.
+      // An error on an idle client (e.g. the server restarted) would crash
+      // the whole service if not handled.
       pool.on('error', (error) => {
         this.logger.warn(
           `Idle PostgreSQL client error (${connection.name}): ${error.message}`,
@@ -209,7 +208,7 @@ export class PostgreSqlDriver implements DatabaseDriver {
     const pool = build(tls);
 
     try {
-      // İlk bağlantıyı burada kurarak SSL ayarını doğrula.
+      // Validate the SSL settings by opening the first connection here.
       const client = await pool.connect();
       client.release();
       return pool;
@@ -273,8 +272,8 @@ export class PostgreSqlDriver implements DatabaseDriver {
     try {
       return await this.runOn(pool, client, sql, parameters, options, false);
     } finally {
-      // Havuza dönen bağlantı, yeni açılmış bir bağlantı gibi temiz olmalı:
-      // açık kalan transaction geri alınır, oturum ayarları sıfırlanır.
+      // A connection returned to the pool must be as clean as a new one:
+      // open transactions are rolled back and session settings are reset.
       try {
         await client.query('ROLLBACK');
         await client.query('DISCARD ALL');
@@ -287,9 +286,9 @@ export class PostgreSqlDriver implements DatabaseDriver {
   }
 
   /**
-   * Sorguyu verilen bağlantıda çalıştırır. `session` modunda (manual
-   * transaction) varsayılan şema seçilmemişse sıfırlanır; havuz modunda
-   * bağlantı zaten her seferinde temizlenir.
+   * Runs the query on the given connection. In `session` mode (manual
+   * transaction) the search path is reset when no default schema is selected;
+   * in pool mode the connection is cleaned up every time anyway.
    */
   private async runOn(
     pool: Pool,
@@ -319,15 +318,15 @@ export class PostgreSqlDriver implements DatabaseDriver {
         .processID;
 
       if (backendPid && options.onCancelAvailable) {
-        // İptal kısa ömürlü ayrı bir bağlantıdan gönderilir: havuz uzun
-        // sorgularla doluyken de çalışır.
+        // Cancel is sent from a separate short-lived connection, so it works even
+        // when the pool is full of long-running queries.
         options.onCancelAvailable(async () => {
           if (active) await cancelBackend(pool, backendPid);
         });
       }
 
-      // Parametresiz sorgular "simple query" protokolüyle gider ve birden fazla
-      // ifade içerebilir; bu durumda pg bir dizi döndürür.
+      // Queries without parameters use the "simple query" protocol and may contain
+      // several statements; pg then returns an array.
       const raw: PgQueryResult | PgQueryResult[] =
         parameters.length > 0
           ? await client.query(sql, parameters as unknown[])
@@ -339,7 +338,7 @@ export class PostgreSqlDriver implements DatabaseDriver {
 
       const results = Array.isArray(raw) ? raw : [raw];
 
-      // Son ifadenin sonucunu göster; varsa kolon döndüren son ifadeyi tercih et.
+      // Show the last statement's result, preferring the last one that returns columns.
       const result =
         [...results].reverse().find((item) => item.fields?.length > 0) ??
         results[results.length - 1];
@@ -374,10 +373,10 @@ export class PostgreSqlDriver implements DatabaseDriver {
   }
 
   /**
-   * Manual transaction oturumu. Her çalıştırma bir savepoint içinde olur:
-   * hatalı bir sorgu yalnızca kendi etkisini geri alır, açık transaction
-   * "aborted" durumuna düşmez. SQL'in kendisi COMMIT/ROLLBACK içerirse
-   * ardından yeni bir transaction başlatılır.
+   * Manual transaction session. Every run happens inside a savepoint, so a
+   * failing query only undoes its own effect and the open transaction does not
+   * become "aborted". If the SQL itself contains COMMIT/ROLLBACK, a new
+   * transaction is started afterwards.
    */
   async openSession(connection: ConnectionProfile, password: string | null): Promise<DriverSession> {
     const pool = await this.getPool(connection, password);
@@ -390,7 +389,7 @@ export class PostgreSqlDriver implements DatabaseDriver {
       throw error;
     }
 
-    // Zaten transaction içindeyse PostgreSQL yalnızca uyarı verir.
+    // PostgreSQL only warns if a transaction is already open.
     const ensureTransaction = () => client.query('BEGIN').catch(() => undefined);
 
     return {
@@ -414,10 +413,10 @@ export class PostgreSqlDriver implements DatabaseDriver {
         await ensureTransaction();
       },
       endIfClean: async () => {
-        // Transaction kimliği atanmamışsa hiçbir satır yazılmamış ve satır
-        // kilidi alınmamıştır. READ COMMITTED dışında (kullanıcı tutarlı bir
-        // okuma görüntüsü istemiş olabilir) dokunulmaz. Sorgu hata verirse
-        // transaction bozulmasın diye savepoint içinde çalışır.
+        // Without an assigned transaction id no rows were written and no row
+        // locks were taken. Isolation levels other than READ COMMITTED are left
+        // alone (the user may want a consistent snapshot). Runs inside a savepoint
+        // so a failure does not break the transaction.
         let clean = false;
         try {
           const results = (await client.query(
@@ -431,7 +430,7 @@ export class PostgreSqlDriver implements DatabaseDriver {
           return;
         }
         if (!clean) return;
-        // Yazma yok: COMMIT yalnızca kilitleri bırakır (SET ayarları korunur).
+        // No writes: COMMIT only releases locks (SET settings are kept).
         await client.query('COMMIT');
         await ensureTransaction();
       },
@@ -810,7 +809,7 @@ export class PostgreSqlDriver implements DatabaseDriver {
         ),
       ];
 
-      // Tablo ve kolon açıklamaları (COMMENT ON …).
+      // Table and column comments (COMMENT ON …).
       const comments = await client.query<{ name: string | null; comment: string }>(
         `
           SELECT NULL AS name, obj_description($1::oid, 'pg_class') AS comment
@@ -857,7 +856,7 @@ export class PostgreSqlDriver implements DatabaseDriver {
           JOIN pg_namespace n ON n.oid = p.pronamespace
           WHERE n.nspname = $1
             AND p.prokind IN ('f', 'p')
-            -- Eklentilerin (extension) fonksiyonlarını gizle.
+            -- Hide functions that belong to extensions.
             AND NOT EXISTS (
               SELECT 1 FROM pg_depend d
               WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e'
@@ -916,9 +915,9 @@ export class PostgreSqlDriver implements DatabaseDriver {
       }
 
       try {
-        // "extended" protokol birden fazla ifadeye izin vermez; böylece
-        // EXPLAIN'in arkasına eklenmiş ikinci bir ifade asla çalışmaz.
-        // `queryMode` pg 8.x'te desteklenir ama @types/pg'de tanımlı değildir.
+        // The "extended" protocol does not allow multiple statements, so a second
+        // statement appended after EXPLAIN never runs.
+        // `queryMode` is supported in pg 8.x but missing from @types/pg.
         const config = {
           text: `EXPLAIN (FORMAT JSON) ${stripTrailingSemicolons(sql)}`,
           values: [],
@@ -972,7 +971,7 @@ export class PostgreSqlDriver implements DatabaseDriver {
       await client.query('BEGIN');
 
       try {
-        // Kilitli satırı sonsuza dek bekleme (SET LOCAL transaction ile biter).
+        // Do not wait forever for a locked row (SET LOCAL ends with the transaction).
         await client.query(
           `SET LOCAL lock_timeout = ${EDIT_LOCK_TIMEOUT_MS}; SET LOCAL statement_timeout = ${EDIT_STATEMENT_TIMEOUT_MS}`,
         );

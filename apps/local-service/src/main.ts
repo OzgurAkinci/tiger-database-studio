@@ -8,8 +8,8 @@ import { AppModule } from './app.module';
 import { installLifecycle, shutdown } from './lifecycle';
 
 /**
- * Electron `utilityProcess` içinde çalışırken ana süreçle mesajlaşma kanalı.
- * Normal Node.js altında tanımsızdır.
+ * Message channel to the main process when running inside Electron's
+ * `utilityProcess`. Undefined under plain Node.js.
  */
 interface ParentPort {
   postMessage(message: unknown): void;
@@ -22,16 +22,16 @@ const parentPort = (process as unknown as { parentPort?: ParentPort })
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
 
-  // Editöre açılan SQL dosyaları 20 MB'a kadar olabilir; Express'in 100 KB
-  // varsayılanı bunları "request entity too large" ile reddeder.
+  // SQL files opened in the editor can be up to 20 MB; Express's 100 KB
+  // default would reject them with "request entity too large".
   app.useBodyParser('json', { limit: '32mb' });
 
-  // Ctrl+C, Electron kapanışı ya da ebeveyn sürecin ölümü: tek kapanış yolu
-  // (havuzlar, tüneller, Java köprüsü kapanır, port serbest kalır).
+  // Ctrl+C, Electron quitting or the parent process dying: one shutdown path
+  // (pools, tunnels and the Java bridge close, the port is released).
   installLifecycle(app, parentPort);
 
-  // Ek geliştirme origin'leri virgülle ayrılarak verilebilir
-  // (ör. TUKAKA_ALLOWED_ORIGINS=http://127.0.0.1:5273).
+  // Extra development origins can be given, comma-separated
+  // (e.g. TUKAKA_ALLOWED_ORIGINS=http://127.0.0.1:5273).
   const allowedOrigins = [
     'http://localhost:5173',
     'http://127.0.0.1:5173',
@@ -65,7 +65,7 @@ async function bootstrap() {
     }),
   );
 
-  // 0 verilirse işletim sistemi boş bir port seçer (paketlenmiş uygulama).
+  // With 0 the operating system picks a free port (packaged app).
   const requestedPort = Number(process.env.LOCAL_SERVICE_PORT ?? 4317);
 
   try {
@@ -84,7 +84,7 @@ async function bootstrap() {
 
   console.log(`TUKAKA Local Service running at http://127.0.0.1:${port}`);
 
-  // Electron ana sürecine hazır olduğunu ve gerçek portu bildir.
+  // Tell the Electron main process that the service is ready and which port it uses.
   parentPort?.postMessage({ type: 'ready', port });
 }
 
@@ -96,6 +96,6 @@ bootstrap().catch((error: unknown) => {
     message: error instanceof Error ? error.message : String(error),
   });
 
-  // Başlamış modülleri (studio.sqlite vb.) kapatıp çık.
+  // Close the modules already started (studio.sqlite etc.) and exit.
   void shutdown('startup failed', 1);
 });

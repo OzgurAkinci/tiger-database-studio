@@ -19,10 +19,10 @@ interface ColumnDesignerProps {
   mode: 'create-table' | 'add-column';
   databaseType: DatabaseType;
   schema: string;
-  /** add-column modunda hedef tablo. */
+  /** Target table in add-column mode. */
   table?: string;
   onClose: () => void;
-  /** Üretilen SQL'i bir sorgu sekmesinde açar (çalıştırmaz). */
+  /** Opens the generated SQL in a query tab (does not run it). */
   onGenerate: (sql: string) => void;
 }
 
@@ -39,8 +39,8 @@ const cellInput =
   'h-8 w-full rounded border border-(--c-343a46) bg-(--c-171b24) px-2 text-xs text-(--c-d5d8df) outline-none focus:border-blue-500';
 
 /**
- * Basit tablo tasarımcısı: yeni tablo ya da yeni kolon için SQL üretir.
- * SQL doğrudan çalıştırılmaz; incelemek için editörde açılır.
+ * Simple table designer: generates SQL for a new table or a new column.
+ * The SQL is not executed directly; it opens in the editor for review.
  */
 export default function ColumnDesigner({
   mode,

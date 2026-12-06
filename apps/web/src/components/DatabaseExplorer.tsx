@@ -60,16 +60,16 @@ export interface DatabaseExplorerProps {
     view?: TableTab['view'],
   ) => void;
   onOpenErDiagram: (connectionId: string, schema: string) => void;
-  /** Şemayı kaynak seçerek karşılaştırma sekmesi açar. */
+  /** Opens a comparison tab with the schema as the source. */
   onCompareSchema?: (connectionId: string, schema: string) => void;
-  /** Activity Monitor sekmesini açar. */
+  /** Opens the Activity Monitor tab. */
   onOpenActivity?: (connectionId: string) => void;
   onCreateTable: (connectionId: string, schema: string) => void;
   onOpenRoutine: (connectionId: string, schema: string, routine: DatabaseRoutine) => void;
-  /** Sağ tık menüsündeki "Move to Collection" için. */
+  /** For "Move to Collection" in the context menu. */
   collections?: ConnectionCollection[];
   onMoveConnection?: (connectionId: string, collectionId: string | null) => void;
-  /** Yeni koleksiyon oluşturup bağlantıyı içine taşır. */
+  /** Creates a new collection and moves the connection into it. */
   onNewCollectionFor?: (connectionId: string) => void;
 }
 
@@ -184,7 +184,7 @@ export default function DatabaseExplorer({
           return;
         }
       } catch {
-        // Hata DDL sekmesinde gösterilir.
+        // The error is shown in the DDL tab.
       }
       open('ddl');
     };
@@ -221,7 +221,7 @@ export default function DatabaseExplorer({
             <div
               draggable
               onDragStart={(event) => {
-                // Koleksiyonlar arasında taşımak için (bkz. ConnectionTree).
+                // For moving between collections (see ConnectionTree).
                 event.dataTransfer.setData(CONNECTION_DRAG_TYPE, connection.id);
                 event.dataTransfer.effectAllowed = 'move';
               }}

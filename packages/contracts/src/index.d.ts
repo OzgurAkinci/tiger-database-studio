@@ -1,11 +1,11 @@
 /**
- * TUKAKA Database Studio — paylaşılan API sözleşmeleri.
+ * TUKAKA Database Studio — shared API contracts.
  *
- * Bu dosya yalnızca tip içerir; her iki taraf da `import type` ile kullanır.
+ * This file contains types only; both sides use it via `import type`.
  */
 
 // ---------------------------------------------------------------------------
-// Bağlantılar
+// Connections
 // ---------------------------------------------------------------------------
 
 export type DatabaseType =
@@ -16,26 +16,26 @@ export type DatabaseType =
   | 'mssql'
   | 'clickhouse'
   | 'oracle'
-  /** IBM i (AS400) — Db2 for i, jt400 JDBC köprüsüyle. */
+  /** IBM i (AS400) — Db2 for i, via the jt400 JDBC bridge. */
   | 'db2i';
 
-/** SSH tüneli ayarları (bağlantının `options_json` alanında saklanır). */
+/** SSH tunnel settings (stored in the connection's `options_json` field). */
 export interface SshTunnelConfig {
   enabled: boolean;
   host: string;
   port: number;
   username: string;
   authMethod: 'password' | 'privateKey';
-  /** `privateKey` yönteminde anahtar dosyasının yolu. */
+  /** Path of the key file for the `privateKey` method. */
   privateKeyPath?: string;
 }
 
-/** Bağlantıya özgü ek ayarlar (`options_json`). */
+/** Connection-specific additional settings (`options_json`). */
 export interface ConnectionOptions {
   ssh?: SshTunnelConfig;
-  /** Ortam etiketi: sekme ve durum çubuğu bu renge boyanır. */
+  /** Environment label: tabs and the status bar take this color. */
   environment?: ConnectionEnvironment | null;
-  /** true ise yalnızca okuma ifadeleri çalışır; veri değiştirme reddedilir. */
+  /** When true, only read statements run; data changes are rejected. */
   readOnly?: boolean;
 }
 
@@ -62,17 +62,17 @@ export interface ConnectionProfile {
   created_at: string;
   updated_at: string;
   last_connected_at: string | null;
-  /** Bağlı olduğu koleksiyon; gruplanmamışsa null. */
+  /** Parent collection; null if ungrouped. */
   collection_id: string | null;
-  /** Kullanıcının tanımladığı JDBC sürücüsü; null yerleşik sürücü demektir. */
+  /** User-defined JDBC driver; null means the built-in driver. */
   driver_id: string | null;
 }
 
-/** Bağlantıları gruplayan klasör. */
+/** Folder grouping connections. */
 export interface ConnectionCollection {
   id: string;
   name: string;
-  /** Klasör simgesinin rengi (#rrggbb); varsayılan için null. */
+  /** Folder icon color (#rrggbb); null for the default. */
   color: string | null;
   sort_order: number;
   created_at: string;
@@ -92,21 +92,21 @@ export interface CreateConnectionPayload {
   name: string;
   type: DatabaseType;
   database: string;
-  /** Koleksiyon; null gruplanmamış demektir. */
+  /** Collection; null means ungrouped. */
   collectionId?: string | null;
   host?: string;
   port?: number;
   username?: string;
   sslMode?: SslMode;
   options?: ConnectionOptions;
-  /** JDBC sürücüsü (Drivers bölümünde tanımlı); null yerleşik sürücü demektir. */
+  /** JDBC driver (defined in Drivers); null means the built-in driver. */
   driverId?: string | null;
 }
 
 export interface SetCredentialPayload {
-  /** Veritabanı şifresi. */
+  /** Database password. */
   password?: string;
-  /** SSH şifresi ya da özel anahtar parolası. */
+  /** SSH password or private key passphrase. */
   sshSecret?: string;
 }
 
@@ -115,10 +115,10 @@ export type UpdateConnectionPayload = Partial<
 >;
 
 // ---------------------------------------------------------------------------
-// JDBC sürücüleri (Drivers)
+// JDBC drivers (Drivers)
 // ---------------------------------------------------------------------------
 
-/** Sürücü klasöründeki bir jar dosyası. */
+/** A jar file in the driver folder. */
 export interface JdbcDriverFile {
   name: string;
   size: number;
@@ -127,39 +127,39 @@ export interface JdbcDriverFile {
 export interface JdbcDriver {
   id: string;
   name: string;
-  /** Sürücünün kullanılacağı veritabanı tipi. */
+  /** Database type the driver is used for. */
   db_type: DatabaseType;
-  /** java.sql.Driver sınıfı; boşsa jar'lardan bulunur. */
+  /** java.sql.Driver class; detected from the jars if empty. */
   driver_class: string | null;
   /**
-   * JDBC URL şablonu; {host}, {port}, {database} yer tutucuları bağlantı
-   * bilgileriyle doldurulur.
+   * JDBC URL template; the {host}, {port} and {database} placeholders are
+   * filled from the connection details.
    */
   url_template: string;
-  /** Maven Central'dan indirildiyse "grup:artifact:sürüm". */
+  /** "group:artifact:version" if downloaded from Maven Central. */
   maven_coordinates: string | null;
   description: string | null;
   created_at: string;
   updated_at: string;
   files: JdbcDriverFile[];
-  /** Sürücüyü kullanan bağlantı sayısı. */
+  /** Number of connections using the driver. */
   connection_count: number;
 }
 
 export interface MavenArtifact {
   group: string;
   artifact: string;
-  /** Ör. ClickHouse için tek dosyalık "all" paketi. */
+  /** E.g. the single-file "all" package for ClickHouse. */
   classifier?: string;
 }
 
-/** Veritabanı tipi için önerilen sürücü ayarları. */
+/** Recommended driver settings for a database type. */
 export interface JdbcDriverPreset {
   dbType: DatabaseType;
   driverClass: string;
   urlTemplate: string;
   maven: MavenArtifact;
-  /** Sürücü sitesi / dokümantasyonu. */
+  /** Driver website / documentation. */
   homepage: string;
   notes?: string;
 }
@@ -176,18 +176,18 @@ export type UpdateJdbcDriverPayload = Partial<Omit<CreateJdbcDriverPayload, 'dbT
 
 export interface MavenVersionsResponse {
   artifact: MavenArtifact;
-  /** En yeni sürüm başta. */
+  /** Newest version first. */
   versions: string[];
   latest: string | null;
 }
 
 export interface DownloadDriverPayload {
   version: string;
-  /** Verilmezse veritabanı tipinin önerilen artifact'ı kullanılır. */
+  /** If omitted, the recommended artifact for the database type is used. */
   group?: string;
   artifact?: string;
   classifier?: string;
-  /** true ise klasördeki mevcut jar'lar silinir. */
+  /** When true, existing jars in the folder are deleted. */
   replace?: boolean;
 }
 
@@ -205,65 +205,67 @@ export interface ConnectionTestResponse extends ApiMessage {
 }
 
 // ---------------------------------------------------------------------------
-// Sorgu çalıştırma
+// Query execution
 // ---------------------------------------------------------------------------
 
 export interface ExecuteQueryPayload {
   sql: string;
   parameters?: unknown[];
-  /** Döndürülecek en fazla satır (varsayılan 1000). */
+  /** Maximum rows to return (default 1000). */
   maxRows?: number;
-  /** Zaman aşımı, ms (varsayılan 30000). SQLite için uygulanmaz. */
+  /** Timeout in ms (default 30000). Not applied to SQLite. */
   timeoutMs?: number;
-  /** İstemcinin ürettiği kimlik; sorguyu iptal etmek için kullanılır. */
+  /** Client-generated id; used to cancel the query. */
   queryId?: string;
   /**
-   * Varsayılan şema: nitelenmemiş tablo adları bu şemada aranır
-   * (ör. PostgreSQL search_path, MySQL USE, Oracle CURRENT_SCHEMA).
+   * Default schema: unqualified table names are resolved in this schema
+   * (e.g. PostgreSQL search_path, MySQL USE, Oracle CURRENT_SCHEMA).
    */
   schema?: string;
   /**
-   * Manual transaction modu: sorgu bu kimlikli oturumda (auto-commit kapalı)
-   * çalışır; oturum yoksa açılır. Değişiklikler commit edilene kadar kalıcı olmaz.
+   * Manual transaction mode: the query runs in the session with this id
+   * (auto-commit off); the session is opened if missing. Changes are not
+   * persisted until committed.
    */
   sessionId?: string;
-  /** Sorgu geçmişine yazılmasın (ör. onay penceresindeki satır sayımı). */
+  /** Do not record in the query history (e.g. the row count in the confirmation dialog). */
   skipHistory?: boolean;
 }
 
 /**
- * Betiği ifade ifade çalıştırma isteği (`POST /connections/:id/script`).
- * Yanıt NDJSON akışıdır: her satır bir `ScriptEvent`.
+ * Request to run a script statement by statement (`POST /connections/:id/script`).
+ * The response is an NDJSON stream: each line is a `ScriptEvent`.
  */
 export interface ExecuteScriptPayload {
   sql: string;
-  /** İfade aralıkları, `sql` içinde düz dizi: [from0, to0, from1, to1, …]. */
+  /** Statement ranges within `sql` as a flat array: [from0, to0, from1, to1, …]. */
   statements: number[];
-  /** Hata olunca dur (varsayılan) ya da sonraki ifadeyle devam et. */
+  /** Stop on error (default) or continue with the next statement. */
   onError?: 'stop' | 'continue';
   maxRows?: number;
-  /** İfade başına zaman aşımı, ms. */
+  /** Timeout per statement, ms. */
   timeoutMs?: number;
   queryId?: string;
   schema?: string;
-  /** Manual transaction oturumu; yoksa her ifade commit edilir. */
+  /** Manual transaction session; without one, each statement is committed. */
   sessionId?: string;
 }
 
 /**
- * Betik çalıştırma olayları. `index`: ifadenin `statements` içindeki sırası.
+ * Script run events. `index`: the statement's position in `statements`.
  *
- * - start: `mode: 'batch'` ise betik tek parça çalışır (kendi transaction'ını
- *   yönetiyor); ifade bazında sonuç yalnızca sürücü bildirirse gelir.
- * - result: `index`'ten başlayan ardışık yazma ifadeleri başarılı;
- *   `rowCounts[k]` etkilenen satır (-1: bilinmiyor).
- * - rows: okuma ifadesinin sonucu.
- * - error: ifade hata verdi. `index` -1 ise hata tek parça çalışan betiğin
- *   tamamına aittir ve `errorPosition` tüm metne göredir; değilse ifadeye göre.
- * - rolledBack: bu aralıktaki başarılı ifadelerin değişiklikleri kayboldu
- *   (veritabanı transaction'ı geri aldı ya da commit başarısız oldu).
- * - batch: tek parça çalışan betik başarılı; `result` son ifadenin sonucu.
- * - done: son olay.
+ * - start: with `mode: 'batch'` the script runs as a whole (it manages its own
+ *   transaction); per-statement results arrive only if the driver reports them.
+ * - result: consecutive write statements starting at `index` succeeded;
+ *   `rowCounts[k]` is the affected row count (-1: unknown).
+ * - rows: result of a read statement.
+ * - error: the statement failed. If `index` is -1, the error belongs to the
+ *   whole batch-run script and `errorPosition` is relative to the whole text;
+ *   otherwise relative to the statement.
+ * - rolledBack: changes of the successful statements in this range were lost
+ *   (the database rolled back the transaction or the commit failed).
+ * - batch: the batch-run script succeeded; `result` is the last statement's result.
+ * - done: the final event.
  */
 export type ScriptEvent =
   | { type: 'start'; total: number; mode: 'statements' | 'batch'; reason?: string }
@@ -281,64 +283,64 @@ export type ScriptEvent =
   | {
       type: 'done';
       status: 'success' | 'error' | 'cancelled';
-      /** Çalıştırılan (başarılı + hatalı) ifade sayısı. */
+      /** Number of executed (successful + failed) statements. */
       executed: number;
       failed: number;
-      /** Yazma ifadelerinin etkilediği toplam satır. */
+      /** Total rows affected by write statements. */
       rowCount: number;
       durationMs: number;
       transaction?: TransactionState;
-      /** Akış içinde beklenmeyen hata (bağlantı koptu vb.). */
+      /** Unexpected error during the stream (connection lost, etc.). */
       message?: string;
     };
 
-/** Elle yönetilen transaction oturumunun durumu. */
+/** State of a manually managed transaction session. */
 export interface TransactionState {
   sessionId: string;
-  /** Oturum açık mı (kapandıysa ya da hiç açılmadıysa false). */
+  /** Whether the session is open (false if closed or never opened). */
   open: boolean;
-  /** Commit edilmemiş veri değişikliği olabilir mi (yazma ifadesi çalıştı). */
+  /** Whether there may be uncommitted data changes (a write statement ran). */
   pending: boolean;
-  /** Bekleyen değişikliklerin başladığı an (ISO); yoksa null. */
+  /** When the pending changes started (ISO); null if none. */
   pendingSince: string | null;
-  /** Son commit/rollback'ten beri çalışan yazma ifadesi sayısı. */
+  /** Number of write statements run since the last commit/rollback. */
   writeCount: number;
 }
 
 export interface QueryResult {
   columns: string[];
   rows: Record<string, unknown>[];
-  /** Okumada döndürülen satır sayısı, yazmada etkilenen satır sayısı. */
+  /** Rows returned for reads, rows affected for writes. */
   rowCount: number;
   durationMs: number;
-  /** Sonuç `maxRows` nedeniyle kesildiyse true. */
+  /** true if the result was truncated because of `maxRows`. */
   truncated: boolean;
-  /** Çalıştırılan ifade sayısı (bilinmiyorsa null). */
+  /** Number of executed statements (null if unknown). */
   statementCount: number | null;
   /**
-   * Betikte birden fazla ifade çalıştıysa her birinin sonucu, sırayla
-   * (yazma ifadelerinde `columns` boş, `rowCount` etkilenen satır). Üstteki
-   * alanlar geriye uyumluluk için son okuma sonucunu taşır. SQL Server'da
-   * yalnızca satır döndüren ifadeler listelenir.
+   * If the script ran multiple statements, the result of each, in order
+   * (`columns` empty and `rowCount` the affected rows for write statements).
+   * The top-level fields carry the last read result for backward compatibility.
+   * On SQL Server only statements returning rows are listed.
    */
   resultSets?: ResultSet[];
 }
 
-/** Betikteki tek bir ifadenin sonucu. */
+/** Result of a single statement in a script. */
 export interface ResultSet {
   columns: string[];
   rows: Record<string, unknown>[];
-  /** Okumada satır sayısı, yazmada etkilenen satır sayısı. */
+  /** Row count for reads, affected rows for writes. */
   rowCount: number;
   truncated: boolean;
-  /** Betik ifade ifade çalıştıysa: bu ifade hata verdi (rowCount anlamsız). */
+  /** If the script ran statement by statement: this statement failed (rowCount is meaningless). */
   error?: string;
 }
 
 /**
- * Veritabanı hatasının SQL içindeki konumu (hata gövdesinde `errorPosition`).
- * offset: gönderilen metinde 0 tabanlı karakter; line: 1 tabanlı satır;
- * near: hatanın yakınındaki metin.
+ * Position of a database error in the SQL (`errorPosition` in the error body).
+ * offset: 0-based character in the submitted text; line: 1-based line;
+ * near: text near the error.
  */
 export interface ErrorPosition {
   offset?: number;
@@ -349,13 +351,13 @@ export interface ErrorPosition {
 export interface ExecuteQueryResponse extends QueryResult {
   success: boolean;
   connectionId: string;
-  /** Sorgu manual transaction oturumunda çalıştıysa oturumun durumu. */
+  /** Session state if the query ran in a manual transaction session. */
   transaction?: TransactionState;
 }
 
 export interface CancelQueryResponse {
   success: boolean;
-  /** İptal isteği veritabanına iletildiyse true. */
+  /** true if the cancel request was sent to the database. */
   cancelled: boolean;
   message: string;
 }
@@ -406,20 +408,20 @@ export interface ColumnsResponse {
 }
 
 /**
- * Editör otomatik tamamlaması için şema → tablo → kolon listesi.
+ * Schema → table → column list for editor autocompletion.
  */
 export interface CompletionMetadata {
   success: boolean;
   connectionId: string;
-  /** Nitelendirilmemiş tablo adlarının çözüldüğü şema (ör. `public`, `main`). */
+  /** Schema used to resolve unqualified table names (e.g. `public`, `main`). */
   defaultSchema: string | null;
   schemas: Record<string, Record<string, string[]>>;
-  /** Kolon sayısı sınırı aşıldıysa true. */
+  /** true if the column count limit was exceeded. */
   truncated: boolean;
 }
 
 // ---------------------------------------------------------------------------
-// Tablo verisi (Data Viewer)
+// Table data (Data Viewer)
 // ---------------------------------------------------------------------------
 
 export type FilterOperator =
@@ -439,7 +441,7 @@ export type FilterOperator =
 export interface TableFilter {
   column: string;
   operator: FilterOperator;
-  /** `isNull` / `isNotNull` için kullanılmaz. */
+  /** Not used for `isNull` / `isNotNull`. */
   value?: string;
 }
 
@@ -455,7 +457,7 @@ export interface TableDataPayload {
   offset?: number;
   sort?: TableSort;
   filters?: TableFilter[];
-  /** Toplam satır sayısını da hesapla (COUNT(*)). Varsayılan true. */
+  /** Also compute the total row count (COUNT(*)). Default true. */
   includeTotal?: boolean;
 }
 
@@ -468,15 +470,15 @@ export interface TableDataResponse {
   rows: Record<string, unknown>[];
   limit: number;
   offset: number;
-  /** Filtreye uyan toplam satır sayısı (istenmediyse null). */
+  /** Total rows matching the filter (null if not requested). */
   totalCount: number | null;
-  /** Bu sayfadan sonra satır var mı? */
+  /** Whether there are rows after this page. */
   hasMore: boolean;
   durationMs: number;
 }
 
 // ---------------------------------------------------------------------------
-// Sorgu geçmişi ve kayıtlı sorgular
+// Query history and saved queries
 // ---------------------------------------------------------------------------
 
 export interface QueryHistoryEntry {
@@ -515,7 +517,7 @@ export interface CreateSavedQueryPayload {
 export type UpdateSavedQueryPayload = Partial<CreateSavedQueryPayload>;
 
 // ---------------------------------------------------------------------------
-// Tablo ayrıntıları, rutinler, DDL
+// Table details, routines, DDL
 // ---------------------------------------------------------------------------
 
 export interface DatabaseIndex {
@@ -534,11 +536,11 @@ export interface DatabaseForeignKey {
   referencedColumns: string[];
 }
 
-/** Tablonun yabancı anahtar ilişkileri (Data Viewer'da gezinme için). */
+/** Foreign key relationships of the table (for navigation in the Data Viewer). */
 export interface TableRelationsResponse {
-  /** Bu tablonun başka tablolara bağlandığı anahtarlar. */
+  /** Keys linking this table to other tables. */
   outgoing: DatabaseForeignKey[];
-  /** Bu tabloya bağlanan anahtarlar (aynı şemadaki tablolardan); `table` bağlanan tablodur. */
+  /** Keys linking to this table (from tables in the same schema); `table` is the referencing table. */
   incoming: Array<DatabaseForeignKey & { schema: string }>;
 }
 
@@ -556,7 +558,7 @@ export interface DatabaseRoutine {
   name: string;
   schema: string;
   type: 'function' | 'procedure';
-  /** Aşırı yüklenmiş fonksiyonları ayırt etmek için kimlik (ör. PG oid). */
+  /** Id to distinguish overloaded functions (e.g. PG oid). */
   id: string;
   arguments: string | null;
   returnType: string | null;
@@ -576,14 +578,14 @@ export interface RoutineDefinitionResponse {
 }
 
 // ---------------------------------------------------------------------------
-// Satır düzenleme
+// Row editing
 // ---------------------------------------------------------------------------
 
 export type RowChange =
   | { type: 'insert'; values: Record<string, unknown> }
   | {
       type: 'update';
-      /** Birincil anahtar kolonları ve satırın orijinal değerleri. */
+      /** Primary key columns and the row's original values. */
       key: Record<string, unknown>;
       values: Record<string, unknown>;
     }
@@ -591,36 +593,36 @@ export type RowChange =
 
 export interface ApplyChangesPayload {
   changes: RowChange[];
-  /** true ise SQL yalnızca üretilir, çalıştırılmaz (önizleme). */
+  /** When true, the SQL is only generated, not executed (preview). */
   dryRun?: boolean;
 }
 
 export interface ApplyChangesResponse {
   success: boolean;
-  /** Önizleme için parametreleri yerleştirilmiş SQL ifadeleri. */
+  /** SQL statements with parameters substituted, for the preview. */
   statements: string[];
-  /** Çalıştırıldıysa ifade başına etkilenen satır sayısı. */
+  /** Affected row count per statement, if executed. */
   affectedRows: number[] | null;
 }
 
 // ---------------------------------------------------------------------------
-// EXPLAIN ve ER diyagramı
+// EXPLAIN and ER diagram
 // ---------------------------------------------------------------------------
 
 export interface ExplainPlanNode {
   id: string;
   label: string;
   detail: string | null;
-  /** Tahmini toplam maliyet (veritabanının biriminde). */
+  /** Estimated total cost (in the database's units). */
   cost: number | null;
-  /** Tahmini satır sayısı. */
+  /** Estimated row count. */
   rows: number | null;
   children: ExplainPlanNode[];
 }
 
 export interface ExplainPayload {
   sql: string;
-  /** Varsayılan şema (bkz. ExecuteQueryPayload.schema). */
+  /** Default schema (see ExecuteQueryPayload.schema). */
   schema?: string;
 }
 
@@ -628,7 +630,7 @@ export interface ExplainResponse {
   success: boolean;
   connectionId: string;
   nodes: ExplainPlanNode[];
-  /** Veritabanının döndürdüğü ham plan (metin ya da JSON). */
+  /** Raw plan returned by the database (text or JSON). */
   raw: string;
 }
 
@@ -640,12 +642,12 @@ export interface ErTable {
   >;
 }
 
-/** Şema karşılaştırması için tablonun yapısı. */
+/** Table structure for schema comparison. */
 export interface SchemaSnapshotTable {
   name: string;
   type: 'table' | 'view';
   columns: Array<Pick<DatabaseColumn, 'name' | 'dataType' | 'nullable' | 'isPrimaryKey'>>;
-  /** İndeksler; alınamadıysa (çok tablo, hata) null. */
+  /** Indexes; null if they could not be fetched (too many tables, error). */
   indexes: DatabaseIndex[] | null;
 }
 
@@ -656,9 +658,9 @@ export interface SchemaSnapshotResponse {
   databaseType: DatabaseType;
   tables: SchemaSnapshotTable[];
   foreignKeys: DatabaseForeignKey[];
-  /** Tablo sayısı sınırı aşıldıysa true. */
+  /** true if the table count limit was exceeded. */
   truncated: boolean;
-  /** Tablo çok olduğu için indeksler alınmadıysa false. */
+  /** false if indexes were not fetched because there are too many tables. */
   indexesIncluded: boolean;
 }
 
@@ -668,71 +670,71 @@ export interface ErDiagramResponse {
   schema: string;
   tables: ErTable[];
   relationships: DatabaseForeignKey[];
-  /** Tablo sayısı sınırı aşıldıysa true. */
+  /** true if the table count limit was exceeded. */
   truncated: boolean;
 }
 
-/** GET /system/memory: local service ve Java köprüsü bellek kullanımı (bayt). */
+/** GET /system/memory: memory usage of the local service and Java bridge (bytes). */
 export interface ServiceMemory {
   service: { pid: number; rss: number; heapUsed: number };
-  /** Çalışan JDBC köprüleri (Java süreçleri); `rss` okunamazsa null. */
+  /** Running JDBC bridges (Java processes); `rss` is null if it cannot be read. */
   javaBridges: Array<{ pid: number; rss: number | null }>;
 }
 
-/** Activity Monitor: veritabanındaki bir oturum (bağlantı). */
+/** Activity Monitor: a session (connection) in the database. */
 export interface ActivitySession {
-  /** Veritabanının oturum kimliği (PostgreSQL pid, MySQL thread id, SQL Server spid, Oracle "sid,serial#", ClickHouse query_id). */
+  /** The database's session id (PostgreSQL pid, MySQL thread id, SQL Server spid, Oracle "sid,serial#", ClickHouse query_id). */
   id: string;
   user: string | null;
   database: string | null;
-  /** İstemci adresi / makine. */
+  /** Client address / host. */
   client: string | null;
   application: string | null;
-  /** Ortak durum: çalışıyor, boşta, boşta ama transaction açık, kilit bekliyor. */
+  /** Common state: running, idle, idle with an open transaction, waiting for a lock. */
   status: 'active' | 'idle' | 'idleInTransaction' | 'waiting' | 'other';
-  /** Veritabanının kendi durum metni (ör. "idle in transaction", "Sleep", "suspended"). */
+  /** The database's own state text (e.g. "idle in transaction", "Sleep", "suspended"). */
   state: string | null;
-  /** Çalışan (ya da son çalışan) SQL. */
+  /** The running (or last run) SQL. */
   query: string | null;
-  /** Şu anki ifadenin ya da durumun süresi (ms). */
+  /** Duration of the current statement or state (ms). */
   durationMs: number | null;
-  /** Açık transaction'ın süresi (ms); yoksa null. */
+  /** Duration of the open transaction (ms); null if none. */
   transactionMs: number | null;
-  /** Bekleme nedeni (kilit, G/Ç …). */
+  /** Wait reason (lock, I/O …). */
   wait: string | null;
-  /** Bu oturumu bekleten oturumların kimlikleri. */
+  /** Ids of the sessions blocking this session. */
   blockedBy: string[];
-  /** Bu uygulamanın (TUKAKA) açtığı bağlantı; bilinmiyorsa null. */
+  /** Connection opened by this app (TUKAKA); null if unknown. */
   ownApp: boolean | null;
 }
 
 export interface ActivitySnapshot {
   sessions: ActivitySession[];
-  /** Desteklenen işlemler. */
+  /** Supported operations. */
   canCancel: boolean;
   canTerminate: boolean;
-  /** Kilit bekleme ilişkileri gösteriliyor mu. */
+  /** Whether lock wait relationships are shown. */
   showsLocks: boolean;
-  /** Yetki kısıtı gibi kullanıcıya gösterilecek not. */
+  /** Note shown to the user, such as a permission restriction. */
   notice: string | null;
 }
 
 export type ActivityAction = 'cancel' | 'terminate';
 
 // ---------------------------------------------------------------------------
-// Tabloya veri aktarma (CSV / Excel) ve büyük dışa aktarma
+// Importing data into tables (CSV / Excel) and large exports
 // ---------------------------------------------------------------------------
 
 export type ImportValue = string | number | boolean | null;
 
 export interface ImportRowsRequest {
-  /** Hedef tablo kolonları; her satır bu sırada değer taşır. */
+  /** Target table columns; each row carries values in this order. */
   columns: string[];
   rows: ImportValue[][];
   /**
-   * Verilirse satırlar bu Manual transaction oturumunda eklenir (hepsi ya da
-   * hiçbiri); commit/rollback çağıranın işidir. Verilmezse her istek kendi
-   * transaction'ında commit edilir.
+   * If given, rows are inserted in this manual transaction session (all or
+   * nothing); commit/rollback is up to the caller. Otherwise each request is
+   * committed in its own transaction.
    */
   sessionId?: string;
 }
@@ -743,14 +745,14 @@ export interface ImportRowsResponse {
   durationMs: number;
 }
 
-/** Dışa aktarmanın bir sayfası: tablo (anahtar sıralı) ya da tek bir SELECT. */
+/** One page of an export: a table (ordered by key) or a single SELECT. */
 export interface ExportPageRequest {
   schema?: string;
   table?: string;
   sql?: string;
-  /** Tablo: son okunan satırın birincil anahtar değerleri (keyset sayfalama). */
+  /** Table: primary key values of the last row read (keyset pagination). */
   after?: ImportValue[];
-  /** Birincil anahtarsız tablo ya da sorgu: atlanacak satır sayısı. */
+  /** Table without a primary key, or a query: number of rows to skip. */
   offset?: number;
   limit: number;
 }
@@ -758,11 +760,11 @@ export interface ExportPageRequest {
 export interface ExportPageResponse {
   columns: string[];
   rows: Array<Record<string, unknown>>;
-  /** Sonraki sayfa için; null ise bitti. */
+  /** For the next page; null when finished. */
   next: { after?: ImportValue[]; offset?: number } | null;
   /**
-   * Satırlar birincil anahtara göre mi okunuyor? false ise sayfalama OFFSET
-   * ile yapılır; okuma sırasında değişen tabloda tekrar/eksik satır olabilir.
+   * Whether rows are read by primary key. If false, paging uses OFFSET;
+   * rows may be repeated or missed if the table changes during the read.
    */
   keyset: boolean;
 }

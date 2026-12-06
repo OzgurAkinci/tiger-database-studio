@@ -14,8 +14,8 @@ export interface JdbcQueryResult {
 }
 
 /**
- * jt400 bağlantı el sıkışmasında karşı taraf IBM i host sunucusu gibi yanıt
- * vermezse (yanlış port, araya giren proxy) anlamsız iç hatalar oluşur.
+ * If the peer does not answer like an IBM i host server during the jt400
+ * handshake (wrong port, intercepting proxy), meaningless internal errors occur.
  */
 const HANDSHAKE_FAILURE = /AS400X?ChgRandSeedReplyDS|AS400StrSvrReplyDS|AS400XChgRandSeed/;
 
@@ -29,7 +29,7 @@ export function explainBridgeError(message: string): string {
     );
   }
 
-  // IBM i: commitment control altında günlüğe alınmamış (journal) dosyaya yazma.
+  // IBM i: writing to a non-journaled file under commitment control.
   if (/\bSQL7008\b/.test(message)) {
     return (
       'This file is not journaled, so it cannot be changed inside a transaction (commitment control). ' +
@@ -38,7 +38,7 @@ export function explainBridgeError(message: string): string {
     );
   }
 
-  // IBM i: çok üyeli / kaynak fiziksel dosyanın hiç üyesi yok.
+  // IBM i: a multi-member or source physical file has no members.
   if (/\bSQL0204\b.*\btype \*MEM not found/i.test(message)) {
     return (
       'This file has no members, so there is no data to read ' +
@@ -74,14 +74,14 @@ const BRIDGE_JAR = 'tukaka-jdbc-bridge.jar';
 const MAIN_CLASS = 'com.tukaka.bridge.JdbcBridge';
 
 /**
- * Java ve köprü jar'larının yerini bulur.
+ * Locates Java and the bridge jars.
  *
- * - Java: TUKAKA_JAVA_HOME (paketlenmiş uygulamadaki gömülü JRE), sonra
- *   jar klasöründeki `jre/` (geliştirmede build:java'nın açtığı gömülü JRE),
- *   ancak bunlar yoksa JAVA_HOME ve PATH'teki `java`.
- * - Jar'lar: TUKAKA_JAVA_DIR (paketlenmiş uygulama), yoksa servis klasöründeki
- *   `java/` (geliştirme). `dist/` köprüyü, `lib/` JDBC sürücülerini içerir.
- *   TUKAKA_JDBC_CLASSPATH ile ek sürücüler (ör. testlerde sqlite-jdbc) eklenebilir.
+ * - Java: TUKAKA_JAVA_HOME (bundled JRE in the packaged app), then `jre/` in the
+ *   jar folder (the bundled JRE unpacked by build:java in development), and only
+ *   then JAVA_HOME and `java` on PATH.
+ * - Jars: TUKAKA_JAVA_DIR (packaged app), otherwise `java/` in the service folder
+ *   (development). `dist/` holds the bridge, `lib/` the JDBC drivers.
+ *   TUKAKA_JDBC_CLASSPATH adds extra drivers (e.g. sqlite-jdbc in tests).
  */
 export function locateBridge(env: NodeJS.ProcessEnv = process.env): JdbcBridgeLocation {
   const exe = process.platform === 'win32' ? 'java.exe' : 'java';
@@ -123,14 +123,14 @@ export function locateBridge(env: NodeJS.ProcessEnv = process.env): JdbcBridgeLo
 }
 
 /**
- * Java JDBC köprüsü süreciyle konuşan istemci (satır başına bir JSON mesajı).
- * Süreç ilk istekte başlatılır; çökerse bir sonraki istekte yeniden başlatılır.
+ * Client for the Java JDBC bridge process (one JSON message per line).
+ * The process starts on the first request and restarts on the next request if it crashes.
  */
 export class JdbcBridge {
-  /** Çalışan köprüler (bellek göstergesi tüm Java süreçlerini toplar). */
+  /** Running bridges (the memory indicator sums all Java processes). */
   private static readonly instances = new Set<JdbcBridge>();
 
-  /** Çalışan köprülerin (Java süreçlerinin) kimlikleri; RAM göstergesi için. */
+  /** Process ids of running bridges (Java processes), for the RAM indicator. */
   static runningPids(): number[] {
     return [...JdbcBridge.instances]
       .map((bridge) => bridge.child?.pid)
@@ -158,7 +158,7 @@ export class JdbcBridge {
           '-Xmx512m',
           '-Dfile.encoding=UTF-8',
           '-Djava.awt.headless=true',
-          // Türkçe yerel ayarda "i".toUpperCase() → "İ" sürücü SQL'lerini bozar.
+          // In a Turkish locale "i".toUpperCase() → "İ" breaks driver SQL.
           '-Duser.language=en',
           '-Duser.country=US',
           '-cp',
@@ -172,7 +172,7 @@ export class JdbcBridge {
       JdbcBridge.instances.add(this);
       let started = false;
 
-      // Eski (durdurulmuş) bir sürecin gecikmeli olayları yeni süreci etkilemesin.
+      // Keep late events from an old (stopped) process from affecting the new one.
       const isCurrent = () => this.child === child;
 
       child.on('error', (error: NodeJS.ErrnoException) => {
@@ -195,7 +195,7 @@ export class JdbcBridge {
       child.stderr.setEncoding('utf8');
       child.stderr.on('data', (data: string) => {
         for (const line of data.split('\n').filter(Boolean)) {
-          // Köprü stderr'e yalnızca hata ayrıntısı ve sürücü uyarıları yazar.
+          // The bridge writes only error details and driver warnings to stderr.
           this.logger.warn(`[java] ${line.trimEnd()}`);
         }
       });
@@ -241,7 +241,7 @@ export class JdbcBridge {
       });
     });
 
-    // Başlatma başarısız olursa bir sonraki istekte yeniden denensin.
+    // If startup fails, retry on the next request.
     const current = this.ready;
     current.catch(() => {
       if (this.ready === current) {
@@ -253,7 +253,7 @@ export class JdbcBridge {
     return this.ready;
   }
 
-  /** Süreç durunca bekleyen tüm istekleri hatayla sonlandırır. */
+  /** Fails all pending requests when the process stops. */
   private fail(error: Error) {
     for (const pending of this.pending.values()) pending.reject(error);
     this.pending.clear();
@@ -281,7 +281,7 @@ export class JdbcBridge {
     password?: string | null;
     properties?: Record<string, string>;
     driverClass?: string;
-    /** Kullanıcı sürücüsünün jar'ları; verilirse sürücü ayrı bir classloader'dan yüklenir. */
+    /** Jars of a user driver; when set, the driver is loaded from a separate class loader. */
     jars?: string[];
     poolSize?: number;
   }) {
@@ -295,15 +295,15 @@ export class JdbcBridge {
     maxRows?: number;
     timeoutSeconds?: number;
     queryId?: string;
-    /** Varsayılan şema (JDBC setSchema); sorgudan sonra geri alınır. */
+    /** Default schema (JDBC setSchema); restored after the query. */
     schema?: string;
-    /** Manual transaction oturumu (begin ile açılır); verilirse onun bağlantısı kullanılır. */
+    /** Manual transaction session (opened with begin); when set, its connection is used. */
     session?: string;
   }) {
     return this.request<JdbcQueryResult>('query', options);
   }
 
-  /** Auto-commit'i kapalı, ayrılmış bir bağlantı açar (manual transaction). */
+  /** Opens a dedicated connection with auto-commit off (manual transaction). */
   begin(handle: string) {
     return this.request<{ session: string }>('begin', { handle });
   }
@@ -316,7 +316,7 @@ export class JdbcBridge {
     return this.request<Record<string, never>>('rollback', { session });
   }
 
-  /** Oturumu kapatır; commit edilmemiş değişiklikler geri alınır. */
+  /** Closes the session; uncommitted changes are rolled back. */
   end(session: string) {
     return this.request<Record<string, never>>('end', { session });
   }
@@ -336,7 +336,7 @@ export class JdbcBridge {
     return this.request<Record<string, never>>('close', { handle });
   }
 
-  /** Köprü sürecini durdurur (servis kapanırken). */
+  /** Stops the bridge process (on service shutdown). */
   stop(): void {
     const child = this.child;
     this.fail(new JdbcBridgeError('JDBC bridge stopped.'));

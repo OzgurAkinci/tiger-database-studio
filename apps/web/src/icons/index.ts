@@ -1,11 +1,11 @@
 /**
- * Uygulamanın ikonları (Lucide, ISC lisansı; bkz. LICENSE).
+ * Application icons (Lucide, ISC license; see LICENSE).
  *
- * lucide-react paketi yerine projeye gömülüdür: npm/Nexus gibi bir kayıttan
- * ikon paketi indirilmesi gerekmez. Kullanım lucide-react ile aynıdır:
+ * Vendored instead of using the lucide-react package, so no icon package has
+ * to be downloaded from a registry such as npm/Nexus. Usage matches lucide-react:
  *   import { Database } from '../icons';
  *   <Database size={16} className="text-sky-400" />
- * Yeni bir ikon için icon-data.ts dosyasına verisini, buraya da bileşenini ekleyin.
+ * To add an icon, put its data in icon-data.ts and its component here.
  */
 import * as data from './icon-data';
 import { createIcon } from './Icon';

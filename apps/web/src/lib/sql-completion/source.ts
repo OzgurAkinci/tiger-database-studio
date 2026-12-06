@@ -14,13 +14,13 @@ import { tokenizerOptions } from './tokenizer.ts';
 export interface SqlCompletionEnv {
   databaseType: DatabaseType | null;
   metadata: MetadataCache | null;
-  /** Nitelenmemiş tablo adlarının sırayla arandığı şemalar. */
+  /** Schemas searched in order for unqualified table names. */
   defaultSchemas: Array<string | null | undefined>;
-  /** Bağlantı açılırken alınan şema → tablo özeti (varsa; hızlı ipucu). */
+  /** Schema → table summary fetched when the connection opened (if available; quick hint). */
   knownTables?: Record<string, Record<string, unknown>> | null;
 }
 
-/** Veritabanının kendi varsayılan şemaları (profilde belirtilmese de). */
+/** The database's own default schemas (even if not set in the profile). */
 const BUILT_IN_DEFAULTS: Partial<Record<DatabaseType, string>> = {
   postgresql: 'public',
   mssql: 'dbo',
@@ -34,7 +34,7 @@ const WORD = /^[\p{L}\p{N}_$#@]*$/u;
 
 const escapeRegExp = (text: string) => text.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&');
 
-/** Önce birebir, sonra (tırnaksız yazıldıysa) harf duyarsız eşleşme. */
+/** Exact match first, then case-insensitive (if typed unquoted). */
 function findByName<T>(items: T[], part: NamePart, nameOf: (item: T) => string): T | undefined {
   return (
     items.find((item) => nameOf(item) === part.text) ??
@@ -76,12 +76,12 @@ class Resolver {
     return safely(() => this.cache.columns(schema, table), []);
   }
 
-  /** Yazılan şema adını gerçek şema adına çevirir. */
+  /** Resolves a typed schema name to the actual schema name. */
   async schema(part: NamePart): Promise<string | null> {
     return findByName(await this.schemas(), part, (name) => name) ?? null;
   }
 
-  /** Varsayılan şemalar (gerçekte var olanlar, sırayla). */
+  /** Default schemas (those that exist, in order). */
   async defaultSchemas(): Promise<string[]> {
     const schemas = await this.schemas();
     const builtIn = this.env.databaseType ? BUILT_IN_DEFAULTS[this.env.databaseType] : undefined;
@@ -101,7 +101,7 @@ class Resolver {
 
     const candidates = await this.defaultSchemas();
 
-    // Özette tabloyu içeren diğer şemalar da (ör. arama yoluna eklenmiş).
+    // Also other schemas containing the table in the summary (e.g. added to the search path).
     for (const [schema, tables] of Object.entries(this.env.knownTables ?? {})) {
       if (findByName(Object.keys(tables), namePart, (name) => name)) candidates.push(schema);
     }
@@ -114,7 +114,7 @@ class Resolver {
     return null;
   }
 
-  /** Kaynağın kolonları (CTE/türetilmiş tablo için bilinen adlar). */
+  /** Columns of the source (known names for CTEs/derived tables). */
   async sourceColumns(source: TableSource): Promise<Array<Pick<DatabaseColumn, 'name'> & Partial<DatabaseColumn>>> {
     if (source.kind !== 'table') return (source.columns ?? []).map((name) => ({ name }));
 
@@ -124,7 +124,7 @@ class Resolver {
 }
 
 // ---------------------------------------------------------------------------
-// Öneri biçimi
+// Suggestion format
 // ---------------------------------------------------------------------------
 
 interface OptionFactory {
@@ -132,7 +132,7 @@ interface OptionFactory {
   quote: string | null;
 }
 
-/** Ad önerisi: etiket yazılanla eşleşsin diye tırnakla başlanmışsa tırnaklı. */
+/** Name suggestion: quoted if typing started with a quote, so the label matches the input. */
 function nameOption(
   name: string,
   factory: OptionFactory,
@@ -174,7 +174,7 @@ async function columnOptions(
       nameOption(column.name, factory, {
         type: 'property',
         detail: columnDetail(column),
-        // Birden fazla tablo varsa kolonun hangi tablodan geldiği görünsün.
+        // With multiple tables, show which table the column comes from.
         ...(multiple && { info: sourceLabel(sources[index]) }),
         boost,
       }),
@@ -204,7 +204,7 @@ async function schemaOptions(resolver: Resolver, factory: OptionFactory): Promis
   );
 }
 
-/** Varsayılan şemaların tabloları; ilk şema öne çıkar. */
+/** Tables of the default schemas; the first schema is ranked higher. */
 async function defaultTableOptions(resolver: Resolver, factory: OptionFactory, boost: number) {
   const schemas = await resolver.defaultSchemas();
   const lists = await Promise.all(
@@ -224,7 +224,7 @@ function cteOptions(context: SqlCompletionContext, factory: OptionFactory): Comp
 async function buildOptions(context: SqlCompletionContext, resolver: Resolver, factory: OptionFactory) {
   const { qualifier, clause } = context;
 
-  // `x.` / `şema.tablo.`
+  // `x.` / `schema.table.`
   if (qualifier.length > 0) {
     const last = qualifier[qualifier.length - 1];
 
@@ -236,7 +236,7 @@ async function buildOptions(context: SqlCompletionContext, resolver: Resolver, f
       return columnOptions(resolver, [source], factory, BOOST.column);
     }
 
-    // Takma ad ya da tablo adı → kolonlar (FROM'da şema beklenirken değil).
+    // Alias or table name → columns (not where FROM expects a schema).
     if (clause !== 'table') {
       const source =
         context.tables.find((table) => table.alias && sameName(table.alias, last)) ??
@@ -245,11 +245,11 @@ async function buildOptions(context: SqlCompletionContext, resolver: Resolver, f
       if (source) return columnOptions(resolver, [source], factory, BOOST.column);
     }
 
-    // Şema → tabloları.
+    // Schema → its tables.
     const schema = await resolver.schema(last);
     if (schema) return tableOptions(resolver, schema, factory, BOOST.table, false);
 
-    // FROM'da olmayan bir tablo adı: `SELECT customers.`
+    // A table name not in FROM: `SELECT customers.`
     const table = await resolver.table(null, last);
     if (table) {
       const source: TableSource = { kind: 'table', schema: { text: table.schema, quoted: true }, name: last, alias: null, columns: null };
@@ -283,7 +283,7 @@ async function buildOptions(context: SqlCompletionContext, resolver: Resolver, f
       );
 
       if (context.tables.length === 0) {
-        // Henüz FROM yok: tablo ve şemalar (ör. `SELECT şema.tablo.kolon`).
+        // No FROM yet: tables and schemas (e.g. `SELECT schema.table.column`).
         const [tables, schemas] = await Promise.all([
           defaultTableOptions(resolver, factory, BOOST.otherTable),
           schemaOptions(resolver, factory),
@@ -300,8 +300,8 @@ async function buildOptions(context: SqlCompletionContext, resolver: Resolver, f
 }
 
 /**
- * Şema/tablo/kolon tamamlama kaynağı. Anahtar kelimeler lang-sql'in kendi
- * kaynağından gelir; bu kaynak yalnızca veritabanı nesnelerini önerir.
+ * Schema/table/column completion source. Keywords come from lang-sql's own
+ * source; this source suggests database objects only.
  */
 export function sqlCompletionSource(getEnv: () => SqlCompletionEnv): CompletionSource {
   return async (completion: CompletionContext): Promise<CompletionResult | null> => {
@@ -315,7 +315,7 @@ export function sqlCompletionSource(getEnv: () => SqlCompletionEnv): CompletionS
     );
     if (!context || context.clause === 'alias') return null;
 
-    // `x.` ve `INSERT INTO t (` hemen öneri açar; diğer yerlerde bir harf beklenir.
+    // `x.` and `INSERT INTO t (` open suggestions immediately; elsewhere a letter is required.
     const typed =
       context.prefix.length > 0 ||
       context.quote !== null ||

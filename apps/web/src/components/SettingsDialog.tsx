@@ -103,10 +103,10 @@ const CASE_OPTIONS: Array<[LetterCase, string]> = [
 ];
 
 // ---------------------------------------------------------------------------
-// Küçük bileşenler
+// Small components
 // ---------------------------------------------------------------------------
 
-/** Yazarken boş/eksik değere izin veren sayı kutusu; geçerli değerleri bildirir. */
+/** Number input that allows empty/partial values while typing; reports valid values. */
 function NumberField({
   id,
   value,
@@ -129,7 +129,7 @@ function NumberField({
   const [text, setText] = useState(String(value));
   const [lastValue, setLastValue] = useState(value);
 
-  // Dışarıdan değişirse (ör. varsayılanlara dön) kutuyu güncelle.
+  // Update the input when the value changes externally (e.g. restore defaults).
   if (value !== lastValue) {
     setLastValue(value);
     setText(String(value));
@@ -230,7 +230,7 @@ function Segmented<T extends string | number>({
 }
 
 // ---------------------------------------------------------------------------
-// Font seçimi
+// Font selection
 // ---------------------------------------------------------------------------
 
 function FontRoleRow({
@@ -455,7 +455,7 @@ function FontLibrary({
 }
 
 // ---------------------------------------------------------------------------
-// Pencere
+// Window
 // ---------------------------------------------------------------------------
 
 export default function SettingsDialog({ settings, onClose, onSave }: SettingsDialogProps) {
@@ -499,7 +499,7 @@ export default function SettingsDialog({ settings, onClose, onSave }: SettingsDi
     }
   };
 
-  /** Seçicideki öneriler: eklenen fontlar, kurulu fontlar ve var olan öneriler. */
+  /** Picker suggestions: added fonts, installed fonts and existing suggestions. */
   const choicesFor = (role: FontRole) => {
     const custom = customFamilyNames(customFonts);
     const suggested = SUGGESTED_FONTS[roleKind(role)].filter((name) => isFontAvailable(name));
@@ -995,7 +995,7 @@ export default function SettingsDialog({ settings, onClose, onSave }: SettingsDi
   );
 }
 
-/** Örnek değerler: yalnızca tarih, saat dilimsiz tarih-saat ve zaman anı (timestamptz). */
+/** Sample values: date only, date-time without time zone, and an instant (timestamptz). */
 const DATE_SAMPLES: Array<[string, string]> = [
   ['date', '2024-05-06'],
   ['timestamp', '2024-05-06 14:30:05.120'],

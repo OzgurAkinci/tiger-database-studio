@@ -84,14 +84,14 @@ type ConnectionDialogState =
   | null;
 
 type CollectionDialogState =
-  /** moveConnectionId: oluşturulunca bu bağlantı yeni koleksiyona taşınır. */
+  /** moveConnectionId: once created, this connection is moved into the new collection. */
   | { mode: 'create'; moveConnectionId?: string }
   | { mode: 'edit'; collection: ConnectionCollection }
   | null;
 
 const desktop = window.desktopAPI;
 const isMac = desktop?.platform === 'darwin';
-/** Windows/Linux masaüstünde menüler başlık çubuğunda çizilir (macOS'ta sistem menüsü). */
+/** On the Windows/Linux desktop, menus are drawn in the title bar (macOS uses the system menu). */
 const showMenuBar = Boolean(desktop?.windowCommand) && !isMac;
 
 const windowCommand = (command: DesktopWindowCommand) =>
@@ -104,14 +104,14 @@ function App() {
   const connections = useConnections();
   const jdbcDrivers = useDrivers();
   const explorer = useExplorer();
-  // Parametreli sorgu: değerler pencerede sorulur.
+  // Parameterized query: values are requested in a dialog.
   const [parameterPrompt, setParameterPrompt] = useState<{
     parameters: QueryParameter[];
     databaseType: DatabaseType | null;
     resolve: (values: Record<string, ParameterValue> | null) => void;
   } | null>(null);
 
-  // Riskli ifade / veri değişikliği onayı (etkilenecek satır sayısıyla).
+  // Confirmation for risky statements / data changes (with the affected row count).
   const [runConfirm, setRunConfirm] = useState<
     (RunConfirmRequest & { resolve: (confirmed: boolean) => void }) | null
   >(null);
@@ -130,15 +130,15 @@ function App() {
   });
 
   // ---------------------------------------------------------------------------
-  // Manual transaction: commit edilmemiş değişiklik sorusu
+  // Manual transaction: prompt for uncommitted changes
   // ---------------------------------------------------------------------------
 
   const [txPrompt, setTxPrompt] = useState<{ tabId: string; action: string } | null>(null);
   const txPromptResolve = useRef<((proceed: boolean) => void) | null>(null);
 
   /**
-   * Sekmede bekleyen değişiklik varsa commit / rollback / vazgeç sorar.
-   * true: işleme devam edilebilir (değişiklikler commit ya da geri alındı).
+   * If the tab has pending changes, asks to commit, roll back or cancel.
+   * true: the operation may continue (changes were committed or rolled back).
    */
   const settlePendingTransaction = (tabId: string, action: string): Promise<boolean> => {
     const tab = workspace.tabs.find((item) => item.id === tabId);
@@ -163,8 +163,8 @@ function App() {
 
   const anyPendingTransaction = workspace.tabs.some(hasPendingTransaction);
 
-  // Commit edilmemiş değişiklik varken pencere/sayfa kapatılırken uyar.
-  // (Electron'da main süreci will-prevent-unload ile soru gösterir.)
+  // Warn when the window/page closes with uncommitted changes.
+  // (In Electron the main process shows the prompt via will-prevent-unload.)
   useEffect(() => {
     if (!anyPendingTransaction) return;
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
@@ -175,13 +175,13 @@ function App() {
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, [anyPendingTransaction]);
 
-  // Bağlantı düzenlenince servis açık oturumları geri alır: durumu yenile.
+  // Editing a connection makes the service roll back open sessions: refresh the state.
   const { refreshTransactions } = workspace;
   useEffect(() => {
     refreshTransactions();
   }, [connections.connections, refreshTransactions]);
 
-  /** Ayarlardaki kısayol ('' = kapalı → menüde gösterilmez). */
+  /** Shortcut from settings ('' = disabled → not shown in the menu). */
   const key = (id: CommandId) => shortcutFor(id, settings.shortcuts) || undefined;
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -194,7 +194,7 @@ function App() {
     null,
   );
   const [settingsOpen, setSettingsOpen] = useState(false);
-  /** Drivers bölümü; initialDbType verilirse o tip için yeni sürücü formu açılır. */
+  /** Drivers section; with initialDbType, opens the new driver form for that type. */
   const [driversDialog, setDriversDialog] = useState<{ initialDbType?: DatabaseType } | null>(
     null,
   );
@@ -216,7 +216,7 @@ function App() {
     (item) => item.id === activeConnectionId,
   );
 
-  // Pencere düğmelerinin renkleri temayı izler.
+  // Window control colors follow the theme.
   useEffect(() => {
     desktop?.setTheme?.(theme);
   }, [theme]);
@@ -226,7 +226,7 @@ function App() {
   );
 
   // ---------------------------------------------------------------------------
-  // Bağlantılar
+  // Connections
   // ---------------------------------------------------------------------------
 
   const handleConnectionSave = async (config: ConnectionConfig) => {
@@ -237,7 +237,7 @@ function App() {
       } else {
         const created = await connections.createConnection(config);
 
-        // Yeni bağlantıyı, bağlantısı olmayan aktif sorgu sekmesine bağla.
+        // Attach the new connection to the active query tab if it has none.
         if (activeTab?.kind === 'query' && !activeTab.connectionId) {
           workspace.changeConnection(activeTab.id, created.id);
         }
@@ -245,14 +245,14 @@ function App() {
 
       setConnectionDialog(null);
     } catch (error) {
-      connections.setError(errorMessage(error, 'Bağlantı kaydedilemedi.'));
+      connections.setError(errorMessage(error, 'The connection could not be saved.'));
     }
   };
 
   const handleConnectionDelete = async (connection: ConnectionProfile) => {
     if (
       !window.confirm(
-        `"${connection.name}" bağlantısını silmek istediğine emin misin?`,
+        `Delete the connection "${connection.name}"?`,
       )
     ) {
       return;
@@ -262,12 +262,12 @@ function App() {
       await connections.removeConnection(connection.id);
       workspace.handleConnectionRemoved(connection.id);
     } catch (error) {
-      connections.setError(errorMessage(error, 'Bağlantı silinemedi.'));
+      connections.setError(errorMessage(error, 'The connection could not be deleted.'));
     }
   };
 
   // ---------------------------------------------------------------------------
-  // Koleksiyonlar
+  // Collections
   // ---------------------------------------------------------------------------
 
   const handleCollectionSave = async (value: { name: string; color: string | null }) => {
@@ -302,7 +302,7 @@ function App() {
     try {
       await connections.removeCollection(collection.id);
     } catch (error) {
-      connections.setError(errorMessage(error, 'Koleksiyon silinemedi.'));
+      connections.setError(errorMessage(error, 'The collection could not be deleted.'));
     }
   };
 
@@ -310,7 +310,7 @@ function App() {
     try {
       await connections.moveConnection(connectionId, collectionId);
     } catch (error) {
-      connections.setError(errorMessage(error, 'Bağlantı taşınamadı.'));
+      connections.setError(errorMessage(error, 'The connection could not be moved.'));
     }
   };
 
@@ -320,7 +320,7 @@ function App() {
   };
 
   // ---------------------------------------------------------------------------
-  // Sorgular
+  // Queries
   // ---------------------------------------------------------------------------
 
   const newQueryTab = useCallback(
@@ -333,12 +333,12 @@ function App() {
   );
 
   // ---------------------------------------------------------------------------
-  // SQL dosyaları
+  // SQL files
   // ---------------------------------------------------------------------------
 
   /**
-   * Dosyayı editöre alır: etkin sorgu sekmesi boşsa ona, değilse yeni bir
-   * sekmeye (adı dosya adı olur).
+   * Loads a file into the editor: into the active query tab if it is empty,
+   * otherwise into a new tab named after the file.
    */
   const openSqlFile = async (file?: File | null) => {
     const picked = file ?? (await pickSqlFile());
@@ -371,7 +371,7 @@ function App() {
 
   const saveSqlFileAs = (tab: QueryTab) => void saveSqlFile(sqlFileName(tab.title), tab.sql);
 
-  // Pencereye bırakılan dosyalar (editörün dışına) yeni sekmede açılır.
+  // Files dropped on the window (outside the editor) open in a new tab.
   const openSqlFileRef = useRef(openSqlFile);
   useEffect(() => {
     openSqlFileRef.current = openSqlFile;
@@ -395,8 +395,8 @@ function App() {
   }, []);
 
   /**
-   * Sorgu editöründe Ctrl/Cmd+tıklanan tablo adını, gezginde tıklanmış gibi
-   * tablo sekmesinde açar. Bulunamazsa editörde gösterilecek mesajı döner.
+   * Opens a table name Ctrl/Cmd+clicked in the query editor in a table tab, as
+   * if clicked in the explorer. Returns a message for the editor if not found.
    */
   const openTableFromEditor = async (
     tab: QueryTab,
@@ -440,7 +440,7 @@ function App() {
 
       workspace.updateQueryTab(tab.id, { savedSql: saved.sql });
     } catch {
-      // Kayıtlı sorgu silinmiş olabilir; yeni kayıt olarak sor.
+      // The saved query may have been deleted; ask to save it as new.
       workspace.updateQueryTab(tab.id, { savedQueryId: null, savedSql: null });
       setSaveDialogTabId(tab.id);
     }
@@ -495,7 +495,7 @@ function App() {
     setQueriesPanel(null);
   };
 
-  /** Fonksiyon/prosedür tanımını yeni bir sorgu sekmesinde açar. */
+  /** Opens a function/procedure definition in a new query tab. */
   const openRoutine = async (
     connectionId: string,
     schema: string,
@@ -514,7 +514,7 @@ function App() {
   };
 
   const needle = search.trim().toLowerCase();
-  // Koleksiyon adıyla eşleşen aramada koleksiyonun tüm bağlantıları görünür.
+  // A search matching a collection name shows all of its connections.
   const matchingCollections = new Set(
     connections.collections
       .filter((item) => needle && item.name.toLowerCase().includes(needle))
@@ -538,7 +538,7 @@ function App() {
             : activeTab?.table;
 
   // ---------------------------------------------------------------------------
-  // Menü (File / Edit / View / Window / Help)
+  // Menu (File / Edit / View / Window / Help)
   // ---------------------------------------------------------------------------
 
   const menus: MenuDefinition[] = [
@@ -693,7 +693,7 @@ function App() {
     <SettingsContext.Provider value={settings}>
     <ThemeContext.Provider value={theme}>
     <div className="h-screen flex flex-col bg-(--c-111318) text-(--c-d5d8df) overflow-hidden">
-      {/* Başlık çubuğu: masaüstünde pencere bu alandan sürüklenir. */}
+      {/* Title bar: on desktop the window is dragged from this area. */}
       <header
         className={`h-10 shrink-0 flex items-center gap-1 border-b border-(--c-292d36) bg-(--c-171a21) ${
           desktop ? 'app-drag' : ''
@@ -726,7 +726,7 @@ function App() {
           {sidebarOpen ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}
         </button>
 
-        {/* Ortadaki başlık: menüler varken uygulama adı burada görünür. */}
+        {/* Centered title: shows the app name when menus are present. */}
         <div className="flex-1 min-w-0 flex items-center justify-center gap-2 px-4 pointer-events-none">
           {showMenuBar && (
             <span className="truncate text-xs text-gray-400">
@@ -756,7 +756,7 @@ function App() {
           </button>
         </div>
 
-        {/* Windows/Linux pencere düğmeleri (titleBarOverlay) için boşluk. */}
+        {/* Space for the Windows/Linux window controls (titleBarOverlay). */}
         <div aria-hidden className={showMenuBar ? 'w-[146px] shrink-0' : 'w-2 shrink-0'} />
       </header>
 
@@ -941,7 +941,7 @@ function App() {
             safetyOf={(id) => connectionSafety(connections.connections.find((item) => item.id === id))}
           />
 
-          {/* Sekmeler bağlı kalır; editör geçmişi ve viewer durumu korunur. */}
+          {/* Tabs stay mounted, preserving editor history and viewer state. */}
           <div className="relative flex-1 min-h-0">
             {workspace.tabs.map((tab) => (
               <div
@@ -1081,7 +1081,7 @@ function App() {
           drivers={jdbcDrivers.drivers}
           onManageDrivers={(type) =>
             setDriversDialog({
-              // Bu tip için sürücü yoksa doğrudan yeni sürücü formu açılır.
+              // If there is no driver for this type, open the new driver form directly.
               ...(!jdbcDrivers.drivers.some((driver) => driver.db_type === type) && {
                 initialDbType: type,
               }),

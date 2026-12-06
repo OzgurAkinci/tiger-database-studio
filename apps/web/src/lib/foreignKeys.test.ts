@@ -18,7 +18,7 @@ describe('foreign key navigation', () => {
       { column: 'id', operator: 'eq', value: '42' },
       { column: 'region', operator: 'eq', value: 'EU' },
     ]);
-    // NULL anahtar bir kayda bağlanmaz.
+    // A NULL key does not link to a record.
     assert.equal(referencedFilters(orderCustomer, { customer_id: null, region: 'EU' }), null);
   });
 

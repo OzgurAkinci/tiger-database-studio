@@ -35,18 +35,18 @@ export interface QueryTab {
   title: string;
   connectionId: string | null;
   /**
-   * Varsayılan şema: seçiliyse nitelenmemiş tablo adları bu şemada aranır.
-   * null: bağlantının kendi varsayılanı.
+   * Default schema: when set, unqualified table names are resolved in this schema.
+   * null: the connection's own default.
    */
   schema: string | null;
   sql: string;
-  /** Kayıtlı sorgudan açıldıysa ya da kaydedildiyse kimliği. */
+  /** Saved query id, if opened from or saved as a saved query. */
   savedQueryId: string | null;
-  /** Kaydedilmiş SQL; `sql` farklıysa sekme "değişmiş" sayılır. */
+  /** Saved SQL; the tab counts as modified when `sql` differs. */
   savedSql: string | null;
   running: boolean;
   queryId: string | null;
-  /** Son çalıştırılan SQL (Refresh için). */
+  /** Last executed SQL (for Refresh). */
   lastRunSql: string | null;
   result: ExecuteQueryResponse | null;
   error: string | null;
@@ -55,23 +55,23 @@ export interface QueryTab {
   explaining: boolean;
   plan: ExplainResponse | null;
   planError: string | null;
-  /** Son hatanın editördeki konumu (veritabanı bildirdiyse). */
+  /** Position of the last error in the editor (if reported by the database). */
   errorRange: EditorErrorRange | null;
-  /** Son çalıştırmada ifadelerin durumu (editör kenar çubuğu). */
+  /** Statement states of the last run (editor gutter). */
   statementMarks: StatementMarks | null;
-  /** İfade ifade çalışan betiğin ilerlemesi. */
+  /** Progress of a script running statement by statement. */
   progress: { done: number; total: number; failed: number } | null;
-  /** Manual commit: sorgular ayrılmış oturumda çalışır, commit edilene kadar kalıcı olmaz. */
+  /** Manual commit: queries run in a dedicated session and are not persisted until committed. */
   manualCommit: boolean;
-  /** Manual modun servis tarafındaki oturum kimliği (ilk çalıştırmada oluşur). */
+  /** Service-side session id of manual mode (created on the first run). */
   txSessionId: string | null;
-  /** Oturumun son bilinen durumu. */
+  /** Last known state of the session. */
   tx: TransactionState | null;
-  /** Commit / rollback sürüyor. */
+  /** Commit / rollback in progress. */
   txBusy: boolean;
 }
 
-/** Sekmede commit edilmemiş değişiklik olabilir mi? */
+/** Whether the tab may have uncommitted changes. */
 export function hasPendingTransaction(tab: WorkspaceTab): boolean {
   return tab.kind === 'query' && tab.manualCommit && Boolean(tab.tx?.open && tab.tx.pending);
 }
@@ -84,7 +84,7 @@ export interface TableTab {
   table: string;
   tableType: 'table' | 'view';
   view: 'structure' | 'data' | 'ddl';
-  /** Yabancı anahtarla açılan sekmelerin başlangıç filtresi. */
+  /** Initial filter of tabs opened through a foreign key. */
   filters?: TableFilter[];
 }
 
@@ -100,17 +100,17 @@ export interface SchemaRef {
   schema: string;
 }
 
-/** Şema karşılaştırması (kaynak → hedef). */
+/** Schema comparison (source → target). */
 export interface CompareTab {
   kind: 'compare';
   id: string;
-  /** Hedef bağlantı: sekme bu bağlantının ortam rengini alır. */
+  /** Target connection: the tab takes this connection's environment color. */
   connectionId: string | null;
   source: SchemaRef | null;
   target: SchemaRef | null;
 }
 
-/** Activity Monitor: bağlantının veritabanındaki oturumlar ve kilitler. */
+/** Activity Monitor: sessions and locks in the connection's database. */
 export interface ActivityTab {
   kind: 'activity';
   id: string;
@@ -213,9 +213,9 @@ function restore(): { tabs: WorkspaceTab[]; activeTabId: string | null } {
 }
 
 /**
- * localStorage'a yazılan SQL'in üst sınırı. Dosyadan açılmış dev betikler
- * kotayı aşıp tüm çalışma alanının kaydını bozmasın; bunlar oturumlar
- * arasında saklanmaz.
+ * Size limit for SQL written to localStorage. Large scripts opened from files
+ * must not exceed the quota and break saving the whole workspace; they are
+ * not kept across sessions.
  */
 const MAX_PERSISTED_SQL = 1_000_000;
 const persistableSql = (sql: string) => (sql.length > MAX_PERSISTED_SQL ? '' : sql);
@@ -236,7 +236,7 @@ function persist(tabs: WorkspaceTab[], activeTabId: string | null) {
             sql: persistableSql(tab.sql),
             savedQueryId: tab.savedQueryId,
             savedSql: tab.savedSql,
-            // Yeniden yüklemede açık oturuma yeniden bağlanmak için.
+            // To reattach to the open session after a reload.
             manualCommit: tab.manualCommit,
             txSessionId: tab.txSessionId,
           }
@@ -272,30 +272,30 @@ export function isDirty(tab: QueryTab): boolean {
 }
 
 /**
- * Çalışma alanındaki sorgu ve tablo sekmelerini yönetir.
+ * Manages the query and table tabs of the workspace.
  */
 interface WorkspaceOptions {
-  /** Bağlantının veritabanı tipi (riskli ifade denetiminde dizge kuralları için). */
+  /** Database type of the connection (for string rules in the risky statement check). */
   databaseTypeOf?: (connectionId: string) => DatabaseType | null;
-  /** Bağlantının ortam etiketi; production'da riskli ifade onayı her zaman sorulur. */
+  /** Environment label of the connection; on production, risky statements are always confirmed. */
   environmentOf?: (connectionId: string) => EnvironmentInfo | null;
-  /** Bağlantı manual transaction destekliyor mu (ClickHouse desteklemez)? */
+  /** Whether the connection supports manual transactions (ClickHouse does not). */
   supportsTransactions?: (connectionId: string) => boolean;
   /**
-   * Sorgudaki parametrelerin değerlerini sorar; vazgeçilirse null.
+   * Asks for the values of the query's parameters; null if cancelled.
    */
   promptParameters?: (
     parameters: QueryParameter[],
     databaseType: DatabaseType | null,
   ) => Promise<Record<string, ParameterValue> | null>;
   /**
-   * Riskli ifade / veri değişikliği onayı (etkilenecek satır sayısıyla);
-   * true: çalıştır.
+   * Confirmation for risky statements / data changes (with the affected row
+   * count); true: run.
    */
   confirmRun?: (request: RunConfirmRequest) => Promise<boolean>;
 }
 
-/** Onay penceresi verilmediyse basit tarayıcı onayı. */
+/** Simple browser confirm when no confirmation dialog is provided. */
 function confirmWithBrowser(statements: StatementReview[], environment: EnvironmentInfo | null): boolean {
   const list = statements
     .slice(0, 5)
@@ -306,7 +306,7 @@ function confirmWithBrowser(statements: StatementReview[], environment: Environm
   return window.confirm(`This query changes or deletes data${where}:\n\n${list}${more}\n\nRun it anyway?`);
 }
 
-/** Sayım sorgusunun sonucundaki ilk hücre. */
+/** First cell of the count query result. */
 function firstNumber(rows: Array<Record<string, unknown>>): number {
   const value = rows[0] ? Object.values(rows[0])[0] : undefined;
   const count = Number(value);
@@ -332,7 +332,7 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
     transactionMode.current = settings.transactionMode;
   });
 
-  /** Ayara göre bağlantının yeni sekmelerdeki varsayılan modu. */
+  /** Default mode for new tabs of the connection, based on settings. */
   const defaultManualCommit = useCallback((connectionId: string | null | undefined) => {
     if (!connectionId || supportsTransactions.current?.(connectionId) === false) return false;
     const mode = transactionMode.current;
@@ -346,7 +346,7 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
     initial.activeTabId,
   );
 
-  // Asenkron işlemlerde güncel sekmeye erişmek için.
+  // Gives async operations access to the current tab.
   const tabsRef = useRef(tabs);
   useEffect(() => {
     tabsRef.current = tabs;
@@ -419,8 +419,8 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
       view?: TableTab['view'],
       filters?: TableFilter[],
     ) => {
-      // Filtreli açılışta (FK gezinmesi) aynı filtreyle açık sekme yeniden
-      // kullanılır; yoksa yeni sekme açılır ki kullanıcının asıl sekmesi bozulmasın.
+      // For filtered opens (FK navigation), a tab already open with the same filter
+      // is reused; otherwise a new tab opens so the user's original tab is untouched.
       const filterKey = JSON.stringify(filters?.length ? filters : []);
       const existing = tabsRef.current.find(
         (tab) =>
@@ -432,7 +432,7 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
       );
 
       if (existing) {
-        // Görünüm istendiyse (ör. sağ tık → Show DDL) açık sekmede ona geçilir.
+        // If a view was requested (e.g. right-click → Show DDL), switch to it in the open tab.
         if (view && existing.kind === 'table' && existing.view !== view) {
           setTabs((previous) =>
             previous.map((tab) => (tab.id === existing.id && tab.kind === 'table' ? { ...tab, view } : tab)),
@@ -476,7 +476,7 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
     setActiveTabId(tab.id);
   }, []);
 
-  /** Bağlantının Activity Monitor sekmesi (varsa ona geçilir). */
+  /** The connection's Activity Monitor tab (switches to it if already open). */
   const openActivityTab = useCallback((connectionId: string) => {
     const existing = tabsRef.current.find(
       (tab) => tab.kind === 'activity' && tab.connectionId === connectionId,
@@ -490,7 +490,7 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
     setActiveTabId(tab.id);
   }, []);
 
-  /** Yeni şema karşılaştırma sekmesi; kaynak verilirse önceden seçilir. */
+  /** New schema comparison tab; the source is preselected when given. */
   const openCompareTab = useCallback((source: SchemaRef | null = null) => {
     const tab: CompareTab = { kind: 'compare', id: newId(), connectionId: null, source, target: null };
     setTabs((previous) => [...previous, tab]);
@@ -509,7 +509,7 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
       void queriesApi.cancel(closing.queryId).catch(() => undefined);
     }
 
-    // Açık transaction oturumu kapatılır (commit edilmemişse geri alınır).
+    // The open transaction session is closed (rolled back if uncommitted).
     if (closing.kind === 'query' && closing.connectionId && closing.txSessionId) {
       void connectionsApi
         .endTransaction(closing.connectionId, closing.txSessionId)
@@ -518,7 +518,7 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
 
     let remaining = current.filter((tab) => tab.id !== id);
 
-    // Her zaman en az bir sorgu sekmesi açık kalsın.
+    // Always keep at least one query tab open.
     if (remaining.length === 0) {
       remaining = [createQueryTab({ title: 'query-1.sql' })];
     }
@@ -534,13 +534,13 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
   const queryTab = (tabId: string) =>
     tabsRef.current.find((item): item is QueryTab => item.id === tabId && item.kind === 'query');
 
-  /** Parametre penceresi açıkken aynı sekmede ikinci çalıştırma başlamasın. */
+  /** Prevents a second run in the same tab while the parameters dialog is open. */
   const preparing = useRef(new Set<string>());
 
   /**
-   * Parametreleri sorar ve değerleri yerleştirir. Vazgeçilirse null;
-   * geçersiz değerde hata fırlatır. toOriginal: gönderilen SQL'deki konumu
-   * kullanıcının yazdığı SQL'e çevirir.
+   * Asks for parameters and substitutes the values. null if cancelled; throws
+   * on invalid values. toOriginal: maps a position in the submitted SQL back to
+   * the SQL the user wrote.
    */
   const prepareSql = useCallback(
     async (connectionId: string, sql: string) => {
@@ -561,8 +561,8 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
   );
 
   /**
-   * sqlOverride: çalışacak metin (ör. seçim); offset: bu metnin editördeki
-   * başlangıcı. Metin editörden geliyorsa hata konumu editörde işaretlenir.
+   * sqlOverride: the text to run (e.g. the selection); offset: where it starts
+   * in the editor. If the text comes from the editor, the error position is marked there.
    */
   const runQuery = useCallback(
     async (tabId: string, sqlOverride?: string, offset?: number) => {
@@ -574,7 +574,7 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
 
       const raw = sqlOverride ?? tab.sql;
       const written = raw.trim();
-      // Hata konumu yalnızca editördeki metne karşılık geliyorsa işaretlenir.
+      // The error position is marked only if it maps to the editor text.
       const fromEditor = sqlOverride === undefined || offset !== undefined;
       const editorStart = (offset ?? 0) + (raw.length - raw.trimStart().length);
       const editorText = tab.sql;
@@ -625,8 +625,8 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
 
       const environment = environmentOf.current?.(tab.connectionId) ?? null;
       const production = environment === ENVIRONMENTS.production;
-      // Riskli ifadeler (production'da her zaman) ve ayara göre tüm
-      // UPDATE/DELETE'ler, etkilenecek satır sayısıyla onaya sunulur.
+      // Risky statements (always on production) and, depending on settings, all
+      // UPDATE/DELETE statements are confirmed with the affected row count.
       const checkRisky = settings.confirmDangerousQueries || production;
       const checkWrites =
         settings.confirmDataChanges === 'always' ||
@@ -674,11 +674,11 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
       }
 
       const queryId = newId();
-      // Manual commit: oturum kimliği ilk çalıştırmada oluşur.
+      // Manual commit: the session id is created on the first run.
       const sessionId = tab.manualCommit ? (tab.txSessionId ?? newId()) : null;
 
-      // İfadeler: birden fazlaysa betik ifade ifade çalışır ve her biri
-      // editörün kenar çubuğunda işaretlenir.
+      // Statements: if there are several, the script runs statement by statement
+      // and each one is marked in the editor gutter.
       const ranges = splitStatements(sql, databaseTypeOf.current?.(tab.connectionId) ?? null);
       const canMark = fromEditor && queryTab(tabId)?.sql === editorText;
       const toEditor = canMark ? (offset: number) => editorStart + prepared.toOriginal(offset) : null;
@@ -709,7 +709,7 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
         const marksFor = (running: boolean): StatementMarks | null =>
           toEditor ? { epoch: queryId, sql: editorText, items: progress.marks(running) } : null;
 
-        // Olaylar sık gelir: editör ve panel en fazla ~8 kez/sn güncellenir.
+        // Events arrive often: the editor and panel update at most ~8 times per second.
         let timer: ReturnType<typeof setTimeout> | null = null;
         const flush = () => {
           timer = null;
@@ -798,7 +798,7 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
           ...(result.transaction && { tx: result.transaction }),
         });
       } catch (error) {
-        // Veritabanı hata konumunu bildirdiyse editörde işaretlenir.
+        // If the database reported the error position, it is marked in the editor.
         const position = error instanceof ApiError ? error.details.errorPosition : undefined;
         const located = position && typeof position === 'object' ? locateError(sql, position) : null;
         const current = queryTab(tabId);
@@ -817,7 +817,7 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
           panel: 'messages',
         });
 
-        // Hata transaction'ı etkilemiş olabilir (geri alındı, bağlantı koptu).
+        // The error may have affected the transaction (rolled back, connection lost).
         if (sessionId) {
           void connectionsApi
             .transactionState(tab.connectionId, sessionId)
@@ -839,7 +839,7 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
     ],
   );
 
-  /** Sorgunun tahmini planını getirir (sorgu çalıştırılmaz). */
+  /** Fetches the query's estimated plan (the query is not executed). */
   const explainQuery = useCallback(
     async (tabId: string, sqlOverride?: string) => {
       const tab = tabsRef.current.find(
@@ -900,7 +900,7 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
       try {
         const response = await queriesApi.cancel(tab.queryId);
 
-        // Betik, sürücü iptal desteklemese de sonraki ifadeden önce durur.
+        // The script stops before the next statement even if the driver cannot cancel.
         if (!response.cancelled && !tab.progress) {
           updateQueryTab(tabId, { notice: response.message });
         }
@@ -913,7 +913,7 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
     [updateQueryTab],
   );
 
-  /** Manual transaction'ı commit eder ya da geri alır; oturum açık kalır. */
+  /** Commits or rolls back the manual transaction; the session stays open. */
   const finishTransaction = useCallback(
     async (tabId: string, action: 'commit' | 'rollback'): Promise<boolean> => {
       const tab = queryTab(tabId);
@@ -948,8 +948,8 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
   );
 
   /**
-   * Sekmenin modunu değiştirir. Auto-commit'e geçerken oturum kapatılır
-   * (bekleyen değişiklik varsa çağıran önce commit/rollback sormalıdır).
+   * Changes the tab's mode. Switching to auto-commit closes the session (with
+   * pending changes, the caller must ask to commit/roll back first).
    */
   const setManualCommit = useCallback(
     (tabId: string, manual: boolean) => {
@@ -965,8 +965,8 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
   );
 
   /**
-   * Sekmenin bağlantısını değiştirir; açık oturum kapatılır (bekleyen
-   * değişiklik varsa çağıran önce sormalıdır).
+   * Changes the tab's connection and closes the open session (with pending
+   * changes, the caller must ask first).
    */
   const changeConnection = useCallback(
     (tabId: string, connectionId: string | null) => {
@@ -990,7 +990,7 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
     [defaultManualCommit, updateQueryTab],
   );
 
-  /** Manual sekmelerin oturum durumunu servisten yeniler (ör. bağlantı düzenlendi). */
+  /** Refreshes the session state of manual tabs from the service (e.g. after a connection edit). */
   const refreshTransactions = useCallback(
     (connectionId?: string) => {
       for (const tab of tabsRef.current) {
@@ -1006,7 +1006,7 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
     [updateQueryTab],
   );
 
-  /** Silinen bağlantının tablo sekmelerini kapatır, sorgu sekmelerini ayırır. */
+  /** Closes the table tabs of a deleted connection and detaches its query tabs. */
   const handleConnectionRemoved = useCallback((connectionId: string) => {
     setTabs((previous) => {
       const remaining = previous
@@ -1038,7 +1038,7 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
     );
   }, []);
 
-  // Aktif sekme kapandıysa ilk sekmeyi seç.
+  // If the active tab was closed, select the first tab.
   const resolvedActiveId =
     tabs.find((tab) => tab.id === activeTabId)?.id ?? tabs[0]?.id ?? null;
 

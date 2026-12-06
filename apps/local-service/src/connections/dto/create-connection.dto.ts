@@ -84,12 +84,12 @@ export class CreateConnectionDto {
   @Type(() => ConnectionOptionsDto)
   options?: ConnectionOptionsDto;
 
-  /** Koleksiyon kimliği; null gruplanmamış demektir. */
+  /** Collection id; null means ungrouped. */
   @IsOptional()
   @IsUUID()
   collectionId?: string | null;
 
-  /** JDBC sürücüsü (Drivers); null yerleşik sürücü demektir. */
+  /** JDBC driver (Drivers); null means the built-in driver. */
   @IsOptional()
   @IsUUID()
   driverId?: string | null;

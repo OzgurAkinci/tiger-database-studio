@@ -7,10 +7,10 @@ export interface TextRange {
 
 const TOKEN = /[\w$#@]+|"[^"]*"|`[^`]*`|\[[^\]]*\]|'[^']*'|\S/y;
 
-/** `index` konumundaki sözcüğün (yoksa tek karakterin) aralığı. */
+/** Range of the word at `index` (or a single character if none). */
 function tokenAt(sql: string, index: number): TextRange {
   let from = Math.max(0, Math.min(index, sql.length - 1));
-  // Boşluğa düşerse sonraki sözcük işaretlenir.
+  // If it falls on whitespace, the next word is marked.
   while (from < sql.length - 1 && /\s/.test(sql[from])) from += 1;
   TOKEN.lastIndex = from;
   const match = TOKEN.exec(sql);
@@ -28,8 +28,8 @@ function lineStart(sql: string, line: number): number | null {
 }
 
 /**
- * Veritabanının bildirdiği hata konumunu gönderilen SQL'de bir aralığa
- * çevirir. Bulunamazsa null.
+ * Converts the error position reported by the database into a range in the
+ * submitted SQL. Null if it cannot be found.
  */
 export function locateError(sql: string, position: ErrorPosition): TextRange | null {
   if (!sql) return null;
@@ -41,7 +41,7 @@ export function locateError(sql: string, position: ErrorPosition): TextRange | n
   const start = position.line ? lineStart(sql, position.line) : 0;
 
   if (position.near) {
-    // Önce bildirilen satırdan, bulunamazsa baştan aranır.
+    // Searched from the reported line first, then from the start.
     const near = position.near.trim();
     const found = near ? sql.indexOf(near, start ?? 0) : -1;
     const index = found === -1 && near ? sql.indexOf(near) : found;
@@ -59,7 +59,7 @@ export function locateError(sql: string, position: ErrorPosition): TextRange | n
   return null;
 }
 
-/** Konumun satır ve sütunu (1 tabanlı). */
+/** Line and column of a position (1-based). */
 export function lineAndColumn(text: string, offset: number) {
   const before = text.slice(0, offset);
   const line = before.split('\n').length;

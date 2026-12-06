@@ -1,10 +1,10 @@
 
 /**
- * SQL metnini, tırnak ve yorumların dışındaki `;` karakterlerinden böler.
+ * Splits SQL text on `;` characters outside quotes and comments.
  *
- * Her parça sonundaki `;` ile birlikte döner. Tetikleyici (trigger) gövdeleri
- * gibi içinde `;` olan ifadeler birden fazla parçaya bölünebilir; çağıran taraf
- * parçaları "eksik ifade" hatası almayana kadar birleştirmelidir.
+ * Each part is returned with its trailing `;`. Statements containing `;`, such
+ * as trigger bodies, may be split into several parts; the caller must join
+ * parts until it no longer gets an "incomplete statement" error.
  */
 export function splitSqlSegments(sql: string): string[] {
   const segments: string[] = [];
@@ -33,7 +33,7 @@ export function splitSqlSegments(sql: string): string[] {
 
       while (index < sql.length) {
         if (sql[index] === close) {
-          // Çift tırnak ('') kaçış dizisidir; okumaya devam et.
+          // A doubled quote ('') is an escape; keep reading.
           if (close !== ']' && sql[index + 1] === close) {
             index += 2;
             continue;
@@ -62,7 +62,7 @@ export function splitSqlSegments(sql: string): string[] {
   return segments;
 }
 
-/** Yalnızca boşluk ve yorumdan oluşan metin mi? */
+/** Whether the text consists only of whitespace and comments. */
 export function isBlankSql(sql: string): boolean {
   return (
     sql
@@ -73,28 +73,28 @@ export function isBlankSql(sql: string): boolean {
   );
 }
 
-/** Sondaki `;` ve boşlukları kaldırır (EXPLAIN gibi sarmalayıcılar için). */
+/** Removes the trailing `;` and whitespace (for wrappers such as EXPLAIN). */
 export function stripTrailingSemicolons(sql: string): string {
   return sql.replace(/[\s;]+$/, '');
 }
 
-/** PL/SQL bloğu başlatan ifadeler; bunlar `;` ile değil `/` satırıyla biter. */
+/** Statements that start a PL/SQL block; they end with a `/` line, not `;`. */
 const PLSQL_START =
   /^(?:DECLARE|BEGIN|CREATE\s+(?:OR\s+REPLACE\s+)?(?:EDITIONABLE\s+|NONEDITIONABLE\s+)?(?:FUNCTION|PROCEDURE|PACKAGE|TRIGGER|TYPE)\b)/i;
 
-/** Baştaki boşluk ve yorumları atlar. */
+/** Skips leading whitespace and comments. */
 function skipLeadingTrivia(sql: string): string {
   return sql.replace(/^(?:\s+|--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)*/, '');
 }
 
 /**
- * Oracle betiğini çalıştırılabilir ifadelere böler.
+ * Splits an Oracle script into executable statements.
  *
- * - Düz SQL ifadeleri `;` ile ayrılır ve sondaki `;` kaldırılır (Oracle,
- *   ifade sonunda `;` kabul etmez).
- * - PL/SQL blokları (BEGIN/DECLARE/CREATE FUNCTION…) içlerinde `;` barındırır;
- *   SQL*Plus/SQL Developer gibi tek başına `/` içeren satıra kadar okunur ve
- *   sondaki `END;` korunur. `/` yoksa betiğin sonuna kadar tek blok sayılır.
+ * - Plain SQL statements are separated by `;`, which is removed (Oracle does
+ *   not accept a trailing `;`).
+ * - PL/SQL blocks (BEGIN/DECLARE/CREATE FUNCTION…) contain `;`; like SQL*Plus
+ *   and SQL Developer, they are read up to a line containing only `/`, and the
+ *   final `END;` is kept. Without a `/`, the rest of the script is one block.
  */
 export function splitOracleScript(sql: string): string[] {
   const statements: string[] = [];
@@ -117,7 +117,7 @@ export function splitOracleScript(sql: string): string[] {
     const [first] = splitSqlSegments(rest);
     const statement = stripTrailingSemicolons(first);
 
-    // Düz ifadeyi bitiren tek başına `/` satırını da yok say.
+    // Also ignore a standalone `/` line ending a plain statement.
     if (statement.trim() && statement.trim() !== '/') {
       statements.push(statement.replace(/\n[ \t]*\/[ \t]*$/, '').trim());
     }

@@ -1,28 +1,28 @@
 #!/usr/bin/env node
 /**
- * TUKAKA Database Studio masaüstü paketleme betiği.
+ * Desktop packaging script for TUKAKA Database Studio.
  *
- * Kullanım (repo kökünden):
- *   pnpm package:desktop             # bu platform için yükleyici (dmg/zip, nsis, AppImage)
- *   pnpm package:desktop -- --dir    # yalnızca paketlenmemiş .app/klasör (hızlı test)
- *   pnpm package:desktop -- --stage  # yalnızca staging klasörünü hazırla
- *   ... --win | --mac | --linux      # hedef platform (varsayılan: bu makine)
- *   ... --x64 | --arm64              # hedef mimari (varsayılan: bu makine)
- *   ... --skip-build                 # web/servis derlemesini atla
- *   ... --clean                      # önce release/ klasörünü temizle (eski sürümler kalmasın)
- *   ... --no-jre                     # Java çalışma ortamını gömme (IBM i/JDBC için kullanıcının Java'sı gerekir)
- *   ... --offline                    # JRE projede (vendor/jre) yoksa indirmeye çalışma, hata ver
+ * Usage (from the repository root):
+ *   pnpm package:desktop             # installer for this platform (dmg/zip, nsis, AppImage)
+ *   pnpm package:desktop -- --dir    # unpacked .app/folder only (quick test)
+ *   pnpm package:desktop -- --stage  # prepare the staging folder only
+ *   ... --win | --mac | --linux      # target platform (default: this machine)
+ *   ... --x64 | --arm64              # target architecture (default: this machine)
+ *   ... --skip-build                 # skip the web/service build
+ *   ... --clean                      # empty release/ first (removes old versions)
+ *   ... --no-jre                     # do not bundle a Java runtime (IBM i/JDBC then need the user's Java)
+ *   ... --offline                    # fail instead of downloading a JRE missing from vendor/jre
  *
- * Adımlar:
- *   1. Web arayüzünü (Vite) ve servisi (tsc) derle.
- *   2. Servisi rolldown ile tek dosyada paketle. tsc çıktısı kullanılır çünkü
- *      Nest DI'ın ihtiyaç duyduğu decorator metadata'sı orada üretilmiştir.
- *   3. build/app altında yalnızca çalışma zamanı dosyalarını içeren bir staging
- *      klasörü oluştur; native modüller (better-sqlite3, keyring) buraya npm ile
- *      kurulur. Geliştirme node_modules'una dokunulmaz.
- *   4. electron-builder paketler. Native modüller N-API kullanır ve hazır
- *      binary'lerle gelir; Electron için yeniden derleme gerekmez (bu sayede
- *      macOS'ta Windows paketi de üretilebilir).
+ * Steps:
+ *   1. Build the web UI (Vite) and the service (tsc).
+ *   2. Bundle the service into a single file with rolldown. The tsc output is
+ *      used because it contains the decorator metadata Nest DI needs.
+ *   3. Create a staging folder under build/app with runtime files only; native
+ *      modules (better-sqlite3, keyring) are installed there with npm. The
+ *      development node_modules is left untouched.
+ *   4. Package with electron-builder. Native modules use N-API and ship
+ *      prebuilt binaries, so no rebuild for Electron is needed (which also
+ *      allows building the Windows package on macOS).
  */
 import { execFileSync } from 'node:child_process';
 import {
@@ -49,12 +49,12 @@ const stagingDir = path.join(desktopDir, 'build/app');
 const args = new Set(process.argv.slice(2));
 const require = createRequire(import.meta.url);
 
-/** Servis paketine dahil edilmeyen, staging'e npm ile kurulan native modüller. */
+/** Native modules kept out of the service bundle and installed into staging with npm. */
 const NATIVE_MODULES = ['better-sqlite3', '@napi-rs/keyring'];
 
 /**
- * Nest ve sürücülerin yalnızca kurulu olduklarında `require` ettiği isteğe
- * bağlı paketler. Bulunamazlarsa çalışma anında sessizce atlanırlar.
+ * Optional packages that Nest and the drivers `require` only when installed.
+ * They are skipped silently at runtime when missing.
  */
 const OPTIONAL_MODULES = [
   /^@nestjs\/microservices(\/|$)/,
@@ -63,18 +63,18 @@ const OPTIONAL_MODULES = [
   /^@fastify\//,
   /^pg-native$/,
   /^cloudflare:sockets$/,
-  // ssh2: isteğe bağlı CPU algılama; yoksa saf JS'e düşer.
+  // ssh2: optional CPU feature detection; falls back to pure JS.
   /^cpu-features$/,
 ];
 
 /**
- * Paketlenemeyen derlenmiş eklentiler (`*.node`). ssh2'nin `sshcrypto.node`
- * gibi isteğe bağlı eklentileri try/catch içinde yüklenir; bulunamazlarsa
- * kütüphane saf JavaScript uygulamasını kullanır.
+ * Compiled add-ons (`*.node`) that cannot be bundled. Optional add-ons such as
+ * ssh2's `sshcrypto.node` are loaded inside try/catch; when missing, the
+ * library uses its pure JavaScript implementation.
  */
 const isNativeAddon = (id) => id.endsWith('.node');
 
-/** Hedef platform ve mimari (varsayılan: bu makine). */
+/** Target platform and architecture (default: this machine). */
 const targetPlatform =
   args.has('--win') ? 'win32'
   : args.has('--linux') ? 'linux'
@@ -119,7 +119,7 @@ async function bundleService() {
       file: path.join(stagingDir, 'service/main.cjs'),
       format: 'cjs',
       codeSplitting: false,
-      // Nest sınıf adlarını (Logger bağlamları, hata mesajları) korumak için.
+      // Keep Nest class names (logger contexts, error messages).
       minify: false,
     },
   });
@@ -163,8 +163,8 @@ function writeStagingPackageJson() {
 }
 
 /**
- * better-sqlite3 tüm platformların binary'lerini içerir; yalnızca hedef
- * platformunkini bırak.
+ * better-sqlite3 ships binaries for every platform; keep only the target
+ * platform's.
  */
 function pruneForeignPrebuilds() {
   const prebuildDir = path.join(stagingDir, 'node_modules/better-sqlite3/prebuilds');
@@ -185,8 +185,8 @@ const javaBuildDir = path.join(desktopDir, 'build/java');
 const jreBuildDir = path.join(desktopDir, 'build/jre');
 
 /**
- * IBM i (AS400) için Java köprüsü ve jt400 sürücüsü. Köprü derlemesi JDK ister;
- * JDK yoksa paket IBM i desteği olmadan üretilir (uyarı verilir).
+ * Java bridge and jt400 driver for IBM i (AS400). Building the bridge requires
+ * a JDK; without one the package is built without IBM i support (with a warning).
  */
 function prepareJava() {
   step('Preparing IBM i (AS400) JDBC bridge');
@@ -209,10 +209,10 @@ function prepareJava() {
 }
 
 /**
- * Hedef platform için projeye gömülü Temurin 21 JRE'yi (vendor/jre, SHA-256
- * kilitli) build/jre altına açar; böylece kullanıcıda Java gerekmez. Arşiv
- * projede yoksa sabitlenmiş sürüm indirilip vendor/jre'ye eklenir
- * (--offline ile indirme yapılmaz, hata verilir).
+ * Extracts the bundled Temurin 21 JRE for the target platform (vendor/jre,
+ * SHA-256 pinned) into build/jre, so users do not need Java. If the archive is
+ * missing from the repository, the pinned release is downloaded into vendor/jre
+ * (with --offline, the build fails instead).
  */
 async function prepareJre() {
   step(`Preparing Java runtime (${targetPlatform}-${targetArch})`);
@@ -223,8 +223,8 @@ async function prepareJre() {
 
   extractJre(archive, jreBuildDir, targetPlatform);
 
-  // CDS arşivleri (classes*.jsa) yalnızca açılışı hızlandırır; macOS codesign
-  // bunları imzalayamaz. JVM bunlar olmadan da çalışır.
+  // CDS archives (classes*.jsa) only speed up startup, and macOS codesign
+  // cannot sign them. The JVM runs fine without them.
   const serverDir = path.join(jreBuildDir, 'lib/server');
   if (existsSync(serverDir)) {
     for (const file of readdirSync(serverDir)) {
@@ -265,9 +265,9 @@ async function main() {
   writeStagingPackageJson();
 
   step(`Installing native modules into staging (${targetPlatform}-${targetArch})`);
-  // Kurulum betikleri atlanır; native modüller hazır N-API binary'leriyle gelir.
-  // --os/--cpu, hedef platformun isteğe bağlı native paketlerini (ör.
-  // @napi-rs/keyring-win32-x64-msvc) seçer; böylece çapraz paketleme mümkün olur.
+  // Install scripts are skipped; native modules ship prebuilt N-API binaries.
+  // --os/--cpu select the target platform's optional native packages (e.g.
+  // @napi-rs/keyring-win32-x64-msvc), which makes cross-packaging possible.
   run(
     'npm',
     [
@@ -306,7 +306,7 @@ async function main() {
 
   config.electronVersion = require('electron/package.json').version;
   config.extraMetadata = { main: 'main.cjs' };
-  // Java dosyaları asar dışında olmalı (JVM asar içinden okuyamaz).
+  // Java files must stay outside the asar archive (the JVM cannot read from it).
   config.extraResources = [
     ...(javaReady ? [{ from: 'build/java', to: 'java' }] : []),
     ...(bundleJre ? [{ from: 'build/jre', to: 'jre' }] : []),

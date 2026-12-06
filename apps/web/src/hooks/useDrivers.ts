@@ -3,7 +3,7 @@ import type { JdbcDriver } from '@tukaka/contracts';
 
 import { driversApi } from '../api/drivers';
 
-/** Tanımlı JDBC sürücüleri (Drivers bölümü ve bağlantı formu için). */
+/** Defined JDBC drivers (for the Drivers section and the connection form). */
 export function useDrivers() {
   const [drivers, setDrivers] = useState<JdbcDriver[]>([]);
 
@@ -11,7 +11,7 @@ export function useDrivers() {
     try {
       setDrivers(await driversApi.findAll());
     } catch {
-      // Servis eski sürümse ya da erişilemiyorsa liste boş kalır.
+      // The list stays empty if the service is outdated or unreachable.
     }
   }, []);
 

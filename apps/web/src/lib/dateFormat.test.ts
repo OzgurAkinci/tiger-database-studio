@@ -15,7 +15,7 @@ describe('date display', () => {
     assert.deepEqual(parseTemporal('2024-05-06 14:30:05.123456', 'local'), {
       kind: 'datetime', year: 2024, month: 5, day: 6, hour: 14, minute: 30, second: 5, ms: 123, offset: null,
     });
-    // Saat dilimli değer UTC'ye çevrilir.
+    // A value with a time zone is converted to UTC.
     assert.equal(parseTemporal('2024-05-06 14:30:00+03', 'utc')?.hour, 11);
     assert.equal(parseTemporal('2024-05-06T14:30:00+0530', 'utc')?.minute, 0);
     assert.equal(parseTemporal(new Date(Date.UTC(2024, 0, 1, 23)), 'utc')?.day, 1);

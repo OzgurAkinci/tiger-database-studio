@@ -1,6 +1,6 @@
 import type { ServiceMemory } from '@tukaka/contracts';
 
-/** Göstergedeki bir satır (bayt). */
+/** A row in the indicator (bytes). */
 export interface MemoryPart {
   label: string;
   bytes: number;
@@ -8,10 +8,10 @@ export interface MemoryPart {
 }
 
 export interface MemorySnapshot {
-  /** Bilinen bölümlerin toplamı. */
+  /** Total of the known parts. */
   total: number;
   parts: MemoryPart[];
-  /** Electron süreçleri ölçüldü mü (masaüstü uygulaması). */
+  /** Whether Electron processes were measured (desktop app). */
   complete: boolean;
 }
 
@@ -22,11 +22,12 @@ const ELECTRON_GROUPS: Array<{ label: string; types: string[]; detail?: string }
 ];
 
 /**
- * Electron süreçleri, local service ve Java köprülerini tek tabloya toplar.
- * Paketli uygulamada servis Electron'un bir alt sürecidir: iki kez sayılmaz.
- * @param desktop Electron süreçleri; tarayıcıda null.
- * @param service Servisin bildirdiği bellek; erişilemiyorsa null.
- * @param browserHeap Tarayıcıda arayüzün JS heap'i (Chromium), varsa.
+ * Combines Electron processes, the local service and the Java bridges into one
+ * table. In the packaged app the service is an Electron child process and is
+ * not counted twice.
+ * @param desktop Electron processes; null in the browser.
+ * @param service Memory reported by the service; null if unreachable.
+ * @param browserHeap JS heap of the UI in the browser (Chromium), if available.
  */
 export function memorySnapshot(
   desktop: DesktopProcessMemory[] | null,

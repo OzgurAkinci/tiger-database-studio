@@ -3,7 +3,7 @@ import type { RowChange } from '@tukaka/contracts';
 
 import type { RowState } from '../components/ResultGrid';
 
-/** Hücre değerini düzenleme kutusundaki metne çevirir. */
+/** Converts a cell value to the text shown in the edit box. */
 export function toEditableText(value: unknown): string {
   if (value === null || value === undefined) return '';
   if (typeof value === 'object') return JSON.stringify(value);
@@ -17,15 +17,15 @@ function sameValue(original: unknown, next: unknown): boolean {
 }
 
 interface PendingChanges {
-  /** Hangi veri sürümüne ait (sayfa/filtre değişince değişiklikler geçersizleşir). */
+  /** Data version it belongs to (changes become invalid when the page/filter changes). */
   version: string;
-  /** Var olan satırlar: satır indeksi → değişen kolonlar. */
+  /** Existing rows: row index → changed columns. */
   edits: Record<number, Record<string, unknown>>;
-  /** Yeni satırlar: yalnızca girilen kolonlar (diğerleri veritabanı varsayılanı). */
+  /** New rows: only the entered columns (others use the database default). */
   inserts: Array<Record<string, unknown>>;
-  /** Silinecek var olan satırların indeksleri. */
+  /** Indexes of existing rows marked for deletion. */
   deletions: number[];
-  /** Seçili satır indeksleri (var olan + yeni satırlar birlikte). */
+  /** Selected row indexes (existing and new rows together). */
   selected: number[];
   editing: { rowIndex: number; column: string } | null;
 }
@@ -40,20 +40,20 @@ const empty = (version: string): PendingChanges => ({
 });
 
 interface UseRowEditingOptions {
-  /** Yüklenen verinin kimliği; değişince bekleyen değişiklikler sıfırlanır. */
+  /** Identity of the loaded data; pending changes reset when it changes. */
   version: string;
   rows: Record<string, unknown>[];
   columns: string[];
   primaryKey: string[];
-  /** Var olan satırları düzenleme/silme (birincil anahtar gerekir). */
+  /** Editing/deleting existing rows (requires a primary key). */
   canUpdate: boolean;
-  /** Yeni satır ekleme. */
+  /** Inserting new rows. */
   canInsert: boolean;
 }
 
 /**
- * Data Viewer'daki bekleyen satır değişikliklerini (ekleme, düzenleme, silme)
- * yönetir. Değişiklikler "Kaydet" ile onaylanana kadar veritabanına gitmez.
+ * Manages pending row changes (inserts, edits, deletions) in the Data Viewer.
+ * Nothing is sent to the database until the changes are saved.
  */
 export function useRowEditing({
   version,
@@ -65,7 +65,7 @@ export function useRowEditing({
 }: UseRowEditingOptions) {
   const [state, setState] = useState<PendingChanges>(() => empty(version));
 
-  // Veri yeniden yüklendiyse eski değişiklikler geçersizdir.
+  // If the data was reloaded, old changes are no longer valid.
   const pending = state.version === version ? state : empty(version);
 
   const update = useCallback(
@@ -118,7 +118,7 @@ export function useRowEditing({
 
   const cancelEdit = () => update((current) => ({ ...current, editing: null }));
 
-  /** Bekleyen değişikliklere bir hücre değeri yazar (aynıysa değişikliği kaldırır). */
+  /** Writes a cell value into the pending changes (removes the change if the value is unchanged). */
   const withValue = (
     current: PendingChanges,
     rowIndex: number,
@@ -148,7 +148,7 @@ export function useRowEditing({
     return next;
   };
 
-  /** Düzenlenen hücreye değeri yazar; `moveNext` ile sağdaki hücreye geçer. */
+  /** Writes the value of the cell being edited; `moveNext` moves to the cell on the right. */
   const commitEdit = (value: string | null, moveNext = false) =>
     update((current) => {
       const target = current.editing;
@@ -166,13 +166,13 @@ export function useRowEditing({
       return next;
     });
 
-  /** Hücre düzenleyicisi açmadan değer yazar (ör. satır düzenleme paneli). */
+  /** Writes a value without opening the cell editor (e.g. the row editor panel). */
   const setCellValue = (rowIndex: number, column: string, value: string | null) => {
     if (!canEditCell(rowIndex)) return;
     update((current) => withValue(current, rowIndex, column, value));
   };
 
-  /** Var olan bir satırın bekleyen düzenlemelerini geri alır. */
+  /** Reverts the pending edits of an existing row. */
   const revertRow = (rowIndex: number) =>
     update((current) => {
       if (!(rowIndex in current.edits)) return current;
@@ -189,7 +189,7 @@ export function useRowEditing({
         : [...current.selected, rowIndex],
     }));
 
-  /** Seçili satırları silinecek olarak işaretler (yeni satırları doğrudan kaldırır). */
+  /** Marks the selected rows for deletion (new rows are removed directly). */
   const deleteSelected = () =>
     update((current) => {
       const existing = current.selected.filter((index) => index < base);
@@ -197,7 +197,7 @@ export function useRowEditing({
         current.selected.filter((index) => index >= base).map((index) => index - base),
       );
 
-      // Hepsi zaten silinecekse işareti kaldır (geri al).
+      // If all of them are already marked, unmark them (undo).
       const allDeleted = existing.every((index) => current.deletions.includes(index));
 
       return {
@@ -222,7 +222,7 @@ export function useRowEditing({
 
   const discard = () => setState(empty(version));
 
-  /** Bekleyen değişiklikleri API'nin beklediği biçime çevirir. */
+  /** Converts the pending changes to the shape the API expects. */
   const buildChanges = (): RowChange[] => {
     const keyOf = (row: Record<string, unknown>) =>
       Object.fromEntries(primaryKey.map((name) => [name, row[name]]));
@@ -247,7 +247,7 @@ export function useRowEditing({
   return {
     displayRows,
     pendingCount,
-    /** Düzenlenmiş (silinmemiş) var olan satırların indeksleri. */
+    /** Indexes of edited (not deleted) existing rows. */
     editedRows: Object.keys(pending.edits)
       .map(Number)
       .filter((index) => !pending.deletions.includes(index)),

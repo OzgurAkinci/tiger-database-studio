@@ -1,15 +1,13 @@
 /**
- * Gömülü Java çalışma ortamı (Eclipse Temurin 21 JRE).
+ * Bundled Java runtime (Eclipse Temurin 21 JRE).
  *
- * IBM i ve kullanıcı JDBC sürücüleri, servisin başlattığı Java köprüsüyle
- * çalışır. Kullanıcının bilgisayarında JDK/JRE gerekmemesi için uygulama
- * kendi JRE'sini taşır. JRE arşivleri projenin `vendor/jre/` klasöründedir ve
- * `vendor/jre/jre.lock.json` sürümü ve SHA-256 özetlerini sabitler; böylece
- * paketleme internet (ya da Adoptium erişimi) olmadan, her seferinde aynı
- * JRE ile yapılır.
+ * IBM i and user-defined JDBC drivers run through the Java bridge started by
+ * the service. The application ships its own JRE so users do not need a
+ * JDK/JRE. The archives live in `vendor/jre/`, and `vendor/jre/jre.lock.json`
+ * pins their version and SHA-256 checksums, so packaging is reproducible and
+ * works without internet (or Adoptium) access.
  *
- * Bu modül paketleme (package.mjs), geliştirme (build-java.mjs) ve
- * vendor-jre.mjs tarafından kullanılır.
+ * Used by package.mjs, build-java.mjs and vendor-jre.mjs.
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -29,7 +27,7 @@ export const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)
 export const vendorDir = path.join(repoRoot, 'vendor/jre');
 export const lockFile = path.join(vendorDir, 'jre.lock.json');
 
-/** Node platform/mimari adından kilit dosyasındaki anahtar (ör. win32-x64). */
+/** Lock file key for a Node platform/architecture (e.g. win32-x64). */
 export const platformKey = (platform, arch) => `${platform}-${arch}`;
 
 export function readLock() {
@@ -51,15 +49,15 @@ export function lockEntry(platform, arch, lock = readLock()) {
 
 export const sha256 = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
 
-/** Arşiv vendor/jre içinde ve özeti kilitle uyuşuyor mu? */
+/** Whether the archive exists in vendor/jre and matches the locked checksum. */
 export function vendoredArchive(entry) {
   const file = path.join(vendorDir, entry.file);
   return existsSync(file) && sha256(file) === entry.sha256 ? file : null;
 }
 
 /**
- * Sabitlenmiş arşivi Adoptium'dan indirir, özetini doğrular ve vendor/jre'ye
- * yazar. Yalnızca arşiv projede yoksa gerekir.
+ * Downloads the pinned archive from Adoptium, verifies its checksum and writes
+ * it to vendor/jre. Only needed when the archive is missing from the repository.
  */
 export async function downloadArchive(entry, log = console.log) {
   const target = path.join(vendorDir, entry.file);
@@ -81,8 +79,8 @@ export async function downloadArchive(entry, log = console.log) {
 }
 
 /**
- * Hedef platformun arşivini döndürür: önce projedeki (vendor/jre), yoksa
- * `allowDownload` ise sabitlenmiş sürümü indirir.
+ * Returns the archive for the target platform: the one in vendor/jre, or the
+ * pinned release downloaded when `allowDownload` is set.
  */
 export async function ensureArchive(platform, arch, { allowDownload = true, log = console.log } = {}) {
   const entry = lockEntry(platform, arch);
@@ -103,9 +101,9 @@ export async function ensureArchive(platform, arch, { allowDownload = true, log 
 }
 
 /**
- * JRE arşivini `destination` klasörüne açar (bin/java doğrudan altında olur).
- * Windows'ta zip için sistemin bsdtar'ı kullanılır; Git Bash'in GNU tar'ı zip
- * açamaz ve "C:" yolunu uzak sunucu sanar.
+ * Extracts the JRE archive into `destination` (with bin/java directly below it).
+ * On Windows, zip files are extracted with the system bsdtar; Git Bash's GNU tar
+ * cannot read zip files and treats "C:" as a remote host.
  */
 export function extractJre(archive, destination, targetPlatform) {
   const workDir = `${destination}.extract`;
@@ -117,7 +115,7 @@ export function extractJre(archive, destination, targetPlatform) {
   execFileSync(tar, ['-xf', archive, '-C', workDir], { stdio: 'inherit' });
 
   const [root] = readdirSync(workDir).filter((name) => !name.startsWith('.'));
-  // macOS arşivi bir .jdk paketi gibidir: Contents/Home altında.
+  // The macOS archive is laid out like a .jdk bundle, under Contents/Home.
   const home = existsSync(path.join(workDir, root, 'Contents/Home'))
     ? path.join(workDir, root, 'Contents/Home')
     : path.join(workDir, root);
@@ -132,7 +130,7 @@ export function extractJre(archive, destination, targetPlatform) {
   }
 }
 
-/** Arşivden açılmış JRE'nin hangi kilit kaydından geldiğini işaretler. */
+/** Records which lock entry an extracted JRE came from. */
 export function writeMarker(destination, entry) {
   writeFileSync(path.join(destination, '.tukaka-jre'), `${entry.sha256}\n`);
 }

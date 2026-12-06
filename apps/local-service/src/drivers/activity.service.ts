@@ -10,7 +10,7 @@ import { ConnectionContextService } from './connection-context.service';
 import { isReadOnlyConnection } from './read-only';
 import { errorText } from './transaction-sessions.service';
 
-/** Activity Monitor: oturumları listeler; sorgu iptali ve oturum sonlandırma. */
+/** Activity Monitor: lists sessions; cancels queries and terminates sessions. */
 @Injectable()
 export class ActivityService {
   private readonly logger = new Logger(ActivityService.name);

@@ -4,7 +4,7 @@ import { describe, it } from 'node:test';
 import { analyzeSql, type SqlCompletionContext } from './analyzer.ts';
 import { tokenizerOptions } from './tokenizer.ts';
 
-/** `|` imlecin yeridir. */
+/** `|` marks the cursor position. */
 function at(sqlWithCursor: string, type: Parameters<typeof tokenizerOptions>[0] = 'postgresql') {
   const pos = sqlWithCursor.indexOf('|');
   const sql = sqlWithCursor.slice(0, pos) + sqlWithCursor.slice(pos + 1);
@@ -132,7 +132,7 @@ describe('analyzeSql', () => {
     assert.equal(mssql?.prefix, 'Order ');
     assert.equal(mssql?.quote, '[');
 
-    // MySQL'de "…" dizgedir.
+    // In MySQL "…" is a string.
     assert.equal(at('SELECT "a|', 'mysql'), null);
   });
 

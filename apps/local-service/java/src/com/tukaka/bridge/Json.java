@@ -7,8 +7,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Köprü protokolü için küçük, bağımlılıksız JSON okuyucu/yazıcı.
- * Nesneler LinkedHashMap, diziler ArrayList, sayılar Long/BigDecimal olarak okunur.
+ * Small, dependency-free JSON reader/writer for the bridge protocol.
+ * Objects are read as LinkedHashMap, arrays as ArrayList, numbers as Long/BigDecimal.
  */
 final class Json {
     private final String text;
@@ -161,7 +161,7 @@ final class Json {
             String number = value instanceof BigDecimal
                 ? ((BigDecimal) value).toPlainString()
                 : value.toString();
-            // NaN/Infinity JSON'da yok.
+            // JSON has no NaN/Infinity.
             if (number.equals("NaN") || number.contains("Infinity")) writeString(sb, number);
             else sb.append(number);
         } else if (value instanceof Map) {
@@ -200,7 +200,7 @@ final class Json {
                 case '\r': sb.append("\\r"); break;
                 case '\t': sb.append("\\t"); break;
                 default:
-                    // Kontrol karakterleri ve satır ayırıcılar (NDJSON bütünlüğü için).
+                    // Control characters and line separators (keeps NDJSON intact).
                     if (c < 0x20 || c == ' ' || c == ' ') {
                         sb.append(String.format("\\u%04x", (int) c));
                     } else {

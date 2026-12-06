@@ -1,12 +1,12 @@
 import type { ErrorPosition } from '@tukaka/contracts';
 
 /**
- * Veritabanı hatasından SQL içindeki konumu çıkarır (editörde işaretlemek
- * için). Sürücüler farklı biçimler kullanır:
+ * Extracts the position within the SQL from a database error (for highlighting
+ * in the editor). Drivers report it differently:
  *
- * - PostgreSQL: `position` (gönderilen metinde 1 tabanlı karakter sırası)
- * - Oracle: `offset` (çalışan ifadede 0 tabanlı); sürücü ifadeyi `statement` olarak ekler
- * - SQL Server: `lineNumber` (gönderilen yığında 1 tabanlı satır)
+ * - PostgreSQL: `position` (1-based character index in the submitted text)
+ * - Oracle: `offset` (0-based within the executed statement); the driver attaches it as `statement`
+ * - SQL Server: `lineNumber` (1-based line in the submitted batch)
  * - MySQL / MariaDB: "… near 'xxx' at line N"
  * - SQLite: `near "xxx": syntax error`
  */

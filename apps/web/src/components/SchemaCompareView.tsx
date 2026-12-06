@@ -18,7 +18,7 @@ interface SchemaCompareViewProps {
   tab: CompareTab;
   connections: ConnectionProfile[];
   onChange: (patch: Partial<CompareTab>) => void;
-  /** Eşitleme betiğini hedef bağlantıda yeni sorgu sekmesinde açar. */
+  /** Opens the sync script in a new query tab on the target connection. */
   onOpenScript: (connectionId: string, sql: string) => void;
   onOpenTable: (
     connectionId: string,
@@ -37,7 +37,7 @@ type Selection =
 
 const refKey = (ref: SchemaRef | null) => (ref ? `${ref.connectionId}|${ref.schema}` : '');
 
-/** Bağlantı + şema seçici; şemalar bağlantı seçilince yüklenir. */
+/** Connection + schema picker; schemas load once a connection is selected. */
 function SchemaPicker({
   label,
   value,
@@ -286,7 +286,7 @@ export default function SchemaCompareView({
     }
   };
 
-  // Farklı veritabanı türlerinde tip adları zaten farklıdır; varsayılan olarak yok sayılır.
+  // Type names already differ between database types, so they are ignored by default.
   const differentTypes = snapshots ? snapshots.source.databaseType !== snapshots.target.databaseType : false;
   const typesIgnored = ignoreTypes ?? differentTypes;
 

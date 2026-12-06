@@ -9,7 +9,7 @@ interface SnippetsSettingsProps {
   onChange: (value: Snippet[]) => void;
 }
 
-/** Snippet listesi: solda tetikleyiciler, sağda seçilenin gövdesi. */
+/** Snippet list: triggers on the left, the selected snippet's body on the right. */
 export default function SnippetsSettings({ value, onChange }: SnippetsSettingsProps) {
   const [selected, setSelected] = useState(0);
   const index = Math.min(selected, value.length - 1);

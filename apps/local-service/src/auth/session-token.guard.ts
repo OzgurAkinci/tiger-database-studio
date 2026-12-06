@@ -15,13 +15,13 @@ import { IS_PUBLIC_KEY } from './public.decorator';
 export const SESSION_TOKEN_ENV = 'TUKAKA_SESSION_TOKEN';
 
 /**
- * Local service'e yalnızca uygulamanın kendisinin erişmesini sağlar.
+ * Ensures only the application itself can reach the local service.
  *
- * Electron her açılışta rastgele bir token üretir, servisi bu token ile
- * başlatır ve aynı token'ı preload üzerinden arayüze verir. Arayüz her
- * isteği `Authorization: Bearer <token>` başlığıyla gönderir.
+ * Electron generates a random token on every launch, starts the service with
+ * it and passes the same token to the UI through the preload script. The UI
+ * sends every request with an `Authorization: Bearer <token>` header.
  *
- * Token tanımlı değilse (yalnızca geliştirme ortamında) doğrulama kapalıdır.
+ * Without a configured token (development only) authentication is disabled.
  */
 @Injectable()
 export class SessionTokenGuard implements CanActivate {

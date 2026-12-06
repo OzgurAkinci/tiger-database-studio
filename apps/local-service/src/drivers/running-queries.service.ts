@@ -10,16 +10,16 @@ interface RunningQuery {
 }
 
 export interface RunningQueryHandle {
-  /** Sürücünün `onCancelAvailable` geri çağrısına verilir. */
+  /** Passed to the driver's `onCancelAvailable` callback. */
   setCancel(cancel: () => Promise<void>): void;
-  /** Kullanıcı bu sorgu için iptal istedi mi? */
+  /** Whether the user requested cancellation of this query. */
   readonly cancelRequested: boolean;
-  /** Sorgu bittiğinde (başarılı ya da hatalı) çağrılmalıdır. */
+  /** Must be called when the query finishes (successfully or not). */
   finish(): void;
 }
 
 /**
- * İstemcinin verdiği `queryId` ile çalışan sorguları izler ve iptal eder.
+ * Tracks and cancels running queries by the client-provided `queryId`.
  */
 @Injectable()
 export class RunningQueriesService {
@@ -49,7 +49,7 @@ export class RunningQueriesService {
       setCancel: (cancel) => {
         entry.cancel = cancel;
 
-        // İptal, sürücü sorguyu başlatmadan önce istendiyse hemen uygula.
+        // If cancellation was requested before the driver started the query, apply it immediately.
         if (entry.cancelRequested) {
           void this.invoke(queryId, entry);
         }
@@ -76,7 +76,7 @@ export class RunningQueriesService {
       };
     }
 
-    // Betikler sonraki ifadeye geçmeden durur (sürücü iptal desteklemese de).
+    // Scripts stop before the next statement (even if the driver cannot cancel).
     entry.cancelRequested = true;
 
     if (!entry.supportsCancel) {

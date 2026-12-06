@@ -12,7 +12,7 @@ export const schemaKey = (connectionId: string, schema: string) =>
   `${connectionId}::${schema}`;
 
 /**
- * Sol paneldeki bağlantı → şema → tablo ağacının durumunu yönetir.
+ * Manages the state of the connection → schema → table tree in the left panel.
  */
 export function useExplorer() {
   const [expandedConnections, setExpandedConnections] = useState<Set<string>>(
@@ -76,7 +76,7 @@ export function useExplorer() {
     [tables],
   );
 
-  /** Fonksiyon/prosedür listesi; hata olursa sessizce boş kalır (yetki vb.). */
+  /** Function/procedure list; stays empty on error (permissions etc.). */
   const loadRoutines = useCallback(
     async (connectionId: string, schema: string, force = false) => {
       const key = schemaKey(connectionId, schema);
@@ -143,7 +143,7 @@ export function useExplorer() {
 
       await loadSchemas(connectionId, true);
 
-      // Açık şemaların tablolarını da yeniden yükle.
+      // Also reload the tables of expanded schemas.
       await Promise.all(
         [...expandedSchemas]
           .filter((key) => key.startsWith(prefix))

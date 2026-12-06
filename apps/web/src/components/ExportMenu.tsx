@@ -13,7 +13,7 @@ interface ExportMenuProps {
   /** SQL INSERT export: table name. */
   tableName?: string | null;
   databaseType?: DatabaseType | null;
-  /** Satır sınırı olmadan tümünü dosyaya yazar (büyük dışa aktarma). */
+  /** Writes all rows to a file without a row limit (large export). */
   onExportAll?: () => void;
   exportAllLabel?: string;
 }

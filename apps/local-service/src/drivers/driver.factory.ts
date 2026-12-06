@@ -37,7 +37,7 @@ export class DriverFactory implements OnModuleDestroy {
     return {
       postgresql: new PostgreSqlDriver(),
       mysql,
-      // MariaDB, MySQL protokolüyle uyumludur.
+      // MariaDB is compatible with the MySQL protocol.
       mariadb: mysql,
       sqlite: new SqliteDriver(),
       mssql: new MssqlDriver(),
@@ -47,7 +47,7 @@ export class DriverFactory implements OnModuleDestroy {
     };
   })();
 
-  /** Kullanıcı sürücüleri (Drivers): sürücü kimliği → örnek. */
+  /** User drivers (Drivers): driver id → instance. */
   private readonly custom = new Map<string, CustomDriverEntry>();
 
   private readonly subscriptions: Subscription[];
@@ -60,7 +60,7 @@ export class DriverFactory implements OnModuleDestroy {
       connectionEvents.invalidated$.subscribe((connectionId) => {
         void this.release(connectionId);
       }),
-      // Sürücü tanımı, dosyaları değişti ya da silindi: havuzları kapat.
+      // The driver definition or its files changed or were deleted: close the pools.
       jdbcDrivers.changed$.subscribe((driverId) => this.dropCustom(driverId)),
     ];
   }
@@ -91,7 +91,7 @@ export class DriverFactory implements OnModuleDestroy {
     const bridge = this.jdbcDrivers.getBridge();
     const driver =
       runtime.dbType === 'db2i'
-        ? // IBM i: yerleşik katalog sorguları, kullanıcının jt400 sürümü.
+        ? // IBM i: built-in catalog queries with the user's jt400 version.
           new Db2iDriver(bridge, { jars: runtime.jars, driverClass: runtime.driverClass }, false)
         : new GenericJdbcDriver(bridge, runtime);
 

@@ -22,7 +22,7 @@ import {
 } from './dto/jdbc-driver.dto';
 import { JdbcDriversService, MAX_JAR_BYTES } from './jdbc-drivers.service';
 
-/** İstek gövdesini (ham bayt) okur; sınırı aşarsa durur. */
+/** Reads the request body (raw bytes); stops when the limit is exceeded. */
 function readBody(request: Request, limit: number): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
@@ -51,7 +51,7 @@ export class JdbcDriversController {
     return this.drivers.findAll();
   }
 
-  /** Veritabanı tiplerine göre önerilen sürücüler. */
+  /** Recommended drivers per database type. */
   @Get('presets')
   presets() {
     return publicPresets();
@@ -83,13 +83,13 @@ export class JdbcDriversController {
     return { success: true, message: 'Driver deleted.' };
   }
 
-  /** Maven Central'dan indirir (SHA-1 doğrulamalı). */
+  /** Downloads from Maven Central (SHA-1 verified). */
   @Post(':id/download')
   download(@Param('id', ParseUUIDPipe) id: string, @Body() dto: DownloadDriverDto) {
     return this.drivers.download(id, dto);
   }
 
-  /** Jar yükleme: gövde dosyanın ham baytlarıdır (application/octet-stream). */
+  /** Jar upload: the body is the file's raw bytes (application/octet-stream). */
   @Post(':id/files')
   async upload(
     @Param('id', ParseUUIDPipe) id: string,
@@ -107,7 +107,7 @@ export class JdbcDriversController {
     return this.drivers.removeFile(id, name);
   }
 
-  /** Jar'lardaki java.sql.Driver sınıflarını bulur. */
+  /** Finds the java.sql.Driver classes in the jars. */
   @Post(':id/detect')
   detect(@Param('id', ParseUUIDPipe) id: string) {
     return this.drivers.detectDriverClass(id);

@@ -8,7 +8,7 @@ import Modal, {
   secondaryButtonClass,
 } from './Modal';
 
-/** Koleksiyon renk seçenekleri; null varsayılan (tema) rengidir. */
+/** Collection color options; null is the default (theme) color. */
 const COLLECTION_COLORS = [
   '#60a5fa',
   '#34d399',

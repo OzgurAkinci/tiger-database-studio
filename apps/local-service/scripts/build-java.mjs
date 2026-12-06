@@ -1,20 +1,20 @@
 #!/usr/bin/env node
 /**
- * IBM i (AS400) ve JDBC sürücüleri için Java bileşenlerini hazırlar:
+ * Prepares the Java components for IBM i (AS400) and JDBC drivers:
  *
- *   1. JTOpen (jt400.jar) JDBC sürücüsünü projedeki vendor/java/ klasöründen
- *      alır (yoksa Maven Central'dan indirir); SHA-1 özeti sabittir (java/lib/).
- *   2. JDBC köprüsünü derleyip java/dist/tukaka-jdbc-bridge.jar üretir
- *      (JDK gerekir; çıktı Java 11+ ile çalışır).
- *   3. Bu bilgisayar için gömülü JRE'yi (vendor/jre) java/jre altına açar;
- *      geliştirmede de servis paketlenmiş uygulamadaki Java 21 ile çalışır.
- *      Çalıştırmak için JDK/JRE kurulu olması gerekmez, yalnızca derlemek için.
+ *   1. Takes the JTOpen (jt400.jar) JDBC driver from vendor/java/ (or downloads
+ *      it from Maven Central); its SHA-1 checksum is pinned (java/lib/).
+ *   2. Compiles the JDBC bridge into java/dist/tukaka-jdbc-bridge.jar
+ *      (requires a JDK; the output runs on Java 11+).
+ *   3. Extracts the bundled JRE for this machine (vendor/jre) into java/jre, so
+ *      development uses the same Java 21 as the packaged app. A JDK/JRE is
+ *      only needed for compiling, not for running.
  *
- * Kullanım:
- *   node scripts/build-java.mjs           # sürücü + köprü
- *   node scripts/build-java.mjs --test    # ayrıca testler için sqlite-jdbc
+ * Usage:
+ *   node scripts/build-java.mjs           # driver + bridge
+ *   node scripts/build-java.mjs --test    # also sqlite-jdbc for tests
  *
- * JDK şu sırayla aranır: JAVA_HOME, macOS java_home, PATH.
+ * The JDK is searched in this order: JAVA_HOME, macOS java_home, PATH.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -40,13 +40,13 @@ const sourceDir = path.join(javaDir, 'src');
 const args = new Set(process.argv.slice(2));
 
 const repoRoot = path.resolve(serviceDir, '../..');
-/** Projeye gömülü jar'lar (Maven Central'a erişim gerekmesin diye). */
+/** Jars vendored in the repository (no Maven Central access needed). */
 const vendorJavaDir = path.join(repoRoot, 'vendor/java');
 const jreDir = path.join(javaDir, 'jre');
 
 /**
- * Sürüm ve SHA-1 sabitlenir; güncellemek için burayı değiştirin ve yeni jar'ı
- * vendor/java/<artifact>-<sürüm>.jar olarak ekleyin.
+ * Version and SHA-1 are pinned; to update, change them here and add the new jar
+ * as vendor/java/<artifact>-<version>.jar.
  */
 const DEPENDENCIES = [
   {
@@ -75,7 +75,7 @@ async function fetchVerified({ group, artifact, version, sha1: pinned, dir, file
     return;
   }
 
-  // Projeye gömülü kopya (internet gerekmez).
+  // Vendored copy (no internet needed).
   const vendored = path.join(vendorJavaDir, `${artifact}-${version}.jar`);
   if (pinned && existsSync(vendored)) {
     const data = readFileSync(vendored);
@@ -121,7 +121,7 @@ function findJdk() {
     try {
       candidates.push(execFileSync('/usr/libexec/java_home', ['-v', '11+'], { encoding: 'utf8' }).trim());
     } catch {
-      // java_home bulunamadı.
+      // java_home not found.
     }
   }
 
@@ -132,9 +132,9 @@ function findJdk() {
     if (existsSync(javac)) return { javac, jar: path.join(home, 'bin', `jar${exe}`) };
   }
 
-  // PATH'te olabilir. Windows'ta Oracle kurulumu PATH'e yalnızca java/javac
-  // kısayollarını koyar (Common Files\Oracle\Java\javapath), jar'ı koymaz; bu
-  // yüzden javac'ın çalıştığı JDK'nın klasörü sorulup jar oradan alınır.
+  // May be on PATH. On Windows the Oracle installer only puts java/javac
+  // shortcuts on PATH (Common Files\Oracle\Java\javapath), not jar, so the JDK
+  // folder javac runs from is queried and jar is taken from there.
   try {
     execFileSync(`javac${exe}`, ['-version'], { stdio: 'ignore' });
   } catch {
@@ -147,9 +147,9 @@ function findJdk() {
   return { javac: `javac${exe}`, jar: jar && existsSync(jar) ? jar : `jar${exe}` };
 }
 
-/** javac'ın kullandığı JDK klasörü (java.home); bulunamazsa null. */
+/** JDK folder (java.home) used by javac, or null if not found. */
 function javacHome(javac) {
-  // -XshowSettings çıktısı stderr'e yazılır; ikisi birlikte okunur.
+  // -XshowSettings writes to stderr; both streams are read.
   const result = spawnSync(javac, ['-J-XshowSettings:properties', '-version'], {
     encoding: 'utf8',
   });
@@ -203,9 +203,9 @@ for (const dependency of dependencies) {
 compileBridge();
 
 /**
- * Bu bilgisayar için gömülü JRE'yi java/jre altına açar. Arşiv vendor/jre'de
- * yoksa (ör. kilitte olup projeye eklenmemiş bir platform) atlanır ve servis
- * JAVA_HOME / PATH'teki Java'yı kullanır.
+ * Extracts the bundled JRE for this machine into java/jre. If the archive is
+ * not in vendor/jre (e.g. a locked platform that was not vendored), this step
+ * is skipped and the service uses Java from JAVA_HOME / PATH.
  */
 async function prepareDevJre() {
   let lock;

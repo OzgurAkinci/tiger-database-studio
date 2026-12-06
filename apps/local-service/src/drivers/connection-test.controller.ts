@@ -47,7 +47,7 @@ export class ConnectionTestController {
     private readonly transfer: TableTransferService,
   ) {}
 
-  /** Activity Monitor: veritabanındaki oturumlar, sorgular ve kilit beklemeleri. */
+  /** Activity Monitor: sessions, queries and lock waits in the database. */
   @Get(':id/activity')
   getActivity(@Param('id', ParseUUIDPipe) id: string) {
     return this.activity.list(id);
@@ -87,7 +87,7 @@ export class ConnectionTestController {
     return this.sessions.rollback(sessionId, id);
   }
 
-  /** Oturumu kapatır (commit edilmemiş değişiklikler geri alınır). */
+  /** Closes the session (uncommitted changes are rolled back). */
   @Delete(':id/transactions/:sessionId')
   endTransaction(
     @Param('id', ParseUUIDPipe) id: string,
@@ -110,8 +110,8 @@ export class ConnectionTestController {
   }
 
   /**
-   * Betiği ifade ifade çalıştırır. Yanıt NDJSON akışıdır (her satır bir
-   * ScriptEvent); istemci bağlantıyı keserse betik durdurulur.
+   * Runs a script statement by statement. The response is an NDJSON stream (one
+   * ScriptEvent per line); the script stops if the client disconnects.
    */
   @Post(':id/script')
   async executeScript(
@@ -119,7 +119,7 @@ export class ConnectionTestController {
     @Body() dto: ExecuteScriptDto,
     @Res() res: Response,
   ): Promise<void> {
-    // Bağlantı / doğrulama hataları akış başlamadan normal yanıt olarak döner.
+    // Connection and validation errors are returned as a normal response before streaming starts.
     const script = await this.scriptRunner.prepare(id, dto);
 
     const abort = new AbortController();
@@ -135,7 +135,7 @@ export class ConnectionTestController {
     const emit = (event: ScriptEvent): Promise<void> | void => {
       if (res.destroyed || res.writableEnded) return;
       if (res.write(`${JSON.stringify(event)}\n`)) return;
-      // Tampon doldu: istemci okuyana kadar bekle.
+      // Buffer full: wait until the client reads.
       return new Promise<void>((resolve) => {
         const done = () => {
           res.off('drain', done);
@@ -224,7 +224,7 @@ export class ConnectionTestController {
     return this.schemaObjects.applyChanges(id, schema, table, dto);
   }
 
-  /** CSV / Excel içe aktarma: bir parça satırı tabloya ekler. */
+  /** CSV / Excel import: inserts one chunk of rows into the table. */
   @Post(':id/schemas/:schema/tables/:table/import')
   importRows(
     @Param('id', ParseUUIDPipe) id: string,
@@ -235,7 +235,7 @@ export class ConnectionTestController {
     return this.transfer.importRows(id, schema, table, dto);
   }
 
-  /** Büyük dışa aktarma: tablonun ya da sorgunun bir sayfası. */
+  /** Large export: one page of a table or query. */
   @Post(':id/export-page')
   exportPage(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ExportPageDto) {
     return this.transfer.exportPage(id, dto);

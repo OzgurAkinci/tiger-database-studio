@@ -1,17 +1,17 @@
 #!/usr/bin/env node
 /**
- * Geliştirme servisi başlatıcısı (Electron geliştirme modunda bunu çalıştırır).
+ * Development service launcher (run by Electron in development mode).
  *
- * `nest start --watch` servisi kapandıktan sonra da dosya değişikliklerini
- * beklemeye devam eder; Electron zorla kapanırsa (çökme, görev yöneticisi,
- * terminal) izleyici ve ona bağlı süreçler yetim kalırdı. Bu betik:
+ * `nest start --watch` keeps watching for file changes after the service
+ * exits; if Electron is killed (crash, task manager, terminal) the watcher and
+ * its children would be orphaned. This script:
  *
- * - nest izleyicisini kabuk/pnpm olmadan doğrudan başlatır,
- * - TUKAKA_PARENT_PID (Electron) kapanınca servise düzgün kapanması için kısa
- *   süre tanır, sonra izleyicinin tüm süreç ağacını kapatır ve çıkar,
- * - SIGINT/SIGTERM ile de aynısını yapar.
+ * - starts the nest watcher directly, without a shell or pnpm,
+ * - when TUKAKA_PARENT_PID (Electron) exits, gives the service a moment to
+ *   shut down gracefully, then kills the watcher's process tree and exits,
+ * - does the same on SIGINT/SIGTERM.
  *
- * Servisin kendisi de aynı ebeveyni izler ve düzgünce kapanır (src/lifecycle.ts).
+ * The service also watches the same parent and shuts down gracefully (src/lifecycle.ts).
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -22,14 +22,14 @@ const serviceDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '.
 const require = createRequire(path.join(serviceDir, 'package.json'));
 const nestCli = require.resolve('@nestjs/cli/bin/nest.js');
 
-/** Ebeveyn kapanınca servisin kendi düzgün kapanışı için tanınan süre. */
+/** Time given to the service for its own graceful shutdown after the parent exits. */
 const GRACE_MS = 4_000;
 
 const child = spawn(process.execPath, [nestCli, 'start', '--watch'], {
   cwd: serviceDir,
   stdio: 'inherit',
   windowsHide: true,
-  // POSIX: ayrı süreç grubu, böylece tamamı tek sinyalle kapatılır.
+  // POSIX: separate process group, so the whole tree stops with one signal.
   detached: process.platform !== 'win32',
   env: process.env,
 });
@@ -64,7 +64,7 @@ function stop(reason, graceMs) {
     process.exit(0);
   }, graceMs).unref();
 
-  // Ağaç erken kapanırsa beklemeden çık.
+  // Exit right away if the tree stops early.
   child.once('exit', () => process.exit(0));
 }
 
@@ -76,7 +76,7 @@ for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
   process.on(signal, () => stop(signal, GRACE_MS));
 }
 
-// Ebeveyn (Electron) bekçisi.
+// Parent (Electron) watchdog.
 const parentPid = Number(process.env.TUKAKA_PARENT_PID);
 
 if (Number.isInteger(parentPid) && parentPid > 0) {

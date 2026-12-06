@@ -22,9 +22,9 @@ import Modal, { inputClass, labelClass, primaryButtonClass, secondaryButtonClass
 interface DriversDialogProps {
   drivers: JdbcDriver[];
   onClose: () => void;
-  /** Listeyi yeniden yükler (sürücü eklendi/değişti/silindi). */
+  /** Reloads the list (a driver was added, changed or deleted). */
   onChanged: () => Promise<void> | void;
-  /** Açılınca bu tip için yeni sürücü formu gösterilir. */
+  /** When opened, shows the new driver form for this type. */
   initialDbType?: DatabaseType;
 }
 
@@ -89,14 +89,14 @@ export default function DriversDialog({
   const [filter, setFilter] = useState('');
 
   const [source, setSource] = useState<Source>('maven');
-  /** Önerilen artifact'ın sürümleri (tip değişince otomatik yüklenir). */
+  /** Versions of the recommended artifact (loaded automatically when the type changes). */
   const [autoVersions, setAutoVersions] = useState<{
     key: string;
     versions: string[];
     error: string | null;
   } | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
-  /** "Use another Maven artifact" için elle yüklenen sürümler. */
+  /** Versions loaded manually for "Use another Maven artifact". */
   const [manualVersions, setManualVersions] = useState<string[]>([]);
   const [manualLoading, setManualLoading] = useState(false);
   const [manualError, setManualError] = useState<string | null>(null);
@@ -122,7 +122,7 @@ export default function DriversDialog({
       .presets()
       .then((list) => {
         setPresets(list);
-        // Yeni sürücü formunu önerilen değerlerle doldur.
+        // Fill the new driver form with the recommended values.
         setForm((current) =>
           selectedId === 'new' && current.urlTemplate === 'jdbc:'
             ? newForm(current.dbType, list.find((item) => item.dbType === current.dbType))
@@ -130,14 +130,14 @@ export default function DriversDialog({
         );
       })
       .catch(() => undefined);
-    // Yalnızca açılışta.
+    // On open only.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const autoMode = source === 'maven' && !customArtifact;
   const autoKey = `${form.dbType}#${reloadToken}`;
 
-  // Önerilen sürücünün sürümleri: tip değişince ya da yenileyince yüklenir.
+  // Versions of the recommended driver: loaded when the type changes or on refresh.
   useEffect(() => {
     if (!autoMode) return;
 
@@ -269,7 +269,7 @@ export default function DriversDialog({
         description: form.description.trim() || null,
       });
 
-      // Dosyalar eklenemezse tanım kalır; kullanıcı düzenleyip yeniden deneyebilir.
+      // If the files cannot be added, the definition stays so the user can edit and retry.
       setSelectedId(driver.id);
 
       try {
@@ -435,7 +435,7 @@ export default function DriversDialog({
       }
     >
       <div className="flex h-[min(640px,70vh)] min-h-0">
-        {/* Sürücü listesi */}
+        {/* Driver list */}
         <div className="flex w-[280px] shrink-0 flex-col border-r border-(--c-2b303b)">
           <div className="flex items-center gap-2 p-3">
             <div className="flex h-8 flex-1 items-center gap-2 rounded-md border border-(--c-303541) bg-(--c-111318) px-2.5">
@@ -516,7 +516,7 @@ export default function DriversDialog({
           </div>
         </div>
 
-        {/* Tanım */}
+        {/* Definition */}
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
           {error && (
             <div className="whitespace-pre-wrap rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">
@@ -645,7 +645,7 @@ export default function DriversDialog({
             />
           </div>
 
-          {/* Dosyalar */}
+          {/* Files */}
           <div className="rounded-md border border-(--c-2b303b)">
             <div className="flex items-center justify-between border-b border-(--c-2b303b) px-3 py-2.5">
               <span className="text-xs font-medium text-(--c-d5d8df)">Driver Files</span>

@@ -15,12 +15,12 @@ contextBridge.exposeInMainWorld('desktopAPI', {
   platform: process.platform,
   sessionToken: readArgument('tukaka-session-token'),
   serviceUrl: readArgument('tukaka-service-url'),
-  /** kind: 'sqlite' | 'sqlite-new' | 'ssh-key'; vazgeçilirse null döner. */
+  /** kind: 'sqlite' | 'sqlite-new' | 'ssh-key'; returns null if cancelled. */
   selectFile: (kind) => ipcRenderer.invoke('tukaka:select-file', kind),
-  /** Menüden pencere komutu (copy, reload, zoomIn, minimize, quit …). */
+  /** Window command from the menu (copy, reload, zoomIn, minimize, quit …). */
   windowCommand: (command) => ipcRenderer.invoke('tukaka:window-command', command),
-  /** Başlık çubuğu düğmelerinin renklerini temaya uydurur. */
+  /** Matches the title bar button colors to the theme. */
   setTheme: (theme) => ipcRenderer.send('tukaka:set-theme', theme),
-  /** Electron süreçlerinin bellek kullanımı. */
+  /** Memory usage of the Electron processes. */
   memory: () => ipcRenderer.invoke('tukaka:memory'),
 });

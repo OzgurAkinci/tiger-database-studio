@@ -22,7 +22,7 @@ interface SavedQueryRow {
   updated_at: string;
 }
 
-/** Var olmayan bir bağlantıya referans verilirse 400 döndür. */
+/** Returns 400 when a nonexistent connection is referenced. */
 function rethrowForeignKey(error: unknown): never {
   if ((error as { code?: string }).code === 'SQLITE_CONSTRAINT_FOREIGNKEY') {
     throw new BadRequestException('Connection not found.');

@@ -2,19 +2,19 @@ import type { INestApplication } from '@nestjs/common';
 import { Logger } from '@nestjs/common';
 
 /**
- * Servisin yaşam döngüsü: tek bir düzgün kapanış yolu.
+ * Service lifecycle: a single graceful shutdown path.
  *
- * Servis şu durumlarda kapanır ve her durumda aynı adımları izler
- * (`app.close()`: veritabanı havuzları, SSH tünelleri, Java köprüsü ve
- * studio.sqlite kapatılır, HTTP portu serbest bırakılır):
+ * The service shuts down in the following cases, always with the same steps
+ * (`app.close()`: database pools, SSH tunnels, the Java bridge and
+ * studio.sqlite are closed and the HTTP port is released):
  *
- * - Electron kapanış isteği gönderir (`POST /internal/shutdown` ya da
- *   utilityProcess mesajı).
- * - SIGINT / SIGTERM / SIGHUP / SIGBREAK (terminalde Ctrl+C).
- * - Ebeveyn süreç (Electron) artık yoksa: Electron çökse ya da zorla
- *   kapatılsa bile servis yetim kalıp portu tutmaz.
+ * - Electron sends a shutdown request (`POST /internal/shutdown` or a
+ *   utilityProcess message).
+ * - SIGINT / SIGTERM / SIGHUP / SIGBREAK (Ctrl+C in a terminal).
+ * - The parent process (Electron) is gone: even if Electron crashes or is
+ *   killed, the service is not orphaned holding the port.
  *
- * Kapanış belirli sürede bitmezse süreç zorla sonlandırılır.
+ * If shutdown does not finish in time, the process is terminated forcibly.
  */
 
 const FORCE_EXIT_AFTER_MS = 5_000;
@@ -30,7 +30,7 @@ export function shutdown(reason: string, exitCode = 0): Promise<void> {
 
   logger.log(`Shutting down (${reason})...`);
 
-  // Kapanış takılırsa (ör. yanıt vermeyen bir veritabanı) yine de çık.
+  // Exit anyway if shutdown hangs (e.g. an unresponsive database).
   const force = setTimeout(() => {
     logger.warn('Graceful shutdown timed out; exiting.');
     process.exit(exitCode || 1);
@@ -52,13 +52,13 @@ export function shutdown(reason: string, exitCode = 0): Promise<void> {
   return shuttingDown;
 }
 
-/** Ebeveyn süreç hâlâ çalışıyor mu? (sinyal 0 yalnızca varlığı sınar) */
+/** Whether the parent process is still running (signal 0 only tests existence). */
 function isAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
     return true;
   } catch (error) {
-    // EPERM: süreç var ama başka kullanıcıya ait.
+    // EPERM: the process exists but belongs to another user.
     return (error as NodeJS.ErrnoException).code === 'EPERM';
   }
 }
@@ -68,21 +68,21 @@ interface ParentPort {
 }
 
 /**
- * Kapanış tetikleyicilerini kurar. `app.listen` öncesinde çağrılmalıdır ki
- * başlarken gelen Ctrl+C de düzgün işlensin.
+ * Installs the shutdown triggers. Must be called before `app.listen` so that a
+ * Ctrl+C during startup is handled gracefully too.
  */
 export function installLifecycle(nestApp: INestApplication, parentPort?: ParentPort): void {
   app = nestApp;
 
   const signals: NodeJS.Signals[] = ['SIGINT', 'SIGTERM', 'SIGHUP'];
-  // Windows'ta Ctrl+Break.
+  // Ctrl+Break on Windows.
   if (process.platform === 'win32') signals.push('SIGBREAK');
 
   for (const signal of signals) {
     process.once(signal, () => void shutdown(signal));
   }
 
-  // Electron utilityProcess (paketlenmiş uygulama) kapanış mesajı.
+  // Shutdown message from Electron's utilityProcess (packaged app).
   parentPort?.on('message', (event) => {
     const message = (event?.data ?? event) as { type?: string } | undefined;
     if (message?.type === 'shutdown') void shutdown('requested by the app');
@@ -97,7 +97,7 @@ export function installLifecycle(nestApp: INestApplication, parentPort?: ParentP
         void shutdown(`parent process ${parentPid} exited`);
       }
     }, PARENT_CHECK_INTERVAL_MS);
-    // Zamanlayıcı tek başına süreci ayakta tutmasın.
+    // The timer alone must not keep the process alive.
     timer.unref();
   }
 }

@@ -4,7 +4,7 @@ import type { QueryHistoryEntry } from '@tukaka/contracts';
 
 import { DatabaseService } from '../database/database.service';
 
-/** Tutulacak en fazla geçmiş kaydı; eskiler otomatik silinir. */
+/** Maximum number of history entries kept; older ones are deleted automatically. */
 export const MAX_HISTORY_ENTRIES = 2000;
 
 interface HistoryRow {
@@ -49,12 +49,12 @@ function toEntry(row: HistoryRow): QueryHistoryEntry {
   };
 }
 
-/** LIKE desenindeki özel karakterleri `!` ile kaçırır. */
+/** Escapes LIKE pattern characters with `!`. */
 export function escapeLike(value: string): string {
   return value.replace(/[!%_]/g, (character) => `!${character}`);
 }
 
-/** Geçmişte saklanan SQL'in üst sınırı; büyük betikler kırpılır. */
+/** Size limit for SQL stored in history; large scripts are truncated. */
 export const MAX_HISTORY_SQL_LENGTH = 100_000;
 
 export function clipHistorySql(sql: string): string {

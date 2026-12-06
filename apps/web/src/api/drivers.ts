@@ -41,7 +41,7 @@ export const driversApi = {
   download: (id: string, payload: DownloadDriverPayload) =>
     request<JdbcDriver>(`/drivers/${id}/download`, { method: 'POST', ...jsonBody(payload) }),
 
-  /** Jar'ı ham bayt olarak yükler. */
+  /** Uploads a jar as raw bytes. */
   uploadFile: (id: string, file: File) =>
     request<JdbcDriver>(`/drivers/${id}/files?name=${enc(file.name)}`, {
       method: 'POST',

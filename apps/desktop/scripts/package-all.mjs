@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 /**
- * `pnpm package:all`: bu makinede üretilebilen tüm masaüstü paketleri.
+ * `pnpm package:all`: every desktop package this machine can build.
  *
- *   macOS'ta:          macOS (bu makinenin mimarisi) + Windows x64
- *   Windows / Linux'ta: yalnızca Windows x64. macOS paketi (dmg/.app) yalnızca
- *                      macOS'ta oluşturulabilir (electron-builder kısıtı); bu
- *                      adım bir uyarıyla atlanır.
+ *   On macOS:          macOS (this machine's architecture) + Windows x64
+ *   On Windows/Linux:  Windows x64 only. macOS packages (dmg/.app) can only be
+ *                      built on macOS (electron-builder limitation); that step
+ *                      is skipped with a warning.
  *
- * Ek argümanlar (ör. --no-jre) her adıma aynen iletilir.
+ * Extra arguments (e.g. --no-jre) are passed to every step.
  */
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
@@ -22,7 +22,7 @@ const run = (args) =>
 try {
   if (process.platform === 'darwin') {
     run(['--clean', '--mac']);
-    // Web/servis derlemesi macOS adımında yapıldı.
+    // The web/service build already ran in the macOS step.
     run(['--win', '--x64', '--skip-build']);
   } else {
     console.warn(
@@ -33,6 +33,6 @@ try {
     run(['--clean', '--win', '--x64']);
   }
 } catch {
-  // package.mjs hatayı zaten yazdırdı.
+  // package.mjs has already printed the error.
   process.exit(1);
 }

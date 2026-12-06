@@ -25,7 +25,7 @@ describe('decodeSqlBytes', () => {
   });
 
   it('falls back to Windows-1254 for Turkish text that is not UTF-8', () => {
-    // "Şişli" Windows-1254'te: DE 69 FE 6C 69
+    // "Şişli" in Windows-1254: DE 69 FE 6C 69
     const bytes = new Uint8Array([...utf8("SELECT '"), 0xde, 0x69, 0xfe, 0x6c, 0x69, ...utf8("';")]);
     assert.deepEqual(decodeSqlBytes(bytes), { text: "SELECT 'Şişli';", encoding: 'Windows-1254' });
   });

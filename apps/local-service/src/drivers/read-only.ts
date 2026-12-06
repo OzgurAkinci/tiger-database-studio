@@ -3,17 +3,17 @@ import { ForbiddenException } from '@nestjs/common';
 import { parseOptions, type ConnectionProfile } from '../connections/connections.service';
 
 /**
- * Salt okunur bağlantı denetimi: yalnızca veri okuyan ifadelere izin verilir.
+ * Read-only connection check: only statements that read data are allowed.
  *
- * İzin listesi yaklaşımı kullanılır: ifade SELECT, WITH, VALUES, TABLE, SHOW,
- * DESCRIBE, EXPLAIN ya da (atamasız) PRAGMA ile başlamalıdır. Ayrıca ifadenin
- * herhangi bir yerinde INSERT / UPDATE / DELETE / MERGE geçmemelidir (ör.
- * PostgreSQL'de veri değiştiren CTE, `EXPLAIN ANALYZE DELETE …`, `SELECT … FOR
- * UPDATE`) ve ana sorgu düzeyinde INTO olmamalıdır (`SELECT … INTO yeni_tablo`).
- * Dizge, tırnaklı ad ve yorumların içi dikkate alınmaz.
+ * An allow list is used: a statement must start with SELECT, WITH, VALUES,
+ * TABLE, SHOW, DESCRIBE, EXPLAIN or PRAGMA (without assignment). In addition it
+ * must not contain INSERT / UPDATE / DELETE / MERGE anywhere (e.g. data-modifying
+ * CTEs in PostgreSQL, `EXPLAIN ANALYZE DELETE …`, `SELECT … FOR UPDATE`), and
+ * the main query must not use INTO (`SELECT … INTO new_table`). The contents of
+ * strings, quoted identifiers and comments are ignored.
  *
- * Sınır: SELECT içinden çağrılan ve yan etkisi olan fonksiyonlar (ör. bir
- * sekansı ilerleten `nextval`) metinden anlaşılamaz.
+ * Limitation: functions with side effects called from a SELECT (e.g. `nextval`,
+ * which advances a sequence) cannot be detected from the text.
  */
 
 const READ_STATEMENTS = new Set([
@@ -35,7 +35,7 @@ type Token =
   | { type: 'word'; text: string }
   | { type: 'punct'; text: string };
 
-/** Yorumları, dizgeleri ve tırnaklı adları atlayarak sözcük ve işaretleri çıkarır. */
+/** Extracts words and symbols, skipping comments, strings and quoted identifiers. */
 function tokenize(sql: string): Token[] {
   const tokens: Token[] = [];
   let i = 0;
@@ -70,10 +70,10 @@ function tokenize(sql: string): Token[] {
         }
         i++;
       }
-      // Tırnaklı ad da bir ad sayılır (sözcük değil).
+      // A quoted identifier counts as a name (not a keyword).
       tokens.push({ type: 'punct', text: 'ident' });
     } else if (char === '$') {
-      // PostgreSQL dolar tırnağı: $$…$$ ya da $etiket$…$etiket$.
+      // PostgreSQL dollar quoting: $$…$$ or $tag$…$tag$.
       const tag = /^\$[A-Za-z_]*\$/.exec(sql.slice(i));
       if (tag) {
         const end = sql.indexOf(tag[0], i + tag[0].length);
@@ -110,9 +110,9 @@ function statements(sql: string): Token[][] {
   return result;
 }
 
-/** İfadede yazma varsa nedenini, yoksa null döndürür. */
+/** Returns why the statement writes, or null if it does not. */
 function writeReason(tokens: Token[]): string | null {
-  // `(SELECT …) UNION (SELECT …)` gibi parantezle başlayan sorgular.
+  // Queries starting with a parenthesis, like `(SELECT …) UNION (SELECT …)`.
   const first = tokens.find((token) => token.type === 'word');
   if (!first) return null;
 
@@ -132,8 +132,8 @@ function writeReason(tokens: Token[]): string | null {
     if (WRITE_WORDS.has(token.text)) return `${token.text} is not allowed`;
     if (token.text === 'INTO' && depth === 0) return 'SELECT … INTO is not allowed';
   }
-  // Satır kilidi alan okumalar (`FOR SHARE`, `FOR KEY SHARE`,
-  // `LOCK IN SHARE MODE`): transaction'ı yazma kadar bağlar.
+  // Reads that take row locks (`FOR SHARE`, `FOR KEY SHARE`,
+  // `LOCK IN SHARE MODE`) tie up the transaction like a write.
   const words = tokens.filter((token) => token.type === 'word').map((token) => token.text);
   for (let index = 0; index < words.length - 1; index++) {
     if (words[index] === 'FOR' && (words[index + 1] === 'SHARE' || words[index + 1] === 'KEY')) {
@@ -146,7 +146,7 @@ function writeReason(tokens: Token[]): string | null {
   return null;
 }
 
-/** SQL metnindeki ilk yazma ifadesinin nedeni; hepsi okuma ise null. */
+/** Reason for the first writing statement in the SQL text; null if all statements read. */
 export function findWriteStatement(sql: string): string | null {
   for (const tokens of statements(sql)) {
     const reason = writeReason(tokens);
@@ -159,7 +159,7 @@ export function isReadOnlyConnection(profile: Pick<ConnectionProfile, 'options_j
   return parseOptions(profile.options_json).readOnly === true;
 }
 
-/** Salt okunur bağlantıda yazma içeren SQL'i reddeder. */
+/** Rejects SQL that writes on a read-only connection. */
 export function assertReadOnlySql(profile: Pick<ConnectionProfile, 'options_json'>, sql: string): void {
   if (!isReadOnlyConnection(profile)) return;
   const reason = findWriteStatement(sql);
@@ -170,7 +170,7 @@ export function assertReadOnlySql(profile: Pick<ConnectionProfile, 'options_json
   }
 }
 
-/** Salt okunur bağlantıda veri değiştirmeyi (Data Viewer) reddeder. */
+/** Rejects data changes (Data Viewer) on a read-only connection. */
 export function assertWritable(profile: Pick<ConnectionProfile, 'options_json'>): void {
   if (isReadOnlyConnection(profile)) {
     throw new ForbiddenException('This connection is read-only: table data cannot be changed.');
@@ -178,30 +178,30 @@ export function assertWritable(profile: Pick<ConnectionProfile, 'options_json'>)
 }
 
 const TRANSACTION_END = new Set(['COMMIT', 'ROLLBACK', 'END', 'ABORT']);
-/** Veri değiştirmeyen oturum / transaction komutları. */
+/** Session / transaction commands that do not modify data. */
 const SESSION_COMMANDS = new Set(['BEGIN', 'START', 'SET', 'USE', 'SAVEPOINT', 'RELEASE']);
 const PIN_COMMANDS = new Set(['BEGIN', 'START', 'SAVEPOINT']);
 
 /**
- * Manual transaction modunda bir çalıştırmanın etkisi: SQL'in kendisi COMMIT /
- * ROLLBACK içeriyorsa önceki bekleyen değişiklikler sonlanmış sayılır
- * (`reset`); ardından gelen yazma ifadeleri `writes` ile sayılır.
+ * Effect of a run in manual transaction mode: if the SQL itself contains COMMIT /
+ * ROLLBACK, earlier pending changes are considered finished (`reset`); write
+ * statements after that are counted in `writes`.
  *
- * Yaklaşıktır: örneğin MySQL ve Oracle'da DDL örtük commit yapar ama burada
- * bekleyen değişiklik sayılır (uyarı fazladan gösterilir, eksik değil).
+ * Approximate: for example, DDL commits implicitly in MySQL and Oracle but is
+ * counted as a pending change here (the warning errs on the side of showing).
  */
 export function transactionEffect(sql: string): { reset: boolean; writes: number; pins: boolean } {
   let reset = false;
   let writes = 0;
-  // Kullanıcı transaction'ı kendisi yönetiyor (savepoint, açık BEGIN,
-  // yalıtım düzeyi): commit edilene kadar transaction kendiliğinden bitirilmez.
+  // The user manages the transaction (savepoint, explicit BEGIN,
+  // isolation level): it is not ended automatically until committed.
   let pins = false;
 
   for (const tokens of statements(sql)) {
     const first = tokens.find((token) => token.type === 'word');
     if (!first) continue;
 
-    // `ROLLBACK TO SAVEPOINT x` transaction'ı bitirmez.
+    // `ROLLBACK TO SAVEPOINT x` does not end the transaction.
     const words = tokens.filter((token) => token.type === 'word').map((token) => token.text);
     if (first.text === 'ROLLBACK' && words.includes('TO')) continue;
     if (TRANSACTION_END.has(first.text)) {

@@ -1,13 +1,13 @@
 import type { DatabaseColumn, DatabaseTable } from '@tukaka/contracts';
 
 /**
- * Bağlantı başına şema/tablo/kolon önbelleği. Veriler yalnızca gerektiğinde
- * (ör. `RU920B.` yazılınca o şemanın tabloları) istenir; böylece yüzlerce
- * şemalı sunucularda da tam ve güncel öneri yapılır.
+ * Per-connection schema/table/column cache. Data is requested only when needed
+ * (e.g. the tables of a schema once `RU920B.` is typed), so suggestions stay
+ * complete and current even on servers with hundreds of schemas.
  *
- * - Aynı anda gelen istekler tek isteğe indirgenir.
- * - Başarısız istekler önbelleğe alınmaz.
- * - Girdiler belirli süre sonra tazelenir; bağlantı yenilenince temizlenir.
+ * - Concurrent requests are coalesced into one.
+ * - Failed requests are not cached.
+ * - Entries are refreshed after a while and cleared when the connection is refreshed.
  */
 
 export interface MetadataLoader {
@@ -70,7 +70,7 @@ export class MetadataCache {
 
 const caches = new Map<string, MetadataCache>();
 
-/** Bağlantının önbelleği (yoksa oluşturulur). */
+/** Cache of the connection (created if missing). */
 export function metadataCacheFor(
   connectionId: string,
   createLoader: (connectionId: string) => MetadataLoader,
@@ -83,7 +83,7 @@ export function metadataCacheFor(
   return cache;
 }
 
-/** Bağlantı yenilenince ya da şeması değişince çağrılır. */
+/** Called when the connection is refreshed or its schema changes. */
 export function invalidateMetadataCache(connectionId: string): void {
   caches.get(connectionId)?.clear();
 }

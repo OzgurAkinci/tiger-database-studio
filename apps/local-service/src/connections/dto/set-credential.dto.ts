@@ -7,14 +7,14 @@ import {
 } from 'class-validator';
 
 export class SetCredentialDto {
-  /** Veritabanı şifresi. */
+  /** Database password. */
   @ValidateIf((dto: SetCredentialDto) => dto.password !== undefined || dto.sshSecret === undefined)
   @IsString()
   @IsNotEmpty()
   @MaxLength(1024)
   password?: string;
 
-  /** SSH şifresi ya da özel anahtar parolası. */
+  /** SSH password or private key passphrase. */
   @IsOptional()
   @IsString()
   @IsNotEmpty()

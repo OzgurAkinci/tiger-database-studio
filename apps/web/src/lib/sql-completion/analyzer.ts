@@ -1,52 +1,52 @@
 import { identifierText, tokenize, type Token, type TokenizerOptions } from './tokenizer.ts';
 
 /**
- * İmlecin bulunduğu yerin SQL bağlamını çıkarır: hangi ifade, hangi alt
- * sorgu, hangi cümlecik (SELECT listesi, FROM, WHERE…), imleçten önce
- * yazılmış niteleyici (`şema.` / `takma.`) ve o noktada görünen tablolar
- * (takma adları, CTE'ler ve türetilmiş tablolarla).
+ * Extracts the SQL context at the cursor: the statement, the subquery, the
+ * clause (SELECT list, FROM, WHERE…), the qualifier typed before the cursor
+ * (`schema.` / `alias.`) and the tables visible at that point (with aliases,
+ * CTEs and derived tables).
  */
 
 export interface NamePart {
   text: string;
-  /** Tırnaklı yazılmış ad: büyük/küçük harfe duyarlı eşleşir. */
+  /** Quoted name: matched case-sensitively. */
   quoted: boolean;
 }
 
 export interface TableSource {
-  /** `table`: veritabanı tablosu; `cte`: WITH adı; `derived`: (SELECT …) takma. */
+  /** `table`: database table; `cte`: WITH name; `derived`: (SELECT …) alias. */
   kind: 'table' | 'cte' | 'derived';
   schema: NamePart | null;
   name: NamePart;
   alias: NamePart | null;
-  /** CTE/türetilmiş tablonun bilinen kolonları. */
+  /** Known columns of a CTE/derived table. */
   columns: string[] | null;
 }
 
 /**
- * - `table`: tablo adı bekleniyor (FROM, JOIN, UPDATE, INTO…).
- * - `column`: kolon/ifade bekleniyor (SELECT listesi, WHERE, ON, SET…).
- * - `insert-columns`: `INSERT INTO t (…)` kolon listesi.
- * - `alias`: kullanıcı yeni bir ad yazıyor (`AS …`); öneri yok.
- * - `keyword`: anahtar kelime bekleniyor (ör. tablodan sonra WHERE/JOIN).
+ * - `table`: a table name is expected (FROM, JOIN, UPDATE, INTO…).
+ * - `column`: a column/expression is expected (SELECT list, WHERE, ON, SET…).
+ * - `insert-columns`: the `INSERT INTO t (…)` column list.
+ * - `alias`: the user is typing a new name (`AS …`); no suggestions.
+ * - `keyword`: a keyword is expected (e.g. WHERE/JOIN after a table).
  */
 export type ClauseKind = 'table' | 'column' | 'insert-columns' | 'alias' | 'keyword';
 
 export interface SqlCompletionContext {
-  /** Değiştirilecek aralık (yazılmakta olan adın başı → imleç). */
+  /** Range to replace (start of the name being typed → cursor). */
   from: number;
   to: number;
-  /** Yazılmakta olan adın tırnaksız hali. */
+  /** Unquoted form of the name being typed. */
   prefix: string;
-  /** Ad tırnakla başlatıldıysa açılış karakteri. */
+  /** Opening character if the name starts with a quote. */
   quote: string | null;
-  /** İmleçten önceki niteleyici: `a.b.|` → [a, b]. */
+  /** Qualifier before the cursor: `a.b.|` → [a, b]. */
   qualifier: NamePart[];
   clause: ClauseKind;
-  /** Görünen tablolar; en içteki sorgunun tabloları önce. */
+  /** Visible tables; tables of the innermost query first. */
   tables: TableSource[];
   ctes: TableSource[];
-  /** `INSERT INTO t (…)` hedefi. */
+  /** `INSERT INTO t (…)` target. */
   insertTarget: TableSource | null;
 }
 
@@ -87,7 +87,7 @@ const part = (token: Token): NamePart => ({
   quoted: token.type === 'quoted',
 });
 
-/** Tablo adından sonra takma ad olamayacak kelimeler. */
+/** Words that cannot be an alias after a table name. */
 const NOT_ALIAS = new Set([
   'APPLY', 'ARRAY', 'AS', 'CONNECT', 'CROSS', 'DEFAULT', 'EXCEPT', 'FETCH', 'FINAL', 'FOR',
   'FORCE', 'FROM', 'FULL', 'GROUP', 'HAVING', 'IGNORE', 'INNER', 'INTERSECT', 'INTO', 'JOIN',
@@ -103,7 +103,7 @@ const FROM_LIST_END = new Set([
   'PREWHERE', 'QUALIFY', 'RETURNING', 'SELECT', 'SET', 'UNION', 'VALUES', 'WHERE', 'WINDOW',
 ]);
 
-/** Cümlecik başlatan anahtar kelimeler ve beklenen içerik. */
+/** Clause-starting keywords and the expected content. */
 const CLAUSES: Record<string, 'table-list' | 'table' | 'column' | 'stop'> = {
   SELECT: 'column',
   FROM: 'table-list',
@@ -128,7 +128,7 @@ const CLAUSES: Record<string, 'table-list' | 'table' | 'column' | 'stop'> = {
 };
 
 // ---------------------------------------------------------------------------
-// Parantez ağacı
+// Parenthesis tree
 // ---------------------------------------------------------------------------
 
 function buildTree(tokens: Token[]): Item[] {
@@ -152,7 +152,7 @@ function buildTree(tokens: Token[]): Item[] {
   return root;
 }
 
-/** İmleci içeren grupların dıştan içe listesi. */
+/** Groups containing the cursor, outermost first. */
 function groupPath(items: Item[], pos: number): Group[] {
   const path: Group[] = [];
   let current = items;
@@ -169,17 +169,17 @@ function groupPath(items: Item[], pos: number): Group[] {
 }
 
 // ---------------------------------------------------------------------------
-// Sorgu kapsamı: tablolar, CTE'ler
+// Query scope: tables, CTEs
 // ---------------------------------------------------------------------------
 
 interface ScopeInfo {
   tables: TableSource[];
   ctes: TableSource[];
-  /** `INSERT INTO t (…)`: hedef ve kolon listesi grubu. */
+  /** `INSERT INTO t (…)`: target and column list group. */
   insert: { target: TableSource; columns: Group | null } | null;
 }
 
-/** `a.b.c` zincirini okur; [parçalar, sonraki indeks]. */
+/** Reads an `a.b.c` chain; [parts, next index]. */
 function readChain(items: Item[], start: number): [Token[], number] {
   const parts: Token[] = [];
   let i = start;
@@ -196,7 +196,7 @@ function readChain(items: Item[], start: number): [Token[], number] {
   return [parts, i];
 }
 
-/** İsteğe bağlı `[AS] takma`; [takma, sonraki indeks]. */
+/** Optional `[AS] alias`; [alias, next index]. */
 function readAlias(items: Item[], start: number): [NamePart | null, number] {
   let i = start;
   const explicit = isWord(items[i], 'AS');
@@ -204,7 +204,7 @@ function readAlias(items: Item[], start: number): [NamePart | null, number] {
 
   const candidate = items[i];
   if (isName(candidate) && (candidate.type === 'quoted' || !NOT_ALIAS.has(candidate.text.toUpperCase()))) {
-    // Takma addan sonra gelen kolon listesi: `t AS x(a, b)`.
+    // Column list after an alias: `t AS x(a, b)`.
     const next = isGroup(items[i + 1]) ? i + 2 : i + 1;
     return [part(candidate), next];
   }
@@ -213,8 +213,8 @@ function readAlias(items: Item[], start: number): [NamePart | null, number] {
 }
 
 /**
- * SELECT listesinin ürettiği kolon adları (türetilmiş tablo ve CTE için).
- * `*` içeriyorsa bilinen adlar yine döner.
+ * Column names produced by the SELECT list (for derived tables and CTEs).
+ * Known names are still returned if it contains `*`.
  */
 export function selectListNames(items: Item[]): string[] {
   const start = items.findIndex((item) => isWord(item, 'SELECT'));
@@ -277,7 +277,7 @@ function parseScope(items: Item[]): ScopeInfo {
     });
   };
 
-  /** Tek bir tablo öğesi okur; sonraki indeks. */
+  /** Reads a single table item; returns the next index. */
   const readTableItem = (start: number, keyword: string): number => {
     let i = start;
 
@@ -300,7 +300,7 @@ function parseScope(items: Item[]): ScopeInfo {
         return next;
       }
 
-      // Parantezli birleşim: FROM (a JOIN b ON …)
+      // Parenthesized join: FROM (a JOIN b ON …)
       const inner = parseScope(item.items);
       info.tables.push(...inner.tables);
       return i + 1;
@@ -311,14 +311,14 @@ function parseScope(items: Item[]): ScopeInfo {
 
     if (isGroup(items[afterChain])) {
       if (keyword === 'INTO') {
-        // INSERT INTO t (kolonlar)
+        // INSERT INTO t (columns)
         const [alias] = readAlias(items, afterChain + 1);
         addTable(chain, alias);
         info.insert = { target: info.tables[info.tables.length - 1], columns: items[afterChain] as Group };
         return afterChain + 1;
       }
 
-      // Tablo döndüren fonksiyon: FROM fn(…) x — kolonları bilinmez.
+      // Table-valued function: FROM fn(…) x — columns unknown.
       const [, next] = readAlias(items, afterChain + 1);
       return next;
     }
@@ -333,7 +333,7 @@ function parseScope(items: Item[]): ScopeInfo {
     return next;
   };
 
-  // FROM listesi JOIN'lerden sonra da virgülle sürebilir: FROM a JOIN b ON …, c
+  // The FROM list may continue with commas after JOINs: FROM a JOIN b ON …, c
   let inFromList = false;
 
   for (let i = 0; i < items.length; i++) {
@@ -362,7 +362,7 @@ function parseScope(items: Item[]): ScopeInfo {
     }
 
     if (word === 'USING' && isGroup(items[i + 1]) && !isQueryGroup(items[i + 1] as Group)) {
-      continue; // JOIN … USING (kolonlar)
+      continue; // JOIN … USING (columns)
     }
 
     if (['JOIN', 'UPDATE', 'INTO', 'USING'].includes(word) || (word === 'TABLE' && i > 0)) {
@@ -416,7 +416,7 @@ function readCtes(items: Item[], start: number, ctes: TableSource[]): number {
 }
 
 // ---------------------------------------------------------------------------
-// Cümlecik
+// Clause
 // ---------------------------------------------------------------------------
 
 function clauseAt(items: Item[], anchor: number): ClauseKind {
@@ -431,9 +431,9 @@ function clauseAt(items: Item[], anchor: number): ClauseKind {
     const clause = CLAUSES[word];
     if (!clause) continue;
 
-    // "BY" yalnızca GROUP/ORDER/PARTITION ile cümlecik başlatır.
+    // "BY" starts a clause only with GROUP/ORDER/PARTITION.
     if (word === 'BY' && !isWord(items[i - 1], 'GROUP', 'ORDER')) continue;
-    // TABLE yalnızca TRUNCATE/ALTER/LOCK/DROP … TABLE ya da `TABLE t` ifadesinde.
+    // TABLE only in TRUNCATE/ALTER/LOCK/DROP … TABLE or the `TABLE t` statement.
     if (word === 'TABLE' && i > 0 && !isWord(items[i - 1], 'TRUNCATE', 'ALTER', 'LOCK', 'DROP', 'ANALYZE')) {
       continue;
     }
@@ -441,7 +441,7 @@ function clauseAt(items: Item[], anchor: number): ClauseKind {
     if (clause === 'column') return 'column';
     if (clause === 'stop') return 'keyword';
 
-    // Tablo adı yeri: anahtar kelimeden hemen sonra ya da FROM listesinde virgülden sonra.
+    // Table name position: right after the keyword or after a comma in the FROM list.
     const between = items.slice(i + 1, anchor);
     const onlyModifiers = between.every((entry) => isWord(entry, 'LATERAL', 'ONLY'));
     if (onlyModifiers) return 'table';
@@ -453,13 +453,13 @@ function clauseAt(items: Item[], anchor: number): ClauseKind {
 }
 
 // ---------------------------------------------------------------------------
-// Ana giriş
+// Main entry
 // ---------------------------------------------------------------------------
 
 function insideToken(token: Token, pos: number): boolean {
   if (token.from >= pos) return false;
   if (pos < token.to) return true;
-  // Kapanmamış dizge/yorum ya da satır sonuna kadar süren satır yorumu.
+  // Unclosed string/comment, or a line comment running to the end of the line.
   return pos === token.to && (token.unterminated === true || (token.type === 'comment' && !token.text.startsWith('/*')));
 }
 
@@ -474,7 +474,7 @@ export function analyzeSql(
   if (current && (current.type === 'string' || current.type === 'comment')) return null;
   if (current && (current.type === 'number' || current.type === 'param')) return null;
 
-  // Yazılmakta olan ad: imleçte biten ya da imleci içeren ad.
+  // Name being typed: the name ending at or containing the cursor.
   const partial =
     tokens.find(
       (token) =>
@@ -483,7 +483,7 @@ export function analyzeSql(
 
   const significant = tokens.filter((token) => token.type !== 'space' && token.type !== 'comment');
 
-  // İfade sınırları (`;`).
+  // Statement boundaries (`;`).
   let statementStart = 0;
   let statementEnd = significant.length;
   for (let i = 0; i < significant.length; i++) {
@@ -498,7 +498,7 @@ export function analyzeSql(
 
   const statement = significant.slice(statementStart, statementEnd);
 
-  // Niteleyici: imleçten (ya da yazılan addan) hemen önceki `ad.` zinciri.
+  // Qualifier: the `name.` chain right before the cursor (or the typed name).
   const qualifierTokens: Token[] = [];
   let chainStart = partial ? partial.from : pos;
   let index = statement.findIndex((token) => token.from >= chainStart);
@@ -514,7 +514,7 @@ export function analyzeSql(
     index -= 2;
   }
 
-  // Yazılan ad ve niteleyici dışındaki sözcüklerden kapsam ağacı.
+  // Scope tree from the tokens other than the typed name and qualifier.
   const tree = buildTree(statement);
   const path = groupPath(tree, pos);
 
@@ -522,7 +522,7 @@ export function analyzeSql(
   const innermost = scopes[scopes.length - 1];
   const innermostGroup = [...path].reverse().find(isQueryGroup) ?? null;
 
-  // Kapsam içinde imlecin bulunduğu öğe: alt grup ya da zincirin başı.
+  // Item containing the cursor within the scope: a subgroup or the head of a chain.
   const childGroup = innermostGroup
     ? path[path.indexOf(innermostGroup) + 1]
     : path[0];
@@ -532,7 +532,7 @@ export function analyzeSql(
     : innermost.findIndex((item) => itemFrom(item) >= chainStart);
   if (anchor === -1) anchor = innermost.length;
 
-  // Kapsamlar dıştan içe; görünür tablolar içten dışa.
+  // Scopes outermost first; visible tables innermost first.
   const parsed = scopes.map(parseScope);
   const ctes = parsed.flatMap((scope) => scope.ctes);
   const tables = [...parsed].reverse().flatMap((scope) => scope.tables);
@@ -548,7 +548,7 @@ export function analyzeSql(
 
   let clause = clauseAt(innermost, anchor);
 
-  // İmleç kapsamın bir alt grubundaysa (fonksiyon argümanları, IN listesi…).
+  // If the cursor is in a subgroup of the scope (function arguments, IN list…).
   const innermostScope = parsed[parsed.length - 1];
   let insertTarget: TableSource | null = null;
 
@@ -559,7 +559,7 @@ export function analyzeSql(
     } else if (isWord(innermost[anchor - 1], 'USING')) {
       clause = 'column';
     } else if (clause === 'table' || clause === 'keyword') {
-      // `FROM fn(|)` gibi: argümanlar kolon/ifade.
+      // As in `FROM fn(|)`: the arguments are columns/expressions.
       clause = clause === 'table' ? 'keyword' : clause;
     } else if (clause === 'alias') {
       clause = 'column';
@@ -582,7 +582,7 @@ export function analyzeSql(
   };
 }
 
-/** Yazılan ad ile tanımlı adı karşılaştırır (tırnaksızsa harf duyarsız). */
+/** Compares a typed name with a defined name (case-insensitive if unquoted). */
 export function sameName(a: NamePart, b: NamePart): boolean {
   if (a.text === b.text) return true;
   if (a.quoted && b.quoted) return false;

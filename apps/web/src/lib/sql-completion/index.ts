@@ -12,7 +12,7 @@ const apiLoader = (connectionId: string): MetadataLoader => ({
     (await connectionsApi.getColumns(connectionId, schema, table)).columns,
 });
 
-/** Bağlantının otomatik tamamlama meta veri önbelleği. */
+/** Autocompletion metadata cache of the connection. */
 export function connectionMetadata(connectionId: string) {
   return metadataCacheFor(connectionId, apiLoader);
 }

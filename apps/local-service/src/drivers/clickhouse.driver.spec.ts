@@ -14,8 +14,8 @@ interface Captured {
 }
 
 /**
- * ClickHouse HTTP arayüzünü taklit eden sunucu: SELECT'lere JSON döner,
- * diğer ifadelere boş gövde ve özet başlığı döner.
+ * Fake ClickHouse HTTP server: returns JSON for SELECTs and an empty body with
+ * a summary header for other statements.
  */
 function startFakeClickHouse(captured: Captured[]) {
   return http.createServer((request, response) => {

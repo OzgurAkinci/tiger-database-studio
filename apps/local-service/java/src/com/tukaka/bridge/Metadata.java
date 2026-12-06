@@ -13,11 +13,11 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Genel JDBC sürücüleri için DatabaseMetaData tabanlı gezgin işlemleri.
+ * DatabaseMetaData-based explorer operations for generic JDBC drivers.
  *
- * Veritabanına göre "şema" kavramı JDBC'de şema (PostgreSQL, SQL Server,
- * Oracle) ya da katalog (MySQL, MariaDB) olabilir; hiçbiri yoksa (SQLite) tek
- * bir "main" şeması gösterilir.
+ * Depending on the database, a "schema" is a JDBC schema (PostgreSQL, SQL
+ * Server, Oracle) or a catalog (MySQL, MariaDB); when neither exists (SQLite)
+ * a single "main" schema is shown.
  */
 final class Metadata {
     static final String SCHEMA_MODE = "schema";
@@ -25,7 +25,7 @@ final class Metadata {
     static final String NONE_MODE = "none";
     static final String DEFAULT_SCHEMA = "main";
 
-    /** Şema genelinde yabancı anahtar okunacak en fazla tablo. */
+    /** Maximum number of tables whose foreign keys are read for a whole schema. */
     private static final int MAX_FK_TABLES = 500;
 
     private Metadata() {}
@@ -92,12 +92,12 @@ final class Metadata {
         try (ResultSet rs = md.getSchemas()) {
             if (rs.next()) return SCHEMA_MODE;
         } catch (SQLException ignored) {
-            // Bazı sürücüler şemaları desteklemez.
+            // Some drivers do not support schemas.
         }
         try (ResultSet rs = md.getCatalogs()) {
             if (rs.next()) return CATALOG_MODE;
         } catch (SQLException ignored) {
-            // Katalog da yok.
+            // No catalogs either.
         }
         return NONE_MODE;
     }
@@ -107,7 +107,7 @@ final class Metadata {
             if (SCHEMA_MODE.equals(mode)) return connection.getSchema();
             if (CATALOG_MODE.equals(mode)) return connection.getCatalog();
         } catch (SQLException | AbstractMethodError ignored) {
-            // Eski sürücüler getSchema()'yı desteklemez.
+            // Older drivers do not support getSchema().
         }
         return NONE_MODE.equals(mode) ? DEFAULT_SCHEMA : null;
     }
@@ -136,7 +136,7 @@ final class Metadata {
         try (ResultSet rs = md.getTables(catalog, schema, "%", null)) {
             while (rs.next()) {
                 String type = String.valueOf(rs.getString("TABLE_TYPE")).toUpperCase(Locale.ROOT);
-                // Sistem tabloları, eşanlamlılar, indeksler vb. gösterilmez.
+                // System tables, synonyms, indexes etc. are not shown.
                 boolean view = type.contains("VIEW");
                 if (!view && !type.equals("TABLE") && !type.equals("BASE TABLE") && !type.equals("PARTITIONED TABLE")) {
                     continue;
@@ -164,12 +164,12 @@ final class Metadata {
             try (ResultSet rs = md.getPrimaryKeys(catalog, schema, table)) {
                 while (rs.next()) primary.add(rs.getString("COLUMN_NAME"));
             } catch (SQLException ignored) {
-                // Birincil anahtar bilgisi yok.
+                // No primary key information.
             }
             try (ResultSet rs = md.getImportedKeys(catalog, schema, table)) {
                 while (rs.next()) foreign.add(rs.getString("FKCOLUMN_NAME"));
             } catch (SQLException ignored) {
-                // Yabancı anahtar bilgisi yok.
+                // No foreign key information.
             }
         }
 
@@ -201,7 +201,7 @@ final class Metadata {
     }
 
     private static List<Object> indexes(DatabaseMetaData md, String catalog, String schema, String table) throws SQLException {
-        // KEY_SEQ sırasıyla birincil anahtar kolonları.
+        // Primary key columns in KEY_SEQ order.
         Map<Integer, String> primaryBySeq = new java.util.TreeMap<>();
         String primaryName = null;
         try (ResultSet rs = md.getPrimaryKeys(catalog, schema, table)) {
@@ -211,7 +211,7 @@ final class Metadata {
                 if (primaryName == null && pkName != null && !pkName.isEmpty()) primaryName = pkName;
             }
         } catch (SQLException ignored) {
-            // Birincil anahtar bilgisi yok.
+            // No primary key information.
         }
         Set<String> primary = new HashSet<>(primaryBySeq.values());
 
@@ -249,7 +249,7 @@ final class Metadata {
             rows.add(index);
         }
 
-        // Bazı veritabanlarında (SQLite rowid) birincil anahtarın indeksi listelenmez.
+        // Some databases (SQLite rowid) do not list the primary key index.
         boolean hasPrimary = false;
         for (Object row : rows) hasPrimary |= Boolean.TRUE.equals(((Map<?, ?>) row).get("primary"));
         if (!hasPrimary && !primary.isEmpty()) {
@@ -314,7 +314,7 @@ final class Metadata {
                 }
             } catch (SQLException error) {
                 if (table != null) throw error;
-                // Şema genelinde bir tablonun hatası tüm diyagramı bozmasın.
+                // An error in one table must not break the whole-schema diagram.
             }
 
             rows.addAll(byKey.values());
@@ -336,14 +336,14 @@ final class Metadata {
                 rows.add(routine(name, "function", id));
             }
         } catch (SQLException | AbstractMethodError ignored) {
-            // Eski sürücüler getFunctions'ı desteklemez.
+            // Older drivers do not support getFunctions.
         }
 
         try (ResultSet rs = md.getProcedures(catalog, schema, "%")) {
             while (rs.next()) {
                 String name = rs.getString("PROCEDURE_NAME");
                 String specific = safeString(rs, "SPECIFIC_NAME");
-                // Bazı sürücüler fonksiyonları prosedür olarak da döndürür.
+                // Some drivers also return functions as procedures.
                 if (seen.contains("f:" + (specific != null ? specific : name))) continue;
                 int type = rs.getInt("PROCEDURE_TYPE");
                 boolean function = type == DatabaseMetaData.procedureReturnsResult;
@@ -358,7 +358,7 @@ final class Metadata {
 
     private static Map<String, Object> routine(String name, String type, String id) {
         Map<String, Object> row = new LinkedHashMap<>();
-        // SQL Server prosedür adlarına ";1" gibi bir sürüm eki koyar.
+        // SQL Server appends a version suffix such as ";1" to procedure names.
         int suffix = name != null ? name.indexOf(';') : -1;
         row.put("name", suffix > 0 ? name.substring(0, suffix) : name);
         row.put("type", type);
@@ -387,7 +387,7 @@ final class Metadata {
         }
     }
 
-    /** LIKE desenindeki özel karakterleri kaçırır (tablo adında _ olabilir). */
+    /** Escapes LIKE pattern characters (table names may contain _). */
     private static String escape(DatabaseMetaData md, String value) throws SQLException {
         String escape = md.getSearchStringEscape();
         if (escape == null || escape.isEmpty()) return value;

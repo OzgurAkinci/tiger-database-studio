@@ -8,7 +8,7 @@ const javaDir = path.resolve(__dirname, '../../../java');
 const sqliteJar = path.join(javaDir, 'lib/test/sqlite-jdbc.jar');
 const bridgeJar = path.join(javaDir, 'dist/tukaka-jdbc-bridge.jar');
 
-/** Köprü derlenmemişse (JDK yok) entegrasyon testleri atlanır. */
+/** Integration tests are skipped when the bridge is not built (no JDK). */
 const available = existsSync(sqliteJar) && existsSync(bridgeJar);
 const describeIfBridge = available ? describe : describe.skip;
 
@@ -145,7 +145,7 @@ describeIfBridge('JdbcBridge (with sqlite-jdbc)', () => {
   it('restarts after the Java process dies', async () => {
     bridge.stop();
 
-    // Kapanan süreçle birlikte havuz da gitti; yeniden açılabilmeli.
+    // The pool went away with the process; it must be possible to reopen it.
     const reopened = await bridge.open({ url: `jdbc:sqlite:${path.join(directory, 'test.db')}` });
     const result = await bridge.query({ handle: reopened.handle, sql: 'SELECT COUNT(*) AS n FROM items' });
 

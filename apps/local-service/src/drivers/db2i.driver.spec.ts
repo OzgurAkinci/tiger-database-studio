@@ -18,7 +18,7 @@ const profile = (overrides = {}) =>
     ...overrides,
   });
 
-/** Sahte köprü: istekleri kaydeder, önceden tanımlı yanıtları döner. */
+/** Fake bridge: records requests and returns predefined responses. */
 function fakeBridge(responses: Array<Record<string, unknown>> = []) {
   const calls: Array<{ op: string; payload: Record<string, unknown> }> = [];
   const record = (op: string) => async (payload: Record<string, unknown> = {}) => {
@@ -55,7 +55,7 @@ describe('IBM i (Db2 for i) support', () => {
       }),
     });
 
-    // Varsayılan dışı port URL'ye yazılır; TLS secure=true yapar.
+    // A non-default port is written into the URL; TLS sets secure=true.
     expect(db2iJdbcConfig(profile({ port: 12345, ssl_mode: 'require' }))).toMatchObject({
       url: 'jdbc:as400://pub400.example.com:12345/MYLIB',
       properties: { secure: 'true' },
@@ -93,7 +93,7 @@ describe('IBM i (Db2 for i) support', () => {
     ]);
 
     const query = calls.find((call) => call.op === 'query')!.payload;
-    // Db2 for i, SELECT listesindeki EXISTS'i SQL0104 ile reddeder.
+    // Db2 for i rejects EXISTS in the SELECT list with SQL0104.
     expect(String(query.sql)).not.toMatch(/EXISTS/i);
     expect(query.params).toEqual(['RU920B', 'CUSTOMERS', 'RU920B', 'CUSTOMERS']);
   });

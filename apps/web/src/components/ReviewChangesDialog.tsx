@@ -12,7 +12,7 @@ interface ReviewChangesDialogProps {
 }
 
 /**
- * Veritabanına yazmadan önce çalıştırılacak SQL'i gösterir ve onay ister.
+ * Shows the SQL to be executed and asks for confirmation before writing to the database.
  */
 export default function ReviewChangesDialog({
   title = 'Review changes',

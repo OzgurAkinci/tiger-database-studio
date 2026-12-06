@@ -10,7 +10,7 @@ import type { CompletionMetadata } from '@tukaka/contracts';
 
 import { ConnectionContextService } from './connection-context.service';
 
-/** Otomatik tamamlama için en fazla kolon sayısı. */
+/** Maximum number of columns for autocompletion. */
 const MAX_COMPLETION_COLUMNS = 20_000;
 
 @Injectable()
@@ -120,7 +120,7 @@ export class DatabaseExplorerService {
         throw error;
       }
 
-      // Hedef veritabanından gelen hata: upstream hatası olarak bildir.
+      // Error from the target database: report it as an upstream error.
       throw new BadGatewayException(message);
     }
   }

@@ -31,10 +31,10 @@ Thumbs.db
 *.sqlite-wal
 *.sqlite-shm
 
-# IBM i (AS400) için indirilen Java kütüphaneleri (scripts/build-java.mjs indirir)
+# Java libraries for IBM i (AS400), downloaded by scripts/build-java.mjs
 apps/local-service/java/lib/
-# build:java'nın vendor/jre arşivinden açtığı geliştirme JRE'si
+# Development JRE unpacked by build:java from the vendor/jre archive
 apps/local-service/java/jre/
 
-# Claude Code yerel ayarları (kişiye özel; repoya girmez)
+# Claude Code local settings (per user; not committed)
 .claude/

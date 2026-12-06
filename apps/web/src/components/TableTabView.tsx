@@ -25,9 +25,9 @@ interface TableTabViewProps {
   connection: ConnectionProfile | undefined;
   defaultPageSize: number;
   onViewChange: (view: TableTab['view']) => void;
-  /** Verilen SQL'i yeni bir sorgu sekmesinde açar. */
+  /** Opens the given SQL in a new query tab. */
   onQueryTable: (sql: string) => void;
-  /** Yabancı anahtarla bağlı kayıtları filtreli bir tablo sekmesinde açar. */
+  /** Opens records linked by a foreign key in a filtered table tab. */
   onOpenRelated?: (schema: string, table: string, filters: TableFilter[]) => void;
 }
 
@@ -45,7 +45,7 @@ export default function TableTabView({
     columns: DatabaseColumn[];
     error: string | null;
   } | null>(null);
-  // Data görünümü bir kez açıldıktan sonra bağlı kalır (filtre/sayfa durumu korunur).
+  // Once opened, the Data view stays mounted (filter/page state is preserved).
   const [dataOpened, setDataOpened] = useState(tab.view === 'data');
   const [detailsWanted, setDetailsWanted] = useState(tab.view !== 'data');
   const [details, setDetails] = useState<{
@@ -58,11 +58,11 @@ export default function TableTabView({
   const [formatDdl, setFormatDdl] = useState(false);
   const settings = useAppSettings();
 
-  // Görünüm dışarıdan da değişebilir (ör. gezginde sağ tık → Show DDL).
+  // The view can also change from outside (e.g. right-click → Show DDL in the explorer).
   if (tab.view === 'data' && !dataOpened) setDataOpened(true);
   if (tab.view !== 'data' && !detailsWanted) setDetailsWanted(true);
 
-  // İstek anahtarı değişince yeniden yükle; yükleniyor durumu anahtardan türetilir.
+  // Reload when the request key changes; the loading state is derived from the key.
   const requestKey = `${tab.connectionId}|${tab.schema}|${tab.table}|${reloadToken}`;
 
   useEffect(() => {
@@ -86,7 +86,7 @@ export default function TableTabView({
     };
   }, [requestKey, tab.connectionId, tab.schema, tab.table]);
 
-  // İndeks/FK/DDL yalnızca Structure ya da DDL açıldığında yüklenir.
+  // Indexes/FKs/DDL load only when Structure or DDL is opened.
   useEffect(() => {
     if (!detailsWanted) return;
 
@@ -119,7 +119,7 @@ export default function TableTabView({
   const info = type ? databases[type] : undefined;
   const isTable = tab.tableType === 'table';
   const safety = connectionSafety(connection);
-  // Salt okunur bağlantıda veri ve yapı değiştirilemez (servis de reddeder).
+  // Data and structure cannot be changed on a read-only connection (the service rejects it too).
   const canEdit = Boolean(info?.supports.rowEditing) && isTable && !safety.readOnly;
   const canAlter = Boolean(type) && isTable && !safety.readOnly;
 
@@ -133,7 +133,7 @@ export default function TableTabView({
     onQueryTable(`SELECT *\nFROM ${qualifiedName(type, tab.schema, tab.table)}\nLIMIT 100;`);
   };
 
-  // Veritabanının verdiği DDL tek satır olabilir (ör. SQLite); istenirse biçimlendirilir.
+  // DDL from the database may be a single line (e.g. SQLite); it can be formatted on request.
   const rawDdl = currentDetails?.value?.ddl ?? null;
   const ddl = useMemo(() => {
     if (!rawDdl || !formatDdl) return rawDdl;
@@ -152,7 +152,7 @@ export default function TableTabView({
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     } catch {
-      // Panoya erişim yoksa sessizce geç.
+      // Ignore if the clipboard is unavailable.
     }
   };
 
@@ -285,7 +285,7 @@ export default function TableTabView({
             <div className="p-5 text-xs text-red-400">{currentDetails.error}</div>
           ) : currentDetails ? (
             <div className="min-h-0 flex-1">
-              {/* Görünmezken ölçüm yapamayacağı için yalnızca DDL açıkken oluşturulur. */}
+              {/* Created only while DDL is open, since it cannot measure while hidden. */}
               {tab.view === 'ddl' && (
                 <SqlViewer
                   value={ddl ?? '-- DDL is not available for this object.'}

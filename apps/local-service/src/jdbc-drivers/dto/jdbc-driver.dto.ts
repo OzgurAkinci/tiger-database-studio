@@ -11,7 +11,7 @@ import type { DatabaseType } from '@tukaka/contracts';
 
 import { CONNECTION_TYPES } from '../../connections/dto/create-connection.dto';
 
-/** Java sınıf adı (paket.Sinif). */
+/** Java class name (package.Class). */
 const CLASS_NAME = /^[A-Za-z_$][\w$]*(\.[A-Za-z_$][\w$]*)*$/;
 const COORDINATE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 

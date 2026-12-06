@@ -61,7 +61,7 @@ describe('splitStatements', () => {
       'CREATE PROCEDURE p() BEGIN\n  IF 1 THEN SELECT 1; END IF;\n  CASE WHEN 1 THEN SELECT 2; END CASE;\nEND',
       'CALL p();',
     ]);
-    // DELIMITER olmadan da blok bölünmez.
+    // The block is not split even without DELIMITER.
     assert.equal(split('CREATE PROCEDURE p() BEGIN SELECT 1; SELECT 2; END; CALL p();', 'mysql').length, 2);
   });
 

@@ -39,30 +39,30 @@ export interface ConnectionConfig {
   username?: string;
   password?: string;
   sslMode?: SslMode;
-  /** SSH tüneli ayarları; kapalıysa `enabled: false`. */
+  /** SSH tunnel settings; `enabled: false` when off. */
   ssh?: SshTunnelConfig;
-  /** SSH şifresi ya da özel anahtar parolası (boşsa değişmez). */
+  /** SSH password or private key passphrase (unchanged when empty). */
   sshSecret?: string;
-  /** Koleksiyon; null gruplanmamış demektir. */
+  /** Collection; null means ungrouped. */
   collectionId?: string | null;
-  /** JDBC sürücüsü (Drivers); null yerleşik sürücü demektir. */
+  /** JDBC driver (Drivers); null means the built-in driver. */
   driverId?: string | null;
-  /** Ortam etiketi (Production, Test…); null etiketsiz. */
+  /** Environment label (Production, Test…); null for none. */
   environment?: ConnectionEnvironment | null;
-  /** Yalnızca okuma ifadelerine izin ver. */
+  /** Allow read statements only. */
   readOnly?: boolean;
 }
 
 interface ConnectionDialogProps {
   onClose: () => void;
   onSave: (config: ConnectionConfig) => void;
-  /** Seçilebilecek koleksiyonlar. */
+  /** Collections available for selection. */
   collections?: ConnectionCollection[];
-  /** Yeni bağlantının varsayılan koleksiyonu. */
+  /** Default collection for a new connection. */
   defaultCollectionId?: string | null;
-  /** Tanımlı JDBC sürücüleri (Drivers bölümü). */
+  /** Defined JDBC drivers (Drivers section). */
   drivers?: JdbcDriver[];
-  /** Drivers bölümünü açar (verilen tip için yeni sürücü formuyla). */
+  /** Opens the Drivers section (with the new driver form for the given type). */
   onManageDrivers?: (type: DatabaseType) => void;
   initialConfig?: {
     collection_id?: string | null;
@@ -166,7 +166,7 @@ export default function ConnectionDialog({
 
   const typeDrivers = drivers.filter((driver) => driver.db_type === type);
   const selectedDriver = drivers.find((driver) => driver.id === driverId) ?? null;
-  // Genel JDBC sürücüsünde SSL ayarları URL şablonundadır (IBM i hariç).
+  // With a generic JDBC driver, SSL settings are part of the URL template (except IBM i).
   const sslFromTemplate = Boolean(selectedDriver) && type !== 'db2i';
 
   const handleTypeChange = (newType: DatabaseType) => {
@@ -301,7 +301,7 @@ export default function ConnectionDialog({
                     {driver.files.length === 0 ? ' (no files)' : ''}
                   </option>
                 ))}
-                {/* Silinmiş ya da tipi uymayan sürücü seçili kalmasın diye görünür tutulur. */}
+                {/* Kept visible so a deleted or mismatched driver does not stay silently selected. */}
                 {driverId && !typeDrivers.some((driver) => driver.id === driverId) && (
                   <option value={driverId}>Unknown driver</option>
                 )}
@@ -354,7 +354,7 @@ export default function ConnectionDialog({
                       aria-checked={active}
                       onClick={() => {
                         setEnvironment(key);
-                        // Production için salt okunur önerilir (yeni bağlantıda varsayılan).
+                        // Read-only is recommended for production (default for new connections).
                         if (key === 'production' && !isEditMode) setReadOnly(true);
                       }}
                       className={`flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs transition ${
@@ -544,7 +544,7 @@ export default function ConnectionDialog({
                   </div>
                 )}
 
-                {/* SSH tüneli */}
+                {/* SSH tunnel */}
                 <div className="rounded-md border border-(--c-2b303b)">
                   <button
                     type="button"

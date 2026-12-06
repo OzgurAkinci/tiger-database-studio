@@ -22,7 +22,7 @@ class KnownHostDto {
 export class SshController {
   constructor(private readonly tunnels: SshTunnelService) {}
 
-  /** Sunucu anahtarı bilerek değiştirildiyse kayıtlı anahtarı unutur. */
+  /** Forgets the recorded key when the server key was changed on purpose. */
   @Delete('known-hosts')
   forgetHostKey(@Query() query: KnownHostDto) {
     const removed = this.tunnels.forgetHostKey(query.host, query.port);

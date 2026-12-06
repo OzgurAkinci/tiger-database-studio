@@ -2,11 +2,11 @@ import { useSyncExternalStore } from 'react';
 
 import { readStorage, writeStorage } from './storage';
 
-/** Sürüklenerek değiştirilen panel boyutları; tüm sekmelerde ortak, cihazda saklanır. */
+/** Panel sizes changed by dragging; shared by all tabs, stored on the device. */
 export interface LayoutSizes {
-  /** Database Explorer genişliği (px). */
+  /** Database Explorer width (px). */
   sidebarWidth: number;
-  /** Sorgu sekmesinde sonuç bölümünün yüksekliği (sekme yüksekliğine oranı). */
+  /** Height of the result section in query tabs (ratio of the tab height). */
   resultsRatio: number;
 }
 
@@ -40,7 +40,7 @@ export function setLayout(patch: Partial<LayoutSizes>) {
     resultsRatio: clamp(patch.resultsRatio ?? current.resultsRatio, LAYOUT_LIMITS.resultsRatio, current.resultsRatio),
   };
   listeners.forEach((listener) => listener());
-  // Sürüklerken her harekette yazılmasın.
+  // Do not write on every move while dragging.
   window.clearTimeout(saveTimer);
   saveTimer = window.setTimeout(() => writeStorage(STORAGE_KEY, current), 300);
 }

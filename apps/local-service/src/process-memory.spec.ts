@@ -4,7 +4,7 @@ describe('processMemory', () => {
   it('reads the memory of a running process', async () => {
     const bytes = await processMemory(process.pid);
     expect(bytes).not.toBeNull();
-    // Kendi working set'imiz: kabaca Node'un bildirdiği RSS kadar.
+    // Our own working set: roughly the RSS reported by Node.
     const rss = process.memoryUsage().rss;
     expect(bytes!).toBeGreaterThan(rss / 3);
     expect(bytes!).toBeLessThan(rss * 3);

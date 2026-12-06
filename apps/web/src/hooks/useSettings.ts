@@ -25,12 +25,12 @@ export function useSettings() {
   return { settings, updateSettings };
 }
 
-/** Ayarlar ağacın derinindeki bileşenlere (editör, sonuç tablosu) buradan ulaşır. */
+/** Components deep in the tree (editor, result grid) read settings from here. */
 export const SettingsContext = createContext<AppSettings>(DEFAULT_SETTINGS);
 
 export const useAppSettings = () => useContext(SettingsContext);
 
-/** Eklenen font dosyalarının listesi (değişince yeniden çizer). */
+/** List of added font files (re-renders when it changes). */
 export const useCustomFonts = () =>
   useSyncExternalStore(customFontStore.subscribe, customFontStore.getSnapshot);
 
@@ -41,8 +41,8 @@ const GRID_PADDING: Record<AppSettings['results']['density'], string> = {
 };
 
 /**
- * Görünüm ayarlarını belgeye CSS değişkenleri olarak uygular:
- * --app-font-* aileler ve Tailwind `font-mono` (kod blokları).
+ * Applies appearance settings to the document as CSS variables:
+ * --app-font-* families and Tailwind `font-mono` (code blocks).
  */
 export function useApplyAppearance(settings: AppSettings) {
   useEffect(() => {

@@ -51,7 +51,7 @@ const DIALECTS: Record<ConnectionProfile['type'], SqlDialect> = {
   db2i: db2iDialect,
 };
 
-/** Gezginde gösterilmeyen sistem şemaları. */
+/** System schemas hidden in the explorer. */
 const HIDDEN_SCHEMAS: Partial<Record<ConnectionProfile['type'], RegExp>> = {
   postgresql: /^(pg_toast|pg_temp_\d+|pg_toast_temp_\d+)$/,
   mssql: /^(db_\w+|guest|INFORMATION_SCHEMA|sys)$/,
@@ -65,7 +65,7 @@ interface MetaResult<T> {
   rows: T[];
 }
 
-/** URL şablonundaki yer tutucuları bağlantı bilgileriyle doldurur. */
+/** Fills the URL template placeholders with the connection details. */
 export function buildJdbcUrl(template: string, connection: ConnectionProfile): string {
   const values: Record<string, string> = {
     host: connection.host ?? '',
@@ -81,9 +81,9 @@ const ROUTINE_DEFINITION_UNAVAILABLE =
   'Routine definitions are not available through a custom JDBC driver. Switch the connection to the built-in driver to view them.';
 
 /**
- * Kullanıcının tanımladığı JDBC sürücüsüyle çalışan genel sürücü. Gezgin,
- * veritabanına özgü katalog sorguları yerine JDBC DatabaseMetaData kullanır;
- * SQL sözdizimi (tırnaklama, sayfalama) bağlantının veritabanı tipine göredir.
+ * Generic driver backed by a user-defined JDBC driver. The explorer uses JDBC
+ * DatabaseMetaData instead of database-specific catalog queries; SQL syntax
+ * (quoting, paging) follows the connection's database type.
  */
 export class GenericJdbcDriver implements DatabaseDriver {
   readonly dialect: SqlDialect;
@@ -123,7 +123,7 @@ export class GenericJdbcDriver implements DatabaseDriver {
   ): Promise<MetaResult<T>> {
     const handle = await this.getHandle(connection, password);
 
-    // SQLite gibi şemasız veritabanlarında "main" sanal şemadır.
+    // In schemaless databases such as SQLite, "main" is a virtual schema.
     const schema = options.schema;
 
     return this.bridge.request<MetaResult<T>>('meta', {
@@ -139,7 +139,7 @@ export class GenericJdbcDriver implements DatabaseDriver {
     await this.meta(connection, password, 'info');
   }
 
-  /** Betiği veritabanı tipine uygun şekilde ifadelere böler. */
+  /** Splits a script into statements according to the database type. */
   private splitStatements(sql: string): string[] {
     switch (this.runtime.dbType) {
       case 'oracle':
@@ -147,7 +147,7 @@ export class GenericJdbcDriver implements DatabaseDriver {
         return splitOracleScript(sql).map(stripTrailingSemicolons);
       case 'postgresql':
       case 'mssql':
-        // Bu sürücüler çoklu ifadeyi (ve $$ / BEGIN…END gövdelerini) kendisi işler.
+        // These drivers handle multiple statements (and $$ / BEGIN…END bodies) themselves.
         return isBlankSql(sql) ? [] : [sql];
       default:
         return splitSqlSegments(sql)
@@ -167,8 +167,8 @@ export class GenericJdbcDriver implements DatabaseDriver {
   }
 
   /**
-   * Manual transaction oturumu: köprüde auto-commit'i kapalı, ayrılmış bir
-   * JDBC bağlantısı. Kapatılınca commit edilmemiş değişiklikler geri alınır.
+   * Manual transaction session: a dedicated JDBC connection with auto-commit off
+   * in the bridge. Closing it rolls back uncommitted changes.
    */
   async openSession(connection: ConnectionProfile, password: string | null): Promise<DriverSession> {
     const handle = await this.getHandle(connection, password);
@@ -330,7 +330,7 @@ export class GenericJdbcDriver implements DatabaseDriver {
     const currentSchema = (info as unknown as { currentSchema: string | null }).currentSchema;
     const limit = Math.max(1, Math.floor(maxColumns)) + 1;
 
-    // Bilinen varsayılan şemayla sınırlanır; büyük sunucularda tüm katalog çok yavaş olur.
+    // Limited to the known default schema; the full catalog is too slow on large servers.
     const [{ rows: columns }, tables] = await Promise.all([
       this.meta<{ table: string; name: string }>(connection, password, 'columns', {
         ...(currentSchema && { schema: currentSchema }),
@@ -339,7 +339,7 @@ export class GenericJdbcDriver implements DatabaseDriver {
       currentSchema ? this.getTables(connection, password, currentSchema) : Promise.resolve(null),
     ]);
 
-    // Sistem tabloları (ör. sqlite_schema) tamamlamada gösterilmez.
+    // System tables (e.g. sqlite_schema) are not offered in autocompletion.
     const visible = tables && new Set(tables.map((table) => table.name));
     const rows = visible ? columns.filter((row) => visible.has(row.table)) : columns;
     const schemaName = currentSchema ?? '';
@@ -379,7 +379,7 @@ export class GenericJdbcDriver implements DatabaseDriver {
       { schema, ...(table !== undefined && { table }) },
     );
 
-    // Şemasız veritabanlarında başvurulan şema da sanal "main" şemasıdır.
+    // In schemaless databases the referenced schema is the virtual "main" schema too.
     return mode === 'none' ? rows.map((row) => ({ ...row, referencedSchema: schema })) : rows;
   }
 
@@ -404,7 +404,7 @@ export class GenericJdbcDriver implements DatabaseDriver {
       primaryKeys.flatMap((fk) => fk.columns.map((column) => `${fk.table}\u0000${column}`)),
     );
 
-    // Toplu kolon sorgusunda birincil anahtar bilgisi yoktur; tablo başına indekslerden alınır.
+    // The bulk column query has no primary key information; it is taken from each table's indexes.
     const primary = new Set<string>();
     await Promise.all(
       [...tableNames].slice(0, 200).map(async (name) => {
@@ -427,7 +427,7 @@ export class GenericJdbcDriver implements DatabaseDriver {
       }));
   }
 
-  /** DDL veritabanına özgüdür; genel JDBC ile üretilmez. */
+  /** DDL is database-specific and is not generated through generic JDBC. */
   getTableDdl(): Promise<string | null> {
     return Promise.resolve(null);
   }
@@ -482,7 +482,7 @@ export class GenericJdbcDriver implements DatabaseDriver {
     return this.pools.release(connectionId);
   }
 
-  /** Köprü paylaşıldığı için yalnızca bu sürücünün havuzları kapatılır. */
+  /** The bridge is shared, so only this driver's pools are closed. */
   releaseAll(): Promise<void> {
     return this.pools.releaseAll();
   }

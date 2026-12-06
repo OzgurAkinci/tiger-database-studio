@@ -13,7 +13,7 @@ import {
   Min,
 } from 'class-validator';
 
-/** Betiği ifade ifade çalıştırma isteği (bkz. ExecuteScriptPayload). */
+/** Request to run a script statement by statement (see ExecuteScriptPayload). */
 export class ExecuteScriptDto {
   @IsString()
   @IsNotEmpty()

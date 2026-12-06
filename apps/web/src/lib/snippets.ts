@@ -1,7 +1,7 @@
 /**
- * SQL snippet'leri: editörde tetikleyici yazılıp Tab'a basılınca (ya da
- * öneri listesinden seçilince) gövde eklenir. Gövdedeki `${ad}` alanları
- * sırayla Tab ile doldurulur; `${}` boş alan, imlecin duracağı yerdir.
+ * SQL snippets: typing a trigger in the editor and pressing Tab (or picking it
+ * from the suggestion list) inserts the body. `${name}` fields in the body are
+ * filled in order with Tab; `${}` is an empty field where the cursor stops.
  */
 
 export interface Snippet {
@@ -64,13 +64,13 @@ export function normalizeSnippets(raw: unknown): Snippet[] {
   return snippets;
 }
 
-/** Tetikleyiciyle (büyük/küçük harf duyarsız) eşleşen snippet. */
+/** Snippet matching the trigger (case-insensitive). */
 export function findSnippet(snippets: Snippet[], word: string): Snippet | undefined {
   const lower = word.toLowerCase();
   return snippets.find((snippet) => snippet.trigger.toLowerCase() === lower);
 }
 
-/** Önizleme için alan işaretlerini kaldırır: "${table}" → "table". */
+/** Removes field markers for previews: "${table}" → "table". */
 export function snippetPreview(body: string): string {
   return body.replace(/\$\{(\d+:)?([^}]*)\}/g, '$2');
 }

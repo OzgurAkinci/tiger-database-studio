@@ -1,6 +1,6 @@
 /**
- * İçe aktarma: dosya kolonlarını tablo kolonlarıyla eşleme ve değerleri
- * hedef kolon tipine uygun biçime çevirme.
+ * Import: maps file columns to table columns and converts values to a form
+ * suitable for the target column type.
  */
 
 import type { DatabaseColumn, ImportValue } from '@tukaka/contracts';
@@ -18,7 +18,7 @@ export function columnFamily(dataType: string): ColumnFamily {
   return 'text';
 }
 
-/** Eşleme için ad sadeleştirme: küçük harf, Türkçe harfler, ayraçsız. */
+/** Name normalization for matching: lowercase, Turkish letters folded, no separators. */
 export function normalizeName(name: string): string {
   return name
     .toLocaleLowerCase('tr')
@@ -29,8 +29,8 @@ export function normalizeName(name: string): string {
 }
 
 /**
- * Tablo kolonu başına dosya kolon indeksi (eşleşme yoksa null). Önce aynı
- * ad, sonra sadeleştirilmiş ad; başlık yoksa sırayla.
+ * File column index for each table column (null if no match). Exact name
+ * first, then the normalized name; by position if there is no header.
  */
 export function autoMap(
   headers: string[],
@@ -55,15 +55,15 @@ export function autoMap(
 }
 
 export interface ImportOptions {
-  /** Metin kolonlarında boş hücre NULL olsun mu? (Diğer tiplerde hep NULL.) */
+  /** Whether empty cells in text columns become NULL. (Always NULL for other types.) */
   emptyAsNull: boolean;
-  /** Ondalık ayracı virgül (1.234,5). */
+  /** Comma as the decimal separator (1.234,5). */
   decimalComma: boolean;
 }
 
 export interface Converted {
   value: ImportValue;
-  /** Değer hedef tipe uymuyorsa kullanıcıya gösterilecek açıklama. */
+  /** Description shown to the user when the value does not fit the target type. */
   problem?: string;
 }
 
@@ -89,8 +89,8 @@ export function convertValue(raw: FileCell | undefined, column: DatabaseColumn, 
       }
       const number = Number(text);
       const integer = /^[-+]?\d+$/.test(text);
-      // Büyük tamsayılar ve sayıya kayıpsız dönmeyen ondalıklar metin olarak
-      // gider (hassasiyet kaybı olmasın); veritabanı kendisi çevirir.
+      // Large integers and decimals that cannot be converted to a number losslessly
+      // are sent as text (no precision loss); the database converts them itself.
       const exact = integer ? Number.isSafeInteger(number) : String(number) === text.replace(/^\+/, '');
       return { value: exact ? number : text };
     }
@@ -114,20 +114,20 @@ export interface Mapping {
   source: number;
 }
 
-/** Bir dosya satırını eşlenen kolonların sırasıyla değerlere çevirir. */
+/** Converts a file row into values in the order of the mapped columns. */
 export function convertRow(row: FileCell[], mappings: Mapping[], options: ImportOptions): Converted[] {
   return mappings.map(({ column, source }) => convertValue(row[source], column, options));
 }
 
 /**
- * Parça boyutu: istek gövdesi makul kalsın (satır × kolon ≈ 50 bin değer),
- * en fazla 2000 satır.
+ * Chunk size: keeps the request body reasonable (rows × columns ≈ 50k values),
+ * at most 2000 rows.
  */
 export function batchSize(columnCount: number): number {
   return Math.max(50, Math.min(2000, Math.floor(50_000 / Math.max(1, columnCount))));
 }
 
-/** Satırlar boyunca ondalık ayracını tahmin eder: "1,5" var ve "1.5" yoksa virgül. */
+/** Guesses the decimal separator across rows: comma if "1,5" occurs and "1.5" does not. */
 export function guessDecimalComma(rows: FileCell[][]): boolean {
   let comma = 0;
   let dot = 0;

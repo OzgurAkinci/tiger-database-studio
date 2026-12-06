@@ -5,7 +5,7 @@ import { connectionsApi } from '../api/connections';
 import { invalidateMetadataCache } from '../lib/sql-completion';
 
 /**
- * Bağlantı başına editör otomatik tamamlama verisini önbelleğe alır.
+ * Caches editor autocompletion data per connection.
  */
 export function useCompletion(connectionIds: Array<string | null>) {
   const [cache, setCache] = useState<Record<string, CompletionMetadata>>({});
@@ -18,7 +18,7 @@ export function useCompletion(connectionIds: Array<string | null>) {
       const metadata = await connectionsApi.getCompletion(connectionId);
       setCache((previous) => ({ ...previous, [connectionId]: metadata }));
     } catch {
-      // Otomatik tamamlama isteğe bağlıdır; hata olursa anahtar kelimelerle devam.
+      // Autocompletion is optional; on error, continue with keywords only.
       requested.current.delete(connectionId);
     }
   }, []);
@@ -35,7 +35,7 @@ export function useCompletion(connectionIds: Array<string | null>) {
 
   const invalidate = useCallback(
     (connectionId: string) => {
-      // Şema/tablo/kolon önbelleği de tazelensin (bağlantı yenilendi ya da düzenlendi).
+      // Also refresh the schema/table/column cache (connection refreshed or edited).
       invalidateMetadataCache(connectionId);
       setCache((previous) => {
         const next = { ...previous };

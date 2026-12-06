@@ -1,13 +1,12 @@
 /**
- * Sonuç tablolarında tarih ve saatlerin gösterim biçimi. Yalnızca gösterimi
- * değiştirir: kopyalama, dışa aktarma ve düzenleme veritabanının değeriyle
- * çalışır.
+ * Display format of dates and times in result grids. Only the display changes:
+ * copying, exporting and editing use the database value.
  *
- * Desen öğeleri (büyük/küçük harf önemlidir):
- *   yyyy yy · MMMM MMM MM M · dd d · EEEE EEE · HH H (24 saat) · hh h (12 saat)
- *   mm m · ss s · SSS (milisaniye) · a (AM/PM) · XXX (+03:00)
- *   'metin' tırnak içi olduğu gibi yazılır; [ ] içindeki kısım yalnızca
- *   milisaniye sıfır değilse yazılır (ör. ss[.SSS]).
+ * Pattern tokens (case-sensitive):
+ *   yyyy yy · MMMM MMM MM M · dd d · EEEE EEE · HH H (24-hour) · hh h (12-hour)
+ *   mm m · ss s · SSS (milliseconds) · a (AM/PM) · XXX (+03:00)
+ *   'text' in quotes is written as is; the part inside [ ] is written only
+ *   when the milliseconds are non-zero (e.g. ss[.SSS]).
  */
 
 export type DatePreset = 'iso' | 'isoMs' | 'tr' | 'eu' | 'us' | 'long' | 'raw' | 'custom';
@@ -15,11 +14,11 @@ export type DateTimeZone = 'local' | 'utc';
 
 export interface DateDisplaySettings {
   preset: DatePreset;
-  /** `custom` için: yalnızca tarih olan değerler. */
+  /** For `custom`: date-only values. */
   customDate: string;
-  /** `custom` için: tarih ve saat. */
+  /** For `custom`: date and time. */
   customDateTime: string;
-  /** Saat dilimi bilgisi olan değerler (timestamptz, Date) hangi saatte gösterilsin. */
+  /** Time zone used to display values with time zone information (timestamptz, Date). */
   timeZone: DateTimeZone;
 }
 
@@ -50,7 +49,7 @@ export interface Temporal {
   minute: number;
   second: number;
   ms: number;
-  /** Gösterilen saatin UTC farkı (dakika); saat dilimsiz değerlerde null. */
+  /** UTC offset of the displayed time (minutes); null for values without a time zone. */
   offset: number | null;
 }
 
@@ -76,9 +75,9 @@ function fromInstant(time: number, timeZone: DateTimeZone): Temporal | null {
 }
 
 /**
- * Değer bir tarih mi? `Date`, `YYYY-MM-DD` ve ISO tarih-saat metinleri
- * tanınır. Saat dilimi olanlar seçilen saate çevrilir; olmayanlar
- * (veritabanındaki gibi) olduğu gibi kalır.
+ * Is the value a date? `Date`, `YYYY-MM-DD` and ISO date-time strings are
+ * recognized. Values with a time zone are converted to the selected zone;
+ * values without one are kept as stored in the database.
  */
 export function parseTemporal(value: unknown, timeZone: DateTimeZone): Temporal | null {
   if (value instanceof Date) return fromInstant(value.getTime(), timeZone);
@@ -121,7 +120,7 @@ function names(kind: 'month' | 'weekday', width: 'long' | 'short', locale?: stri
   const formatter = new Intl.DateTimeFormat(locale, kind === 'month' ? { month: width, timeZone: 'UTC' } : { weekday: width, timeZone: 'UTC' });
   return kind === 'month'
     ? Array.from({ length: 12 }, (_, index) => formatter.format(Date.UTC(2021, index, 1)))
-    : // 2021-01-03 bir pazar.
+    : // 2021-01-03 is a Sunday.
       Array.from({ length: 7 }, (_, index) => formatter.format(Date.UTC(2021, 0, 3 + index)));
 }
 
@@ -136,7 +135,7 @@ function cachedNames(kind: 'month' | 'weekday', width: 'long' | 'short', locale?
   return list;
 }
 
-/** Tarihi desene göre yazar. */
+/** Formats a date with a pattern. */
 export function formatTemporal(value: Temporal, pattern: string, locale?: string): string {
   const hour12 = value.hour % 12 || 12;
   const weekday = new Date(Date.UTC(value.year, value.month - 1, value.day)).getUTCDay();
@@ -180,7 +179,7 @@ export function formatTemporal(value: Temporal, pattern: string, locale?: string
   return replace(pattern);
 }
 
-/** Ayara göre kullanılacak desenler; `raw` için null. */
+/** Patterns to use for the settings; null for `raw`. */
 export function datePatterns(settings: DateDisplaySettings): { date: string; dateTime: string } | null {
   if (settings.preset === 'raw') return null;
   if (settings.preset === 'custom') {
@@ -195,8 +194,8 @@ export function datePatterns(settings: DateDisplaySettings): { date: string; dat
 }
 
 /**
- * Hücre değerini gösterim için biçimleyen fonksiyon; tarih olmayan
- * değerlerde null döner (çağıran varsayılan gösterimi kullanır).
+ * Returns a function that formats a cell value for display; it returns null
+ * for non-date values (the caller then uses the default display).
  */
 export function dateFormatter(settings: DateDisplaySettings, locale?: string): (value: unknown) => string | null {
   const patterns = datePatterns(settings);

@@ -82,7 +82,7 @@ describe('xlsx', () => {
     const file = toXlsx(['a'], [{ a: 1 }]);
     const view = new DataView(file.buffer);
     assert.equal(view.getUint32(0, true), 0x04034b50);
-    // Son kayıt: merkezi dizinde 6 dosya.
+    // End record: 6 files in the central directory.
     assert.equal(view.getUint32(file.length - 22, true), 0x06054b50);
     assert.equal(view.getUint16(file.length - 22 + 10, true), 6);
   });

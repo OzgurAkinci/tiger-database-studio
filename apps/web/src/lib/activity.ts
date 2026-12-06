@@ -1,6 +1,6 @@
 import type { ActivitySession, DatabaseType } from '@tukaka/contracts';
 
-/** Activity Monitor'ün desteklendiği veritabanları. */
+/** Databases supported by the Activity Monitor. */
 const ACTIVITY_TYPES: ReadonlySet<DatabaseType> = new Set([
   'postgresql',
   'mysql',
@@ -13,7 +13,7 @@ const ACTIVITY_TYPES: ReadonlySet<DatabaseType> = new Set([
 export const supportsActivity = (type: DatabaseType | null | undefined) =>
   Boolean(type && ACTIVITY_TYPES.has(type));
 
-/** Her oturumun doğrudan beklettiği oturumlar. */
+/** Sessions directly blocked by each session. */
 export function blockedSessions(sessions: ActivitySession[]): Map<string, string[]> {
   const result = new Map<string, string[]>();
   for (const session of sessions) {
@@ -25,8 +25,8 @@ export function blockedSessions(sessions: ActivitySession[]): Map<string, string
 }
 
 /**
- * Kilit zincirinin başındaki oturumlar: başkalarını bekletip kendisi
- * beklemeyenler. Sorunu çözmek için genelde bunlara bakılır.
+ * Sessions at the head of a lock chain: they block others but are not blocked
+ * themselves. These are usually the ones to look at.
  */
 export function leadBlockers(sessions: ActivitySession[]): Set<string> {
   const blocking = blockedSessions(sessions);
@@ -35,7 +35,7 @@ export function leadBlockers(sessions: ActivitySession[]): Set<string> {
   );
 }
 
-/** Bir oturumun beklettiği (dolaylı dahil) oturum sayısı. */
+/** Number of sessions blocked by a session (including indirectly). */
 export function blockedCount(id: string, blocking: Map<string, string[]>): number {
   const seen = new Set<string>();
   const stack = [...(blocking.get(id) ?? [])];
@@ -53,7 +53,7 @@ export interface ActivityFilter {
   search: string;
 }
 
-/** Boştakileri gizler (başkasını bekleten hariç) ve metinle süzer. */
+/** Hides idle sessions (except those blocking others) and filters by text. */
 export function filterSessions(sessions: ActivitySession[], filter: ActivityFilter): ActivitySession[] {
   const blocking = blockedSessions(sessions);
   const needle = filter.search.trim().toLowerCase();

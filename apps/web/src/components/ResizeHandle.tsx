@@ -1,19 +1,19 @@
 import type { KeyboardEvent, PointerEvent } from 'react';
 
 interface ResizeHandleProps {
-  /** vertical: sola/sağa sürüklenen dikey çizgi; horizontal: yukarı/aşağı. */
+  /** vertical: vertical bar dragged left/right; horizontal: up/down. */
   orientation: 'vertical' | 'horizontal';
   label: string;
-  /** Sürüklerken imlecin konumu (clientX ya da clientY). */
+  /** Pointer position while dragging (clientX or clientY). */
   onResize: (position: number) => void;
-  /** Ok tuşlarıyla adım (px; yön: + sağ/aşağı). */
+  /** Step for arrow keys (px; direction: + right/down). */
   onStep: (delta: number) => void;
-  /** Çift tık: varsayılan boyut. */
+  /** Double-click: default size. */
   onReset: () => void;
   className?: string;
 }
 
-/** Paneller arasındaki sürüklenebilir ayraç. */
+/** Draggable splitter between panels. */
 export default function ResizeHandle({
   orientation,
   label,
@@ -29,7 +29,7 @@ export default function ResizeHandle({
     event.preventDefault();
     const target = event.currentTarget;
     target.setPointerCapture(event.pointerId);
-    // Sürüklerken metin seçilmesin, imleç her yerde aynı kalsın.
+    // Prevent text selection while dragging and keep the cursor consistent.
     document.body.style.cursor = vertical ? 'col-resize' : 'row-resize';
     document.body.style.userSelect = 'none';
 

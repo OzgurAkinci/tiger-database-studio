@@ -10,7 +10,7 @@ interface TabsBarProps {
   onSelect: (id: string) => void;
   onClose: (id: string) => void;
   onNewQuery: () => void;
-  /** Sekmenin bağlantısının ortam etiketi ve salt okunur durumu. */
+  /** Environment label and read-only state of the tab's connection. */
   safetyOf?: (connectionId: string | null) => ConnectionSafety;
 }
 
@@ -68,7 +68,7 @@ export default function TabsBar({
                 if (event.key === 'Enter' || event.key === ' ') onSelect(tab.id);
               }}
               onMouseDown={(event) => {
-                // Orta tık ile kapat.
+                // Close with a middle click.
                 if (event.button === 1) {
                   event.preventDefault();
                   onClose(tab.id);

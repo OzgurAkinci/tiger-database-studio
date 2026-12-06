@@ -12,7 +12,7 @@ import { connectionsApi } from '../api/connections';
 import type { ConnectionConfig } from '../components/ConnectionDialog';
 import { databases } from '../lib/databases';
 
-/** Bağlantı ayarlarından API alanlarını üretir. */
+/** Builds the API fields from the connection settings. */
 function serverFields(config: ConnectionConfig) {
   const options = {
     environment: config.environment ?? null,
@@ -64,7 +64,7 @@ export function useConnections() {
       })
       .catch((loadError: unknown) => {
         if (!cancelled) {
-          setError(errorMessage(loadError, 'Bağlantılar yüklenemedi.'));
+          setError(errorMessage(loadError, 'Connections could not be loaded.'));
         }
       })
       .finally(() => {
@@ -142,7 +142,7 @@ export function useConnections() {
   }, []);
 
   // ---------------------------------------------------------------------------
-  // Koleksiyonlar
+  // Collections
   // ---------------------------------------------------------------------------
 
   const createCollection = useCallback(async (payload: CreateCollectionPayload) => {
@@ -168,7 +168,7 @@ export function useConnections() {
     setError(null);
     await collectionsApi.remove(id);
     setCollections((previous) => previous.filter((item) => item.id !== id));
-    // Sunucu bağlantıları gruplanmamışa taşır; yerel listeyi de eşitle.
+    // The server moves the connections to ungrouped; sync the local list too.
     setConnections((previous) =>
       previous.map((item) =>
         item.collection_id === id ? { ...item, collection_id: null } : item,
@@ -176,7 +176,7 @@ export function useConnections() {
     );
   }, []);
 
-  /** Koleksiyonları verilen sıraya dizer (yalnızca değişenler kaydedilir). */
+  /** Reorders collections (only changed ones are saved). */
   const reorderCollections = useCallback(
     async (orderedIds: string[]) => {
       setError(null);
@@ -186,7 +186,7 @@ export function useConnections() {
         return item && item.sort_order !== index;
       });
 
-      // Arayüz hemen güncellenir; istekler arkadan gider.
+      // The UI updates immediately; requests follow in the background.
       setCollections((previous) =>
         orderedIds
           .map((id, index) => {
@@ -203,7 +203,7 @@ export function useConnections() {
           ),
         );
       } catch (reorderError) {
-        setError(errorMessage(reorderError, 'Koleksiyon sırası kaydedilemedi.'));
+        setError(errorMessage(reorderError, 'The collection order could not be saved.'));
         setCollections(await collectionsApi.findAll());
       }
     },
@@ -247,12 +247,12 @@ export function useConnections() {
     }
   }, []);
 
-  /** Bağlantıları sunucudan yeniden okur (ör. sürücü silinince driver_id değişir). */
+  /** Reloads connections from the server (e.g. driver_id changes when a driver is deleted). */
   const reloadConnections = useCallback(async () => {
     try {
       setConnections(await connectionsApi.findAll());
     } catch {
-      // Bir sonraki işlemde yeniden denenir.
+      // Retried on the next operation.
     }
   }, []);
 

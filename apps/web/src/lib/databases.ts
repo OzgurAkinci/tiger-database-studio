@@ -10,38 +10,38 @@ export const databaseGroups: Record<DatabaseGroup, string> = {
 
 export interface DatabaseInfo {
   label: string;
-  /** Combobox altında gösterilen kısa açıklama. */
+  /** Short description shown under the combobox. */
   description: string;
   group: DatabaseGroup;
-  /** "Database" alanının bu veritabanındaki adı (servis adı, kütüphane…). */
+  /** Name of the "Database" field for this database (service name, library…). */
   databaseLabel: string;
   databasePlaceholder: string;
-  /** Port alanı için ek bilgi. */
+  /** Additional hint for the port field. */
   portHint?: string;
   /**
-   * true ise sürücü SSL'i kendiliğinden denemez: "Prefer" SSL'siz bağlanır.
-   * SSL için "Require" seçilmelidir.
+   * When true, the driver does not try SSL by itself: "Prefer" connects without
+   * SSL, so "Require" must be selected for SSL.
    */
   sslNoNegotiation?: boolean;
   defaultPort: number;
   defaultDatabase: string;
   defaultUsername: string;
-  /** Sidebar ikonu rengi (Tailwind sınıfı). */
+  /** Sidebar icon color (Tailwind class). */
   color: string;
-  /** Sunucu tabanlı mı (host/port/kullanıcı)? */
+  /** Whether it is server-based (host/port/user). */
   server: boolean;
   supports: {
-    /** Data Viewer'da satır ekleme/düzenleme/silme. */
+    /** Inserting/editing/deleting rows in the Data Viewer. */
     rowEditing: boolean;
-    /** Fonksiyon / prosedür listesi. */
+    /** Function / procedure list. */
     routines: boolean;
-    /** Çalışan sorguyu iptal. */
+    /** Cancelling a running query. */
     cancel: boolean;
-    /** SSL ayarları. */
+    /** SSL settings. */
     ssl: boolean;
-    /** Manual transaction modu (commit / rollback). */
+    /** Manual transaction mode (commit / rollback). */
     transactions: boolean;
-    /** Sorgu planı (EXPLAIN). */
+    /** Query plan (EXPLAIN). */
     explain: boolean;
   };
 }
@@ -111,7 +111,7 @@ export const databases: Record<DatabaseType, DatabaseInfo> = {
     defaultUsername: 'default',
     color: 'text-yellow-300',
     server: true,
-    // ClickHouse'ta transaction ve birincil anahtar tekilliği yoktur.
+    // ClickHouse has no transactions and no primary key uniqueness.
     supports: { rowEditing: false, routines: false, cancel: true, ssl: true, explain: true, transactions: false },
   },
   oracle: {
@@ -122,7 +122,7 @@ export const databases: Record<DatabaseType, DatabaseInfo> = {
     databaseLabel: 'Service name',
     databasePlaceholder: 'FREEPDB1',
     defaultPort: 1521,
-    // Oracle'da "veritabanı" servis adıdır (Oracle Free: FREEPDB1).
+    // In Oracle the "database" is the service name (Oracle Free: FREEPDB1).
     defaultDatabase: 'FREEPDB1',
     defaultUsername: 'system',
     color: 'text-rose-400',
@@ -143,7 +143,7 @@ export const databases: Record<DatabaseType, DatabaseInfo> = {
     defaultUsername: '',
     color: 'text-teal-400',
     server: true,
-    // Satır düzenleme commitment control ister: tablolar günlüklenmiş olmalı.
+    // Row editing requires commitment control: tables must be journaled.
     supports: { rowEditing: true, routines: true, cancel: true, ssl: true, explain: false, transactions: true },
   },
   sqlite: {
@@ -163,7 +163,7 @@ export const databases: Record<DatabaseType, DatabaseInfo> = {
 
 export const databaseTypes = Object.keys(databases) as DatabaseType[];
 
-/** Tanımlayıcıyı (tablo/kolon adı) veritabanına uygun şekilde tırnaklar. */
+/** Quotes an identifier (table/column name) for the database. */
 export function quoteIdentifier(type: DatabaseType | undefined, name: string): string {
   switch (type) {
     case 'mysql':

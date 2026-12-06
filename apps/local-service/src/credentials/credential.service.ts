@@ -5,8 +5,8 @@ import { Entry } from '@napi-rs/keyring';
 type SecretKind = 'password' | 'ssh';
 
 /**
- * Bağlantı şifrelerini ve SSH sırlarını işletim sisteminin güvenli kasasında
- * (macOS Keychain, Windows Credential Manager, Secret Service) saklar.
+ * Stores connection passwords and SSH secrets in the OS credential store
+ * (macOS Keychain, Windows Credential Manager, Secret Service).
  */
 @Injectable()
 export class CredentialService {
@@ -15,7 +15,7 @@ export class CredentialService {
   private readonly serviceName = 'tukaka-database-studio';
 
   private getEntry(connectionId: string, kind: SecretKind): Entry {
-    // Veritabanı şifresinin hesap adı geriye dönük uyumluluk için aynı kalır.
+    // The database password's account name stays the same for backward compatibility.
     const account =
       kind === 'password' ? `connection-${connectionId}` : `connection-${connectionId}-ssh`;
 

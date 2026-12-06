@@ -3,20 +3,20 @@ import type { DatabaseType } from '@tukaka/contracts';
 import { tokenize, tokenizerOptions, type Token } from './sql-completion/tokenizer.ts';
 
 /**
- * Çalıştırmadan önce onay istenecek ifadeler: veri ya da nesne kaybettiren,
- * geri alınması zor işlemler. Dizge ve yorumların içi dikkate alınmaz.
+ * Statements requiring confirmation before running: operations that lose data
+ * or objects and are hard to undo. String and comment contents are ignored.
  */
 
 export interface DangerousStatement {
-  /** Kullanıcıya gösterilecek kısa açıklama. */
+  /** Short description shown to the user. */
   reason: string;
-  /** İfadenin ilk satırı (kısaltılmış). */
+  /** First line of the statement (truncated). */
   preview: string;
 }
 
 const significant = (token: Token) => token.type !== 'space' && token.type !== 'comment';
 
-/** `;` ile ayrılmış ifadeler (anlamlı sözcükleriyle). */
+/** Statements separated by `;` (with their meaningful tokens). */
 function statements(sql: string, type: DatabaseType | null | undefined) {
   const result: Token[][] = [];
   let current: Token[] = [];
@@ -36,7 +36,7 @@ function statements(sql: string, type: DatabaseType | null | undefined) {
 const word = (token: Token | undefined) =>
   token?.type === 'word' ? token.text.toUpperCase() : null;
 
-/** Ana sorgu düzeyinde (parantez dışında) WHERE var mı? */
+/** Whether there is a WHERE at the main query level (outside parentheses). */
 function hasTopLevelWhere(tokens: Token[]): boolean {
   let depth = 0;
   for (const token of tokens) {
@@ -62,7 +62,7 @@ function classify(tokens: Token[]): string | null {
     case 'UPDATE':
       return hasTopLevelWhere(body) ? null : 'UPDATE without WHERE';
     case 'ALTER': {
-      // Kolon/kısıt silme.
+      // Dropping a column/constraint.
       const drops = body.some((token, index) => index > 1 && word(token) === 'DROP');
       return drops ? `ALTER ${word(body[1]) ?? ''} … DROP`.replace(/\s+/g, ' ') : null;
     }
@@ -81,19 +81,19 @@ export function findDangerousStatements(
 }
 
 // ---------------------------------------------------------------------------
-// Etkilenecek satırlar
+// Affected rows
 // ---------------------------------------------------------------------------
 
 export interface StatementReview {
-  /** Veri değiştiren ifade türü; diğerleri 'other'. */
+  /** Data-modifying statement kind; everything else is 'other'. */
   kind: 'update' | 'delete' | 'other';
-  /** Riskliyse kısa açıklama (ör. "DELETE without WHERE"), değilse null. */
+  /** Short description if risky (e.g. "DELETE without WHERE"), otherwise null. */
   reason: string | null;
-  /** İfadenin ilk satırı (kısaltılmış). */
+  /** First line of the statement (truncated). */
   preview: string;
   /**
-   * UPDATE/DELETE'in etkileyeceği satırları sayan SELECT. Sorgu yapısından
-   * güvenle çıkarılamıyorsa (JOIN, FROM, LIMIT, TOP…) null.
+   * SELECT counting the rows an UPDATE/DELETE would affect. null if it cannot
+   * be derived safely from the query structure (JOIN, FROM, LIMIT, TOP…).
    */
   countSql: string | null;
 }
@@ -101,7 +101,7 @@ export interface StatementReview {
 const isPunct = (token: Token | undefined, text: string) => token?.type === 'punct' && token.text === text;
 const isName = (token: Token | undefined) => token?.type === 'word' || token?.type === 'quoted';
 
-/** Tablo adının bittiği indeks (`şema.tablo`, tırnaklı parçalar dahil); ad yoksa -1. */
+/** Index where the table name ends (`schema.table`, including quoted parts); -1 if there is no name. */
 function nameEnd(tokens: Token[], start: number): number {
   if (!isName(tokens[start])) return -1;
   let index = start + 1;
@@ -109,13 +109,13 @@ function nameEnd(tokens: Token[], start: number): number {
   return index;
 }
 
-/** Bu sözcükler tablo adından sonra takma ad olamaz. */
+/** These words cannot be an alias after a table name. */
 const NOT_ALIAS = new Set([
   'WHERE', 'SET', 'FROM', 'USING', 'JOIN', 'INNER', 'LEFT', 'RIGHT', 'FULL', 'CROSS',
   'ORDER', 'LIMIT', 'RETURNING', 'OUTPUT', 'PARTITION', 'WITH', 'OPTION',
 ]);
 
-/** `[AS] takma_ad` ya da hiçbir şey; geçerliyse true. */
+/** `[AS] alias` or nothing; true if valid. */
 function aliasOnly(tokens: Token[]): boolean {
   if (tokens.length === 0) return true;
   const rest = word(tokens[0]) === 'AS' ? tokens.slice(1) : tokens;
@@ -123,7 +123,7 @@ function aliasOnly(tokens: Token[]): boolean {
 }
 
 /**
- * Ana düzeydeki (parantez dışı) ilk anahtar sözcüğün indeksi; yoksa
+ * Index of the first top-level (outside parentheses) keyword; otherwise
  * `tokens.length`.
  */
 function topLevelIndex(tokens: Token[], from: number, keywords: Set<string>): number {
@@ -137,12 +137,12 @@ function topLevelIndex(tokens: Token[], from: number, keywords: Set<string>): nu
   return tokens.length;
 }
 
-/** Sayımı yanlış yapacak ya da desteklenmeyen kuyruk ifadeleri. */
+/** Trailing clauses that would break the count or are not supported. */
 const UNCOUNTABLE_TAIL = new Set(['ORDER', 'LIMIT', 'OUTPUT', 'OPTION', 'FROM', 'USING', 'JOIN']);
 
 /**
- * `WHERE …` kısmı (RETURNING'e kadar). Sayımı bozacak bir şey varsa null;
- * WHERE yoksa boş dize.
+ * The `WHERE …` part (up to RETURNING). null if anything would break the
+ * count; an empty string if there is no WHERE.
  */
 function whereClause(sql: string, tokens: Token[], whereIndex: number): string | null {
   if (whereIndex >= tokens.length) return '';
@@ -154,11 +154,11 @@ function whereClause(sql: string, tokens: Token[], whereIndex: number): string |
   return sql.slice(tokens[whereIndex].from, tokens[end - 1].to);
 }
 
-/** UPDATE/DELETE için etkilenecek satırları sayan SELECT; çıkarılamazsa null. */
+/** SELECT counting the rows affected by an UPDATE/DELETE; null if it cannot be derived. */
 function countQuery(sql: string, tokens: Token[], start: number): string | null {
   const body = tokens.slice(start);
   const command = word(body[0]);
-  // `WITH …` öneki sayıma da eklenir (WHERE CTE'ye başvurabilir).
+  // A `WITH …` prefix is added to the count too (WHERE may reference the CTE).
   const prefix = start > 0 ? `${sql.slice(tokens[0].from, tokens[start - 1].to)} ` : '';
 
   let index = 1;
@@ -186,7 +186,7 @@ function countQuery(sql: string, tokens: Token[], start: number): string | null 
     const setIndex = topLevelIndex(body, tableEnd, new Set(['SET']));
     if (setIndex >= body.length || !aliasOnly(body.slice(tableEnd, setIndex))) return null;
     target = sql.slice(body[tableStart].from, body[setIndex - 1].to);
-    // `UPDATE … SET … FROM/OUTPUT …` (birleştirmeli güncelleme) sayılmaz.
+    // `UPDATE … SET … FROM/OUTPUT …` (update with join) is not counted.
     const next = topLevelIndex(body, setIndex + 1, new Set(['WHERE', 'RETURNING', ...UNCOUNTABLE_TAIL]));
     const nextWord = word(body[next]);
     if (next < body.length && nextWord !== 'WHERE' && nextWord !== 'RETURNING') return null;
@@ -198,7 +198,7 @@ function countQuery(sql: string, tokens: Token[], start: number): string | null 
   return `${prefix}SELECT COUNT(*) FROM ${target}${where ? ` ${where}` : ''}`;
 }
 
-/** CTE'den sonraki ana komutun indeksi. */
+/** Index of the main command after the CTE. */
 function commandStart(tokens: Token[]): number {
   if (word(tokens[0]) !== 'WITH') return 0;
   let depth = 0;
@@ -213,7 +213,7 @@ function commandStart(tokens: Token[]): number {
   return 0;
 }
 
-/** Her ifade için tür, risk ve (UPDATE/DELETE ise) satır sayım sorgusu. */
+/** Kind, risk and (for UPDATE/DELETE) row count query for each statement. */
 export function reviewStatements(
   sql: string,
   type: DatabaseType | null | undefined,

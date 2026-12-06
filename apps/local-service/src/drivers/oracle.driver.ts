@@ -35,15 +35,15 @@ import { splitOracleScript, stripTrailingSemicolons } from './sql-splitter';
 
 type Row = Record<string, unknown>;
 
-// CLOB/NCLOB kolonları akış (Lob) yerine metin olarak gelsin.
+// Return CLOB/NCLOB columns as text instead of streams (Lob).
 oracledb.fetchAsString = [oracledb.CLOB, oracledb.NCLOB];
 
-/** Zaman aşımı sonrası bağlantı kullanılamaz; havuza geri verilmez. */
+/** After a timeout the connection is unusable and is not returned to the pool. */
 const CALL_TIMEOUT = /DPI-1067|NJS-123|call timeout/i;
 
 /**
- * Easy Connect dizgesi: `[tcps://]host:port/service?…`.
- * `database` alanı servis adıdır (ör. FREEPDB1, ORCLPDB1).
+ * Easy Connect string: `[tcps://]host:port/service?…`.
+ * `database` is the service name (e.g. FREEPDB1, ORCLPDB1).
  */
 export function oracleConnectString(connection: ConnectionProfile): string {
   const secure = ['require', 'verify-ca', 'verify-full'].includes(connection.ssl_mode);
@@ -68,7 +68,7 @@ interface PlanRow {
   filterPredicates: string | null;
 }
 
-/** PLAN_TABLE satırlarını (ID/PARENT_ID) ağaca çevirir. */
+/** Converts PLAN_TABLE rows (ID/PARENT_ID) into a tree. */
 export function planRowsToNodes(rows: PlanRow[]): ExplainPlanNode[] {
   const nodes = new Map<number, ExplainPlanNode>();
   const roots: ExplainPlanNode[] = [];
@@ -126,18 +126,18 @@ export class OracleDriver implements DatabaseDriver {
       poolMax: size,
       poolIncrement: 1,
       poolTimeout: 60,
-      // Havuz doluyken bağlantı bekleme sınırı (varsayılan 60 sn).
+      // Connection acquire limit while the pool is full (default 60 s).
       queueTimeout: ACQUIRE_TIMEOUT_MS,
     });
 
-    // Bağlantı bilgilerini havuz kurulurken doğrula.
+    // Validate the connection details when the pool is created.
     const probe = await pool.getConnection();
     await probe.close();
 
     return pool;
   }
 
-  /** Activity Monitor'ün tek bağlantılık havuzu (ana havuz doluyken de çalışır). */
+  /** Single-connection pool for the Activity Monitor (works even when the main pool is full). */
   private readonly monitorPools = new PoolRegistry<Pool>((pool) => pool.close(0));
 
   private async withMonitor<T>(
@@ -205,7 +205,7 @@ export class OracleDriver implements DatabaseDriver {
     }
   }
 
-  /** Metadata sorguları: adlandırılmış bağlama, nesne biçiminde satırlar. */
+  /** Metadata queries: named binds, rows as objects. */
   private rows<T extends Row>(
     connection: ConnectionProfile,
     password: string | null,
@@ -236,7 +236,7 @@ export class OracleDriver implements DatabaseDriver {
     const conn = await pool.getConnection();
     let drop = false;
 
-    // Varsayılan şema oturum ayarıdır; bağlantı havuza dönmeden geri alınır.
+    // The default schema is a session setting; restored before the connection returns to the pool.
     let originalSchema: string | null = null;
 
     try {
@@ -290,8 +290,8 @@ export class OracleDriver implements DatabaseDriver {
   }
 
   /**
-   * İfadeleri sırayla çalıştırır. Zaman aşımı bağlantıyı kullanılamaz
-   * bıraktığından `fatal: true` ile fırlatılır.
+   * Runs the statements in order. A timeout leaves the connection unusable, so
+   * it is thrown with `fatal: true`.
    */
   private async runOn(
     conn: oracledb.Connection,
@@ -319,14 +319,14 @@ export class OracleDriver implements DatabaseDriver {
         const result = await conn
           .execute<Row>(statement, parameters as oracledb.BindParameters, {
             outFormat: oracledb.OUT_FORMAT_OBJECT,
-            // Auto-commit modunda her ifade kendi başına kalıcı olur (diğer
-            // veritabanlarıyla tutarlı); manual transaction'da commit beklenir.
+            // In auto-commit mode each statement is persisted on its own (consistent with
+            // other databases); in a manual transaction a commit is awaited.
             autoCommit: !session,
-            // Fazlası veritabanından hiç alınmaz.
+            // Rows beyond the limit are never fetched from the database.
             maxRows: options.maxRows + 1,
           })
           .catch((error: unknown) => {
-            // Hata konumu (offset) bu ifadeye göredir.
+            // The error position (offset) is relative to this statement.
             if (error && typeof error === 'object') Object.assign(error, { statement });
             throw error;
           });
@@ -354,7 +354,7 @@ export class OracleDriver implements DatabaseDriver {
           affectedTotal += result.rowsAffected ?? 0;
           sets.push(writeSet(result.rowsAffected ?? 0));
 
-          // Okuma sonucu varsa onu koru; yoksa toplam etkilenen satırı göster.
+          // Keep the read result if there is one; otherwise show the total affected rows.
           if (last && last.columns.length > 0) continue;
 
           last = {
@@ -386,8 +386,8 @@ export class OracleDriver implements DatabaseDriver {
   }
 
   /**
-   * Manual transaction oturumu: ifadeler autoCommit olmadan çalışır; COMMIT ya
-   * da ROLLBACK edilene kadar kalıcı olmaz. DDL Oracle'da örtük commit yapar.
+   * Manual transaction session: statements run without autoCommit and are not
+   * persisted until COMMIT or ROLLBACK. DDL commits implicitly in Oracle.
    */
   async openSession(connection: ConnectionProfile, password: string | null): Promise<DriverSession> {
     const pool = await this.getPool(connection, password);
@@ -505,7 +505,7 @@ export class OracleDriver implements DatabaseDriver {
       name: String(row.name),
       dataType: String(row.dataType),
       nullable: row.nullable === 'Y',
-      // DATA_DEFAULT (LONG) çoğunlukla sonunda boşluk/yeni satır taşır.
+      // DATA_DEFAULT (LONG) usually carries trailing whitespace/newlines.
       defaultValue: typeof row.defaultValue === 'string' ? row.defaultValue.trim() || null : null,
       isPrimaryKey: Number(row.isPrimaryKey) === 1,
       isForeignKey: Number(row.isForeignKey) === 1,
@@ -696,7 +696,7 @@ export class OracleDriver implements DatabaseDriver {
 
     try {
       return await this.withConnection(connection, password, async (conn) => {
-        // Depolama ayrıntılarını (TABLESPACE, STORAGE…) çıktıdan çıkar.
+        // Strip storage details (TABLESPACE, STORAGE…) from the output.
         await conn.execute(`
           BEGIN
             DBMS_METADATA.SET_TRANSFORM_PARAM(DBMS_METADATA.SESSION_TRANSFORM, 'SEGMENT_ATTRIBUTES', FALSE);
@@ -714,7 +714,7 @@ export class OracleDriver implements DatabaseDriver {
         return result.rows?.[0]?.ddl?.trim() ?? null;
       });
     } catch (error) {
-      // Başka şemanın nesneleri için DBMS_METADATA yetki ister; kolonlardan üret.
+      // DBMS_METADATA needs privileges for other schemas' objects; build from columns.
       this.logger.debug(`DBMS_METADATA failed for ${schema}.${table}: ${String(error)}`);
 
       if (object.type === 'VIEW') return null;
@@ -792,7 +792,7 @@ export class OracleDriver implements DatabaseDriver {
       throw new Error('EXPLAIN supports exactly one statement.');
     }
 
-    // Kimlik sunucuda üretilir; sabit olarak yazılabilir (kullanıcı girdisi değil).
+    // The id is generated on the server and can be inlined (not user input).
     const statementId = `tukaka_${randomBytes(6).toString('hex')}`;
 
     return this.withConnection(connection, password, async (conn) => {
@@ -811,7 +811,7 @@ export class OracleDriver implements DatabaseDriver {
           );
         }
 
-        // EXPLAIN PLAN sorguyu ÇALIŞTIRMAZ; yalnızca planı PLAN_TABLE'a yazar.
+        // EXPLAIN PLAN does NOT execute the query; it only writes the plan to PLAN_TABLE.
         await conn.execute(
           `EXPLAIN PLAN SET STATEMENT_ID = '${statementId}' FOR ${stripTrailingSemicolons(statements[0])}`,
         );
@@ -843,7 +843,7 @@ export class OracleDriver implements DatabaseDriver {
             .join('\n'),
         };
       } finally {
-        // PLAN_TABLE'a yazılan satırları geri al.
+        // Roll back the rows written to PLAN_TABLE.
         await conn.rollback().catch(() => undefined);
 
         if (originalSchema) {
@@ -863,8 +863,8 @@ export class OracleDriver implements DatabaseDriver {
     statements: ParameterizedStatement[],
   ): Promise<number[]> {
     return this.withConnection(connection, password, async (conn) => {
-      // Oracle'da kilit bekleme süresi ayarı yoktur: kilitli satırı bekleyen
-      // çağrı bu süre dolunca kesilir. Bağlantı havuza dönmeden sıfırlanır.
+      // Oracle has no lock wait setting: a call waiting for a locked row
+      // is interrupted after this time. The connection is reset before returning to the pool.
       const previousTimeout = conn.callTimeout;
       conn.callTimeout = EDIT_STATEMENT_TIMEOUT_MS;
       try {

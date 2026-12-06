@@ -1,22 +1,22 @@
 /**
- * SQL dosyası açma / kaydetme: kodlama tespiti (UTF-8, UTF-16, Türkçe
- * Windows-1254), dosya seçici ve kaydetme penceresi.
+ * Opening/saving SQL files: encoding detection (UTF-8, UTF-16, Turkish
+ * Windows-1254), file picker and save dialog.
  */
 
-/** Dosya seçicide gösterilen uzantılar. */
+/** Extensions shown in the file picker. */
 export const SQL_FILE_ACCEPT =
   '.sql,.txt,.ddl,.dml,.psql,.pgsql,.mysql,.tsql,.pls,.pks,.pkb,.plsql,.prc,.fnc,.trg,.vw,text/plain,application/sql';
 
-/** Editöre alınabilecek en büyük dosya. */
+/** Largest file that can be loaded into the editor. */
 export const MAX_SQL_FILE_BYTES = 20 * 1024 * 1024;
 
 export interface DecodedText {
   text: string;
-  /** Bulunan kodlama (kullanıcıya bilgi için). */
+  /** Detected encoding (shown to the user). */
   encoding: 'UTF-8' | 'UTF-8 (BOM)' | 'UTF-16 LE' | 'UTF-16 BE' | 'Windows-1254';
 }
 
-/** BOM'suz UTF-16 LE: ASCII karakterlerin ikinci baytı sıfırdır. */
+/** UTF-16 LE without BOM: the second byte of ASCII characters is zero. */
 function looksUtf16le(bytes: Uint8Array): boolean {
   const sample = Math.min(bytes.length, 1024) & ~1;
   if (sample < 4) return false;
@@ -41,7 +41,7 @@ export function decodeSqlBytes(bytes: Uint8Array): DecodedText {
   try {
     return { text: new TextDecoder('utf-8', { fatal: true }).decode(bytes), encoding: 'UTF-8' };
   } catch {
-    // Geçerli UTF-8 değil: eski Windows araçlarının Türkçe kod sayfası.
+    // Not valid UTF-8: the Turkish code page of older Windows tools.
     return { text: new TextDecoder('windows-1254').decode(bytes), encoding: 'Windows-1254' };
   }
 }
@@ -62,7 +62,7 @@ export async function readSqlFile(file: File): Promise<SqlFile> {
   return { name: file.name, ...decodeSqlBytes(bytes) };
 }
 
-/** Dosya seçici açar; vazgeçilirse null. Kullanıcı hareketi içinde çağrılmalı. */
+/** Opens a file picker; null if cancelled. Must be called within a user gesture. */
 export function pickSqlFile(): Promise<File | null> {
   return new Promise((resolve) => {
     const input = document.createElement('input');
@@ -74,11 +74,11 @@ export function pickSqlFile(): Promise<File | null> {
   });
 }
 
-/** Sürüklenen veri dosya mı? */
+/** Whether the dragged data is a file. */
 export const hasFiles = (event: { dataTransfer: DataTransfer | null }) =>
   Boolean(event.dataTransfer?.types.includes('Files'));
 
-/** Sekme adından dosya adı: uzantı yoksa .sql eklenir. */
+/** File name from the tab name: .sql is appended if there is no extension. */
 export function sqlFileName(title: string): string {
   const base = title.trim().replace(/[\\/:*?"<>|]+/g, '_') || 'query';
   return /\.[a-z0-9]{1,6}$/i.test(base) ? base : `${base}.sql`;
@@ -92,8 +92,8 @@ interface SaveFilePicker {
 }
 
 /**
- * Metni dosyaya kaydeder: destekleniyorsa sistemin kaydetme penceresi,
- * değilse indirme. Vazgeçilirse false.
+ * Saves text to a file: the system save dialog if supported, otherwise a
+ * download. false if cancelled.
  */
 export async function saveSqlFile(name: string, text: string): Promise<boolean> {
   const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
@@ -111,7 +111,7 @@ export async function saveSqlFile(name: string, text: string): Promise<boolean> 
       return true;
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') return false;
-      // Pencere açılamadıysa (izin, iframe) indirmeye düş.
+      // If the dialog cannot be opened (permission, iframe), fall back to a download.
     }
   }
 

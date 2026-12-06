@@ -14,7 +14,7 @@ import {
 } from '../lib/streamExport';
 import Modal, { labelClass, primaryButtonClass, secondaryButtonClass } from './Modal';
 
-/** Bir istekte okunan satır. */
+/** Rows read per request. */
 const PAGE_SIZE = 5000;
 
 export type ExportSource = { schema: string; table: string } | { sql: string; schema?: string | null };
@@ -23,7 +23,7 @@ interface ExportAllDialogProps {
   connectionId: string;
   source: ExportSource;
   fileBaseName: string;
-  /** SQL INSERT biçimi için hedef tablo adı. */
+  /** Target table name for the SQL INSERT format. */
   tableName?: string | null;
   databaseType: DatabaseType | null;
   onClose: () => void;

@@ -65,8 +65,8 @@ function isResultSetHeader(value: unknown): value is { affectedRows: number } {
 }
 
 /**
- * mysql2, `multipleStatements` açıkken birden fazla ifade gönderildiğinde
- * sonuçları ve alanları ifade başına dizi olarak döndürür.
+ * With `multipleStatements` enabled, mysql2 returns results and fields as
+ * per-statement arrays when several statements are sent.
  */
 export function normalizeResults(
   result: unknown,
@@ -98,7 +98,7 @@ export function normalizeResults(
   return results.map((item, index) => toStatement(item, fieldSets[index]));
 }
 
-/** EXPLAIN FORMAT=JSON çıktısında alt düğüm olarak gezilmeyecek alanlar. */
+/** Fields of EXPLAIN FORMAT=JSON output that are not traversed as child nodes. */
 const MYSQL_PLAN_SKIP = new Set([
   'cost_info',
   'used_columns',
@@ -119,7 +119,7 @@ const planText = (value: unknown) =>
   typeof value === 'string' ? value : JSON.stringify(value);
 
 /**
- * MySQL/MariaDB EXPLAIN FORMAT=JSON çıktısını genel plan ağacına çevirir.
+ * Converts MySQL/MariaDB EXPLAIN FORMAT=JSON output into the common plan tree.
  */
 export function mysqlPlanToNode(
   value: Record<string, unknown>,
@@ -178,12 +178,12 @@ export function mysqlPlanToNode(
   };
 }
 
-/** Havuzun kurulduğu ayarlar (iptal için ayrı bağlantı açmakta kullanılır). */
+/** Settings the pool was created with (used to open a separate connection for cancel). */
 const poolOptions = new WeakMap<Pool, PoolOptions>();
 
 /**
- * mysql2 havuzu dolduğunda süresiz bekler: bekleme sınırlanır ve sonradan
- * gelen bağlantı havuza geri bırakılır.
+ * A full mysql2 pool waits indefinitely: the wait is limited, and a connection
+ * that arrives later is released back to the pool.
  */
 const acquire = (pool: Pool) =>
   acquireWithTimeout(
@@ -191,14 +191,14 @@ const acquire = (pool: Pool) =>
     (poolConnection) => poolConnection.release(),
   );
 
-/** Çalışan sorguyu havuzun dışından, kısa ömürlü bir bağlantıyla iptal eder. */
+/** Cancels a running query through a short-lived connection outside the pool. */
 async function killQuery(pool: Pool, threadId: number): Promise<void> {
   const options = poolOptions.get(pool);
   if (!options) {
     await pool.query('KILL QUERY ?', [threadId]);
     return;
   }
-  // Havuza özgü ayarlar tek bağlantıda geçersizdir (mysql2 uyarı verir).
+  // Pool-specific settings are invalid for a single connection (mysql2 warns).
   const {
     connectionLimit: _limit,
     maxIdle: _maxIdle,
@@ -233,7 +233,7 @@ export class MySqlDriver implements DatabaseDriver {
     );
   }
 
-  /** Activity Monitor'ün tek bağlantılık havuzu (ana havuz doluyken de çalışır). */
+  /** Single-connection pool for the Activity Monitor (works even when the main pool is full). */
   private readonly monitorPools = new PoolRegistry<Pool>((pool) => pool.end());
 
   private monitorPool(connection: ConnectionProfile, password: string | null): Promise<Pool> {
@@ -262,7 +262,7 @@ export class MySqlDriver implements DatabaseDriver {
     try {
       rows = await this.monitorQuery(pool, MYSQL_ACTIVITY_SQL);
     } catch {
-      // INNODB_TRX için PROCESS yetkisi gerekir.
+      // INNODB_TRX requires the PROCESS privilege.
       rows = await this.monitorQuery(pool, MYSQL_ACTIVITY_FALLBACK_SQL);
       limited = true;
     }
@@ -274,7 +274,7 @@ export class MySqlDriver implements DatabaseDriver {
           lockWaits = await this.monitorQuery(pool, sql);
           break;
         } catch {
-          // Sürüm ya da yetki: sıradaki kaynağı dene.
+          // Version or privilege issue: try the next source.
         }
       }
     }
@@ -402,7 +402,7 @@ export class MySqlDriver implements DatabaseDriver {
     const poolConnection = await acquire(pool);
     let destroyConnection = false;
 
-    // Varsayılan şema bağlantının oturumunu değiştirir; sonunda geri alınır.
+    // The default schema changes the connection's session; it is restored afterwards.
     const schemaChanged = Boolean(options.schema && options.schema !== connection.database);
 
     try {
@@ -412,15 +412,15 @@ export class MySqlDriver implements DatabaseDriver {
       throw error;
     } finally {
       if (!destroyConnection) {
-        // Açık kalan transaction'ı geri al.
+        // Roll back any transaction left open.
         await poolConnection.query('ROLLBACK').catch(() => {
           destroyConnection = true;
         });
       }
 
       if (!destroyConnection && schemaChanged) {
-        // Havuza dönen bağlantı profildeki veritabanında olmalı; profil
-        // veritabanı yoksa (USE geri alınamaz) bağlantı kapatılır.
+        // A connection returned to the pool must be on the profile's database; without
+        // a profile database (USE cannot be undone) the connection is closed.
         if (connection.database) {
           await poolConnection
             .query(`USE ${this.dialect.quoteIdentifier(connection.database)}`)
@@ -441,8 +441,8 @@ export class MySqlDriver implements DatabaseDriver {
   }
 
   /**
-   * Sorguyu verilen bağlantıda çalıştırır. Bağlantıyı kullanılamaz bırakan
-   * hatalar `fatal: true` ile fırlatılır.
+   * Runs the query on the given connection. Errors that leave the connection
+   * unusable are thrown with `fatal: true`.
    */
   private async runOn(
     pool: Pool,
@@ -459,8 +459,8 @@ export class MySqlDriver implements DatabaseDriver {
     if (options.onCancelAvailable) {
       const threadId = poolConnection.threadId;
 
-      // İptal kısa ömürlü ayrı bir bağlantıdan gönderilir: havuz uzun
-      // sorgularla doluyken de çalışır.
+      // Cancel is sent from a separate short-lived connection, so it works even
+      // when the pool is full of long-running queries.
       options.onCancelAvailable(async () => {
         if (active) await killQuery(pool, threadId);
       });
@@ -516,8 +516,8 @@ export class MySqlDriver implements DatabaseDriver {
       const { code } = error as { code?: string };
 
       if (code === 'PROTOCOL_SEQUENCE_TIMEOUT') {
-        // İstemci tarafı zaman aşımı sunucudaki sorguyu durdurmaz;
-        // başka bir bağlantıdan sorguyu sonlandır. Bağlantı artık kullanılamaz.
+        // A client-side timeout does not stop the query on the server;
+        // kill it from another connection. The connection is no longer usable.
         await pool
           .query('KILL QUERY ?', [poolConnection.threadId])
           .catch(() => undefined);
@@ -535,9 +535,9 @@ export class MySqlDriver implements DatabaseDriver {
   }
 
   /**
-   * Manual transaction oturumu: `autocommit = 0` ile her ifade açık
-   * transaction'a girer; COMMIT/ROLLBACK sonrası yenisi kendiliğinden başlar.
-   * Not: DDL (CREATE, ALTER, DROP…) MySQL'de örtük commit yapar.
+   * Manual transaction session: with `autocommit = 0` every statement joins an
+   * open transaction; a new one starts automatically after COMMIT/ROLLBACK.
+   * Note: DDL (CREATE, ALTER, DROP…) commits implicitly in MySQL.
    */
   async openSession(connection: ConnectionProfile, password: string | null): Promise<DriverSession> {
     const pool = await this.getPool(connection, password);
@@ -559,10 +559,10 @@ export class MySqlDriver implements DatabaseDriver {
       rollback: async () => {
         await poolConnection.query('ROLLBACK');
       },
-      // Değişiklik olmadığına çağıran karar verir (yazma ifadesi çalışmadı):
-      // COMMIT, okumaların tuttuğu metadata kilitlerini bırakır. Aksi halde
-      // açık kalan bir SELECT, başkalarının ALTER TABLE'ını (ve arkasında
-      // sıraya giren tüm sorguları) bekletir.
+      // The caller has determined there are no changes (no write statement ran):
+      // COMMIT releases the metadata locks held by reads. Otherwise an
+      // open SELECT blocks other sessions' ALTER TABLE (and every query
+      // queued behind it).
       endIfClean: async () => {
         await poolConnection.query('COMMIT');
       },
@@ -900,7 +900,7 @@ export class MySqlDriver implements DatabaseDriver {
       return (rows as Array<Omit<DatabaseRoutine, 'id' | 'arguments'>>).map(
         (row) => ({
           ...row,
-          // MySQL'de aşırı yükleme yoktur; ad yeterince benzersizdir.
+          // MySQL has no overloading; the name is unique enough.
           id: `${row.type}:${row.name}`,
           arguments: null,
         }),
@@ -939,8 +939,8 @@ export class MySqlDriver implements DatabaseDriver {
     sql: string,
     schema?: string,
   ): Promise<ExplainResult> {
-    // Havuz `multipleStatements` ile açılır; EXPLAIN'e ikinci bir ifade
-    // eklenip çalıştırılmasını önlemek için tek ifade şartı koşulur.
+    // The pool is opened with `multipleStatements`; a single statement is
+    // required so that a second statement appended to EXPLAIN cannot run.
     const statements = splitSqlSegments(sql).filter((part) => !isBlankSql(part));
 
     if (statements.length !== 1) {
@@ -948,7 +948,7 @@ export class MySqlDriver implements DatabaseDriver {
     }
 
     if (schema && schema !== connection.database) {
-      // USE bağlantıyı değiştirir; plan ayrı, tek kullanımlık bir bağlantıda alınır.
+      // USE changes the connection, so the plan is taken on a separate, single-use connection.
       const pool = await this.getPool(connection, password);
       const poolConnection = await acquire(pool);
 
@@ -985,8 +985,8 @@ export class MySqlDriver implements DatabaseDriver {
     statements: ParameterizedStatement[],
   ): Promise<number[]> {
     return this.withConnection(connection, password, async (poolConnection) => {
-      // Satır kilidi (InnoDB) ve tablo metadata kilidi için bekleme sınırı;
-      // bağlantı havuza dönmeden varsayılana geri alınır.
+      // Wait limits for row locks (InnoDB) and table metadata locks;
+      // reset to the defaults before the connection returns to the pool.
       const seconds = Math.ceil(EDIT_LOCK_TIMEOUT_MS / 1000);
       await poolConnection.query(
         `SET SESSION innodb_lock_wait_timeout = ${seconds}, lock_wait_timeout = ${seconds}`,

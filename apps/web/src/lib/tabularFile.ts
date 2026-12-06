@@ -1,7 +1,7 @@
 /**
- * İçe aktarma için CSV / TSV ve Excel (.xlsx) okuma. Ek kütüphane yok:
- * xlsx bir ZIP arşividir; sıkıştırılmış girdiler tarayıcının
- * DecompressionStream('deflate-raw') akışıyla açılır.
+ * Reading CSV / TSV and Excel (.xlsx) for import. No extra library: xlsx is a
+ * ZIP archive; compressed entries are inflated with the browser's
+ * DecompressionStream('deflate-raw').
  */
 
 import { decodeSqlBytes } from './sqlFile.ts';
@@ -16,13 +16,13 @@ export interface TabularSheet {
 export interface TabularFile {
   name: string;
   kind: 'csv' | 'xlsx';
-  /** CSV: bulunan kodlama ve ayraç. */
+  /** CSV: detected encoding and delimiter. */
   encoding?: string;
   delimiter?: string;
   sheets: TabularSheet[];
 }
 
-/** İçe aktarılabilecek en büyük dosya. */
+/** Largest file that can be imported. */
 export const MAX_IMPORT_FILE_BYTES = 200 * 1024 * 1024;
 export const IMPORT_FILE_ACCEPT = '.csv,.tsv,.txt,.xlsx,text/csv,text/tab-separated-values';
 
@@ -37,7 +37,7 @@ export const DELIMITERS: Array<{ value: string; label: string }> = [
 // CSV
 // ---------------------------------------------------------------------------
 
-/** İlk satırlarda tırnak dışında en tutarlı geçen ayracı seçer. */
+/** Picks the delimiter occurring most consistently outside quotes in the first lines. */
 export function detectDelimiter(text: string): string {
   const lines = text.slice(0, 64 * 1024).split(/\r?\n/).filter((line) => line.trim()).slice(0, 20);
   let best = ',';
@@ -64,7 +64,7 @@ export function detectDelimiter(text: string): string {
   return best;
 }
 
-/** RFC 4180 CSV: tırnaklı alanlar, "" kaçışı, alan içinde satır sonu. */
+/** RFC 4180 CSV: quoted fields, "" escapes, line breaks inside fields. */
 export function parseCsv(text: string, delimiter: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
@@ -116,12 +116,12 @@ export function parseCsv(text: string, delimiter: string): string[][] {
     rows.push(row);
   }
 
-  // Tamamen boş satırlar (ör. dosya sonundaki) atlanır.
+  // Completely empty rows (e.g. at the end of the file) are skipped.
   return rows.filter((cells) => cells.length > 1 || cells[0] !== '');
 }
 
 // ---------------------------------------------------------------------------
-// ZIP okuma
+// ZIP reading
 // ---------------------------------------------------------------------------
 
 async function inflateRaw(data: Uint8Array): Promise<Uint8Array> {
@@ -129,10 +129,10 @@ async function inflateRaw(data: Uint8Array): Promise<Uint8Array> {
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
-/** ZIP arşivindeki dosyaları adlarıyla açar (yalnızca store ve deflate). */
+/** Extracts the files of a ZIP archive by name (store and deflate only). */
 export async function unzip(bytes: Uint8Array, wanted: (name: string) => boolean): Promise<Map<string, Uint8Array>> {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  // Merkezi dizin sonu kaydı: sondan geriye ara.
+  // End of central directory record: search backwards from the end.
   let end = -1;
   for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65557); i--) {
     if (view.getUint32(i, true) === 0x06054b50) {
@@ -187,7 +187,7 @@ export function unescapeXml(text: string): string {
   });
 }
 
-/** <si> içindeki tüm <t> parçaları (zengin metin) birleştirilir; fonetik (<rPh>) atlanır. */
+/** All <t> parts (rich text) inside <si> are joined; phonetics (<rPh>) are skipped. */
 function textOf(xml: string): string {
   const withoutPhonetic = xml.replace(/<rPh\b[\s\S]*?<\/rPh>/g, '');
   let text = '';
@@ -201,7 +201,7 @@ export function parseSharedStrings(xml: string): string[] {
 
 const BUILTIN_DATE_FORMATS = new Set([14, 15, 16, 17, 18, 19, 20, 21, 22, 45, 46, 47]);
 
-/** styles.xml: hücre stili (s) tarih biçimi mi? */
+/** styles.xml: is the cell style (s) a date format? */
 export function dateStyles(xml: string): Set<number> {
   const custom = new Map<number, string>();
   for (const match of xml.matchAll(/<numFmt\s[^>]*numFmtId="(\d+)"[^>]*formatCode="([^"]*)"/g)) {
@@ -212,7 +212,7 @@ export function dateStyles(xml: string): Set<number> {
   [...cellXfs.matchAll(/<xf\b([^>]*)\/?>/g)].forEach((match, index) => {
     const id = Number(/numFmtId="(\d+)"/.exec(match[1])?.[1] ?? 0);
     const code = custom.get(id);
-    // Tırnaklı metin ve [renk] gibi bölümler çıkarılınca d/m/y/h kalıyorsa tarih.
+    // A date if d/m/y/h remain after removing quoted text and sections like [color].
     const isDate =
       BUILTIN_DATE_FORMATS.has(id) ||
       (code !== undefined && /[dmyh]/i.test(code.replace(/"[^"]*"|\[[^\]]*\]|\\./g, '')));
@@ -221,7 +221,7 @@ export function dateStyles(xml: string): Set<number> {
   return result;
 }
 
-/** Excel seri tarihini (1900 sistemi) ISO metnine çevirir. */
+/** Converts an Excel serial date (1900 system) to ISO text. */
 export function excelDate(serial: number): string {
   const ms = Math.round((serial - 25569) * 86400 * 1000);
   const iso = new Date(ms).toISOString();
@@ -270,12 +270,12 @@ export function parseSheet(xml: string, shared: string[], dates: Set<number>): F
       cells[index] = value;
     }
 
-    // Boş satırlar korunur ki satır numaraları dosyayla eşleşsin.
+    // Empty rows are kept so row numbers match the file.
     while (rows.length < rowNumber - 1) rows.push([]);
     rows.push(cells);
   }
 
-  // Sondaki boş satırlar atılır.
+  // Trailing empty rows are dropped.
   while (rows.length > 0 && rows[rows.length - 1].every((cell) => cell === null || cell === '')) rows.pop();
   return rows;
 }
@@ -329,7 +329,7 @@ export async function readTabularFile(file: File, delimiter?: string): Promise<T
   }
   const bytes = new Uint8Array(await file.arrayBuffer());
 
-  // ZIP imzası: Excel.
+  // ZIP signature: Excel.
   if (bytes[0] === 0x50 && bytes[1] === 0x4b) {
     return { name: file.name, kind: 'xlsx', sheets: await readXlsx(bytes) };
   }

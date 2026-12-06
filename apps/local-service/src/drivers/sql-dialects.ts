@@ -51,7 +51,7 @@ export const mysqlDialect: SqlDialect = {
   quoteIdentifier: (name) => '`' + name.replace(/`/g, '``') + '`',
   placeholder: () => '?',
   castToText: (expression) => `CAST(${expression} AS CHAR)`,
-  // MySQL'in varsayılan collation'ları büyük/küçük harf duyarsızdır.
+  // MySQL's default collations are case-insensitive.
   caseInsensitiveLike: 'LIKE',
   formatLiteral: (value) =>
     literal(value, { booleans: 'keyword', backslashEscapes: true }),
@@ -63,7 +63,7 @@ export const sqliteDialect: SqlDialect = {
   quoteIdentifier: quoteDouble,
   placeholder: () => '?',
   castToText: (expression) => `CAST(${expression} AS TEXT)`,
-  // SQLite LIKE, ASCII karakterlerde büyük/küçük harf duyarsızdır.
+  // SQLite LIKE is case-insensitive for ASCII characters.
   caseInsensitiveLike: 'LIKE',
   formatLiteral: (value) =>
     literal(value, { booleans: 'number', backslashEscapes: false }),
@@ -75,29 +75,29 @@ export const mssqlDialect: SqlDialect = {
   quoteIdentifier: (name) => `[${name.replace(/]/g, ']]')}]`,
   placeholder: (index) => `@p${index}`,
   castToText: (expression) => `CAST(${expression} AS NVARCHAR(MAX))`,
-  // Varsayılan collation (CI) büyük/küçük harf duyarsızdır.
+  // The default collation (CI) is case-insensitive.
   caseInsensitiveLike: 'LIKE',
   formatLiteral: (value) =>
     typeof value === 'string'
       ? `N${literal(value, { booleans: 'number', backslashEscapes: false })}`
       : literal(value, { booleans: 'number', backslashEscapes: false }),
   insertDefaultValues: (tableRef) => `INSERT INTO ${tableRef} DEFAULT VALUES`,
-  // OFFSET/FETCH bir ORDER BY gerektirir.
+  // OFFSET/FETCH requires an ORDER BY.
   paginate: (limit, offset, hasOrderBy) =>
     `${hasOrderBy ? '' : ' ORDER BY (SELECT NULL)'} OFFSET ${offset} ROWS FETCH NEXT ${limit} ROWS ONLY`,
 };
 
 export const oracleDialect: SqlDialect = {
   quoteIdentifier: quoteDouble,
-  // oracledb konumsal bağlamada adlar değil sıra kullanılır: :1, :2…
+  // oracledb positional binds use order, not names: :1, :2…
   placeholder: (index) => `:${index}`,
-  // ILIKE yok: her iki taraf UPPER ile karşılaştırılır.
+  // No ILIKE: both sides are compared with UPPER.
   castToText: (expression) => `UPPER(TO_CHAR(${expression}))`,
   caseInsensitiveLike: 'LIKE',
   likeParameter: (placeholder) => `UPPER(${placeholder})`,
   formatLiteral: (value) =>
     literal(value, { booleans: 'number', backslashEscapes: false }),
-  // Oracle'da DEFAULT VALUES yok; bir kolonu DEFAULT ile vermek gerekir.
+  // Oracle has no DEFAULT VALUES; one column must be given as DEFAULT.
   insertDefaultValues: (tableRef, firstColumn) =>
     `INSERT INTO ${tableRef} (${firstColumn}) VALUES (DEFAULT)`,
   multiRowInsert: 'union',
@@ -106,8 +106,8 @@ export const oracleDialect: SqlDialect = {
 };
 
 /**
- * Db2 for i (IBM i / AS400). Tipsiz `?` fonksiyon argümanı olamaz (SQL0418);
- * bu yüzden LIKE parametresi önce VARCHAR'a çevrilir.
+ * Db2 for i (IBM i / AS400). An untyped `?` cannot be a function argument
+ * (SQL0418), so the LIKE parameter is cast to VARCHAR first.
  */
 export const db2iDialect: SqlDialect = {
   quoteIdentifier: quoteDouble,
@@ -119,7 +119,7 @@ export const db2iDialect: SqlDialect = {
     literal(value, { booleans: 'number', backslashEscapes: false }),
   insertDefaultValues: (tableRef, firstColumn) =>
     `INSERT INTO ${tableRef} (${firstColumn}) VALUES (DEFAULT)`,
-  // 7.1 TR11 / 7.2 ve üzeri.
+  // 7.1 TR11 / 7.2 and later.
   paginate: (limit, offset) => ` OFFSET ${offset} ROWS FETCH FIRST ${limit} ROWS ONLY`,
 };
 
@@ -135,8 +135,8 @@ export const clickhouseDialect: SqlDialect = {
 };
 
 /**
- * Önizleme için parametre yer tutucularını SQL sabitleriyle değiştirir.
- * Yalnızca kullanıcıya gösterilir; çalıştırmada parametreler ayrı gönderilir.
+ * Replaces parameter placeholders with SQL literals for previews.
+ * Shown to the user only; parameters are sent separately on execution.
  */
 export function renderStatement(
   dialect: SqlDialect,
@@ -150,7 +150,7 @@ export function renderStatement(
     return sql.replace(/\?/g, () => dialect.formatLiteral(parameters[index++]));
   }
 
-  // $1, @p1, {p1:String} biçimleri; büyük numaralar önce (ör. $10, $1'den önce).
+  // $1, @p1, {p1:String} forms; higher numbers first (e.g. $10 before $1).
   let rendered = sql;
 
   for (let index = parameters.length; index >= 1; index--) {

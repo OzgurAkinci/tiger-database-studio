@@ -16,7 +16,7 @@ export class CreateCollectionDto {
   @MaxLength(100)
   name!: string;
 
-  /** null: varsayılan renk. */
+  /** null: default color. */
   @IsOptional()
   @Matches(COLOR_PATTERN, { message: 'color must be a #rrggbb value' })
   color?: string | null;

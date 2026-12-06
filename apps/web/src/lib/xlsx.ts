@@ -1,7 +1,7 @@
 /**
- * Küçük bir Excel (.xlsx) yazıcısı: tek sayfa, kalın başlık satırı, sayılar
- * sayı, diğer değerler metin olarak. Dosya sıkıştırılmamış (store) bir ZIP
- * arşividir; ek kütüphane gerektirmez.
+ * A small Excel (.xlsx) writer: a single sheet, bold header row, numbers as
+ * numbers and other values as text. The file is an uncompressed (store) ZIP
+ * archive; no extra library is required.
  */
 
 import { plainText } from './resultFormats.ts';
@@ -42,8 +42,8 @@ export function zip(files: Array<{ name: string; data: Uint8Array }>): Uint8Arra
 
     const local = new DataView(new ArrayBuffer(30));
     local.setUint32(0, 0x04034b50, true);
-    local.setUint16(4, 20, true); // sürüm
-    local.setUint16(6, 0x0800, true); // UTF-8 adlar
+    local.setUint16(4, 20, true); // version
+    local.setUint16(6, 0x0800, true); // UTF-8 names
     local.setUint16(8, 0, true); // store
     local.setUint16(10, 0, true);
     local.setUint16(12, 0x21, true); // 1980-01-01
@@ -94,12 +94,12 @@ export function zip(files: Array<{ name: string; data: Uint8Array }>): Uint8Arra
 // SpreadsheetML
 // ---------------------------------------------------------------------------
 
-/** Excel hücresinin en fazla karakter sayısı. */
+/** Maximum number of characters in an Excel cell. */
 const MAX_CELL_TEXT = 32_767;
 
 function xmlText(text: string): string {
   return text
-    // XML'de geçersiz kontrol karakterleri atılır.
+    // Control characters invalid in XML are removed.
     // eslint-disable-next-line no-control-regex
     .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f￾￿]/g, '')
     .replace(/&/g, '&amp;')
@@ -141,7 +141,7 @@ export function sheetXml(columns: string[], rows: Row[]): string {
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
     `<dimension ref="A1:${last}"/>` +
-    // Başlık satırı sabitlenir.
+    // The header row is frozen.
     '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' +
     `<sheetData>${header}${body}</sheetData>` +
     (columns.length ? `<autoFilter ref="A1:${last}"/>` : '') +

@@ -1,20 +1,19 @@
 /**
- * Veritabanı bağlantı sınırları. Her bağlantı profili için havuz en fazla
- * POOL_SIZE bağlantı açar (boştakiler 60 sn sonra kapanır). Manual transaction
- * sekmeleri ve çalışan betikler havuzdan birer bağlantıyı uzun süre ayırır;
- * bunlar MAX_DEDICATED_CONNECTIONS ile sınırlıdır ki gezinti, otomatik
- * tamamlama ve Data Viewer için her zaman boş bağlantı kalsın.
+ * Database connection limits. The pool of each connection profile opens at most
+ * POOL_SIZE connections (idle ones close after 60 s). Manual transaction tabs
+ * and running scripts hold a pool connection for a long time; they are capped
+ * by MAX_DEDICATED_CONNECTIONS so that browsing, autocompletion and the Data
+ * Viewer always have a free connection.
  */
 export const POOL_SIZE = 5;
 export const MAX_DEDICATED_CONNECTIONS = 3;
 
-/** Havuz doluysa bir bağlantı için en fazla bu kadar beklenir. */
+/** Maximum wait for a connection when the pool is full. */
 export const ACQUIRE_TIMEOUT_MS = 15_000;
 
 /**
- * Uygulamanın kendi yaptığı değişiklikler (Data Viewer'da satır düzenleme)
- * kilitli bir satırı en fazla bu kadar bekler; beklerken tuttuğu kilitler
- * başkalarını sıraya sokmasın diye süre dolunca geri alınır.
+ * Maximum time the app's own changes (row editing) wait for a locked row; once
+ * it expires the change is rolled back so its locks do not queue others.
  */
 export const EDIT_LOCK_TIMEOUT_MS = 10_000;
 export const EDIT_STATEMENT_TIMEOUT_MS = 60_000;
@@ -24,8 +23,8 @@ export const POOL_BUSY_MESSAGE =
   'Try again when one finishes, or commit or roll back an open transaction.';
 
 /**
- * Bekleme süresi sınırsız olan havuzlar (mysql2) için: süre dolarsa hata
- * verir; bağlantı sonradan gelirse havuza geri bırakılır.
+ * For pools without an acquire timeout (mysql2): fails after the timeout; a
+ * connection that arrives later is released back to the pool.
  */
 export function acquireWithTimeout<T>(
   acquire: () => Promise<T>,

@@ -3,9 +3,9 @@
 @import "./theme-colors.css";
 
 /*
- * Açık tema: Tailwind gri skalası ters çevrilir, koyu zemin için seçilmiş
- * açık vurgu tonları (300/400) okunabilir koyu tonlarla değiştirilir.
- * `text-[white]` (renkli düğmeler) etkilenmez.
+ * Light theme: the Tailwind gray scale is inverted, and light accent shades
+ * (300/400) chosen for dark backgrounds are replaced with readable dark shades.
+ * `text-[white]` (colored buttons) is not affected.
  */
 :root[data-theme='light'] {
   --color-white: #0f172a;
@@ -63,8 +63,8 @@ body {
 }
 
 /*
- * Katmanlı (layer) olmalı: katmansız kurallar Tailwind v4 yardımcı sınıflarını
- * (ör. text-xs) ezer.
+ * Must be layered: unlayered rules override Tailwind v4 utility classes
+ * (e.g. text-xs).
  */
 @layer base {
   button,
@@ -123,7 +123,7 @@ body {
   outline: none;
 }
 
-/* Electron başlık çubuğu: pencere bu alandan sürüklenir; düğmeler hariç tutulur. */
+/* Electron title bar: the window is dragged from this area; buttons are excluded. */
 .app-drag {
   -webkit-app-region: drag;
   user-select: none;

@@ -32,7 +32,7 @@ export function toJson(
   columns: string[],
   rows: Record<string, unknown>[],
 ): string {
-  // Kolon sırasını koru.
+  // Preserve column order.
   const ordered = rows.map((row) =>
     Object.fromEntries(columns.map((column) => [column, row[column] ?? null])),
   );

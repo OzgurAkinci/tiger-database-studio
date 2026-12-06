@@ -1,6 +1,6 @@
 /**
- * Paketlenmiş masaüstü uygulamasında servis boş bir portta çalışır ve adresi
- * preload üzerinden gelir; geliştirmede sabit adres kullanılır.
+ * In the packaged desktop app the service runs on a free port whose address
+ * comes from the preload script; development uses a fixed address.
  */
 const API_BASE_URL =
   window.desktopAPI?.serviceUrl ??
@@ -8,7 +8,7 @@ const API_BASE_URL =
   'http://127.0.0.1:4317';
 
 /**
- * NestJS hata gövdesinden ({ message, error, statusCode }) okunabilir mesaj çıkarır.
+ * Extracts a readable message from a NestJS error body ({ message, error, statusCode }).
  */
 async function readError(response: Response): Promise<ApiError> {
   const body = await response.text();
@@ -24,13 +24,13 @@ async function readError(response: Response): Promise<ApiError> {
       return new ApiError(parsed.message, response.status, parsed);
     }
   } catch {
-    // JSON değil; ham metni kullan.
+    // Not JSON; use the raw text.
   }
 
   return new ApiError(body || `API error: ${response.status}`, response.status);
 }
 
-/** Servis hatası; `details` hata gövdesinin JSON'u (ör. errorPosition). */
+/** Service error; `details` is the JSON error body (e.g. errorPosition). */
 export class ApiError extends Error {
   readonly status: number;
   readonly details: Record<string, unknown>;
@@ -79,8 +79,8 @@ export async function request<T>(
 }
 
 /**
- * NDJSON akışı döndüren uç nokta: her satır ayrıştırılıp `onEvent`'e verilir.
- * Akış başlamadan gelen hata yanıtları `request` gibi ApiError olur.
+ * Endpoint returning an NDJSON stream: each line is parsed and passed to
+ * `onEvent`. Error responses before the stream starts become an ApiError, as in `request`.
  */
 export async function requestStream<T>(
   endpoint: string,

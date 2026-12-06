@@ -115,14 +115,14 @@ export const connectionsApi = {
       { method: 'POST', ...jsonBody(payload) },
     ),
 
-  /** CSV / Excel içe aktarma: bir parça satırı tabloya ekler. */
+  /** CSV / Excel import: inserts one chunk of rows into the table. */
   importRows: (id: string, schema: string, table: string, payload: ImportRowsRequest, signal?: AbortSignal) =>
     request<ImportRowsResponse>(
       `/connections/${id}/schemas/${enc(schema)}/tables/${enc(table)}/import`,
       { method: 'POST', ...jsonBody(payload), ...(signal && { signal }) },
     ),
 
-  /** Büyük dışa aktarma: tablonun ya da tek bir SELECT'in bir sayfası. */
+  /** Large export: one page of a table or a single SELECT. */
   exportPage: (id: string, payload: ExportPageRequest, signal?: AbortSignal) =>
     request<ExportPageResponse>(`/connections/${id}/export-page`, {
       method: 'POST',
@@ -148,10 +148,10 @@ export const connectionsApi = {
   getErDiagram: (id: string, schema: string) =>
     request<ErDiagramResponse>(`/connections/${id}/schemas/${enc(schema)}/er`),
 
-  /** Activity Monitor: veritabanındaki oturumlar. */
+  /** Activity Monitor: sessions in the database. */
   getActivity: (id: string) => request<ActivitySnapshot>(`/connections/${id}/activity`),
 
-  /** Oturumun sorgusunu iptal eder ya da oturumu sonlandırır. */
+  /** Cancels a session's query or terminates the session. */
   activityAction: (id: string, sessionId: string, action: ActivityAction) =>
     request<{ success: boolean }>(`/connections/${id}/activity/${enc(sessionId)}/${action}`, { method: 'POST' }),
 
@@ -176,7 +176,7 @@ export const connectionsApi = {
       ...jsonBody(payload),
     }),
 
-  /** Betiği ifade ifade çalıştırır; ilerleme olay olay bildirilir. */
+  /** Runs a script statement by statement, reporting progress as events. */
   executeScript: (
     id: string,
     payload: ExecuteScriptPayload,
@@ -189,7 +189,7 @@ export const connectionsApi = {
       onEvent,
     ),
 
-  // --- Manual transaction oturumları ---
+  // --- Manual transaction sessions ---
 
   transactionState: (id: string, sessionId: string) =>
     request<TransactionState>(`/connections/${id}/transactions/${sessionId}`),
@@ -204,7 +204,7 @@ export const connectionsApi = {
       method: 'POST',
     }),
 
-  /** Oturumu kapatır; commit edilmemiş değişiklikler geri alınır. */
+  /** Closes the session; uncommitted changes are rolled back. */
   endTransaction: (id: string, sessionId: string) =>
     request<TransactionState>(`/connections/${id}/transactions/${sessionId}`, {
       method: 'DELETE',

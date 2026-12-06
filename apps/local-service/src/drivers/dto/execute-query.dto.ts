@@ -15,7 +15,7 @@ import {
 export class ExecuteQueryDto {
   @IsString()
   @IsNotEmpty()
-  // 20 MB'lık betik dosyaları (bkz. web MAX_SQL_FILE_BYTES).
+  // Script files of up to 20 MB (see MAX_SQL_FILE_BYTES in web).
   @MaxLength(25_000_000)
   sql!: string;
 
@@ -25,7 +25,7 @@ export class ExecuteQueryDto {
   parameters?: unknown[];
 
   /**
-   * Döndürülecek en fazla satır sayısı. Varsayılan: 1000.
+   * Maximum number of rows to return. Default: 1000.
    */
   @IsOptional()
   @IsInt()
@@ -34,7 +34,7 @@ export class ExecuteQueryDto {
   maxRows?: number;
 
   /**
-   * Sorgu zaman aşımı (ms). Varsayılan: 30 sn. SQLite için uygulanmaz.
+   * Query timeout in ms. Default: 30 s. Not applied to SQLite.
    */
   @IsOptional()
   @IsInt()
@@ -43,14 +43,14 @@ export class ExecuteQueryDto {
   timeoutMs?: number;
 
   /**
-   * İstemcinin ürettiği kimlik; `POST /queries/:queryId/cancel` ile iptal için.
+   * Client-generated id, used to cancel via `POST /queries/:queryId/cancel`.
    */
   @IsOptional()
   @IsUUID()
   queryId?: string;
 
   /**
-   * Varsayılan şema: nitelenmemiş tablo adları bu şemada aranır.
+   * Default schema: unqualified table names are resolved in this schema.
    */
   @IsOptional()
   @IsString()
@@ -58,12 +58,12 @@ export class ExecuteQueryDto {
   @MaxLength(256)
   schema?: string;
 
-  /** Manual transaction oturumu (sekme başına istemcinin ürettiği kimlik). */
+  /** Manual transaction session (client-generated id per tab). */
   @IsOptional()
   @IsUUID()
   sessionId?: string;
 
-  /** Sorgu geçmişine yazılmasın (ör. onay penceresindeki satır sayımı). */
+  /** Do not record in query history (e.g. the row count in the confirmation dialog). */
   @IsOptional()
   @IsBoolean()
   skipHistory?: boolean;

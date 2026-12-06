@@ -9,7 +9,7 @@ interface TableStructureProps {
   onRetry: () => void;
   details: TableDetailsResponse | null;
   detailsError: string | null;
-  /** Verilirse kolon ekleme/silme SQL'i üretilebilir. */
+  /** When set, SQL for adding/dropping columns can be generated. */
   onAddColumn?: () => void;
   onDropColumn?: (column: string) => void;
 }

@@ -3,16 +3,16 @@ import type { ParameterizedStatement, SqlDialect } from '../database-driver.inte
 export class BulkInsertError extends Error {}
 
 export interface BulkInsertLimits {
-  /** Bir ifadedeki en fazla parametre (SQL Server 2100 sınırı vb.). */
+  /** Maximum parameters per statement (e.g. SQL Server's 2100 limit). */
   maxParameters: number;
-  /** Bir ifadedeki en fazla satır (SQL Server VALUES 1000 sınırı). */
+  /** Maximum rows per statement (SQL Server's 1000-row VALUES limit). */
   maxRows: number;
 }
 
 /**
- * İçe aktarılan satırları çok satırlı, parametreli INSERT ifadelerine böler.
- * Kolon adları tablonun gerçek kolonlarıyla doğrulanır; değerler her zaman
- * parametre olarak gider (SQL'e gömülmez).
+ * Splits imported rows into multi-row, parameterized INSERT statements.
+ * Column names are validated against the table's actual columns; values are
+ * always sent as parameters (never embedded in SQL).
  */
 export function buildBulkInsert(
   dialect: SqlDialect,
@@ -60,7 +60,7 @@ export function buildBulkInsert(
 
     const sql =
       dialect.multiRowInsert === 'union'
-        ? // Oracle: çok satırlı VALUES yok; kimlik kolonlarıyla da çalışan biçim.
+        ? // Oracle: no multi-row VALUES; this form also works with identity columns.
           `INSERT INTO ${tableRef} (${columnList}) ${groups
             .map((group) => `SELECT ${group} FROM DUAL`)
             .join(' UNION ALL ')}`

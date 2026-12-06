@@ -1,19 +1,18 @@
 
 /**
- * Uygulama veritabanı (studio.sqlite) şema geçişleri.
+ * Schema migrations for the application database (studio.sqlite).
  *
- * Her geçiş bir kez, sırayla ve kendi transaction'ı içinde çalışır.
- * Uygulanan son sürüm `PRAGMA user_version` içinde tutulur.
- * Yeni bir değişiklik için listeye yeni bir sürüm ekleyin; mevcut
- * geçişleri asla değiştirmeyin.
+ * Each migration runs once, in order, inside its own transaction. The last
+ * applied version is stored in `PRAGMA user_version`. Add a new version to the
+ * list for each change; never modify existing migrations.
  */
 export interface Migration {
   version: number;
   description: string;
   up: string;
   /**
-   * Tablo yeniden kurulurken (SQLite'ta CHECK kısıtını değiştirmenin tek yolu)
-   * yabancı anahtar eylemlerinin (ON DELETE SET NULL) tetiklenmemesi için.
+   * Keeps foreign key actions (ON DELETE SET NULL) from firing while a table is
+   * rebuilt (the only way to change a CHECK constraint in SQLite).
    */
   disableForeignKeys?: boolean;
 }
@@ -22,8 +21,8 @@ export const migrations: Migration[] = [
   {
     version: 1,
     description: 'Connection profiles and app metadata',
-    // İlk sürümler user_version kullanmadığı için IF NOT EXISTS ile
-    // mevcut veritabanlarında güvenle çalışır.
+    // Early versions did not use user_version, so IF NOT EXISTS keeps this
+    // safe on existing databases.
     up: `
       CREATE TABLE IF NOT EXISTS app_metadata (
         key TEXT PRIMARY KEY,
@@ -195,8 +194,8 @@ export const migrations: Migration[] = [
   {
     version: 6,
     description: 'Validate connection types in the application instead of a CHECK constraint',
-    // Her yeni veritabanı tipi için tabloyu yeniden kurmamak adına CHECK kaldırılır;
-    // tipler CreateConnectionDto'da doğrulanır.
+    // The CHECK constraint is dropped so the table need not be rebuilt for every new
+    // database type; types are validated in CreateConnectionDto.
     disableForeignKeys: true,
     up: `
       CREATE TABLE connection_profiles_new (

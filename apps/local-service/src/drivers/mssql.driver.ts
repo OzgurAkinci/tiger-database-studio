@@ -33,7 +33,7 @@ import { qualifyTableNames } from './sql-qualify';
 
 type Row = Record<string, unknown>;
 
-/** SSL modunu tedious şifreleme ayarlarına çevirir. */
+/** Maps the SSL mode to tedious encryption settings. */
 function encryption(mode: string): Pick<NonNullable<MssqlConfig['options']>, 'encrypt' | 'trustServerCertificate'> {
   switch (mode) {
     case 'disable':
@@ -49,8 +49,8 @@ function encryption(mode: string): Pick<NonNullable<MssqlConfig['options']>, 'en
 }
 
 /**
- * `mssql` çoklu sonuç kümesi döndürür; kolon sırası `columns` meta verisinden
- * alınır (nesne anahtar sırası güvenilir değildir).
+ * `mssql` returns multiple result sets; column order is taken from the
+ * `columns` metadata (object key order is not reliable).
  */
 export function recordsetColumns(recordset: IRecordSet<Row> | undefined): string[] {
   if (!recordset?.columns) return [];
@@ -63,11 +63,11 @@ export function recordsetColumns(recordset: IRecordSet<Row> | undefined): string
 const pad = (value: number, length = 2) => String(value).padStart(length, '0');
 
 /**
- * Saat dilimi olmayan tarih tipleri (date, datetime, datetime2, smalldatetime,
- * time) veritabanındaki değer olarak metne çevrilir. Sürücü bunları UTC
- * kabul edip `Date` döndürür; arayüz yerel saate çevirince saat kayardı.
- * datetimeoffset bir zaman anı olduğu için `Date` olarak kalır. Biçim, SQL
- * Server'ın dil ayarından bağımsız ISO 8601'dir (geri yazmada da güvenli).
+ * Date types without a time zone (date, datetime, datetime2, smalldatetime,
+ * time) are converted to text as stored. The driver treats them as UTC and
+ * returns a `Date`, which shifted the time when the UI converted it to local
+ * time. datetimeoffset is an instant and stays a `Date`. The format is ISO 8601,
+ * independent of SQL Server's language setting (and safe to write back).
  */
 export function naiveDateText(value: Date, kind: 'date' | 'datetime' | 'time'): string {
   const date = `${value.getUTCFullYear()}-${pad(value.getUTCMonth() + 1)}-${pad(value.getUTCDate())}`;
@@ -110,14 +110,14 @@ interface ShowplanRow {
   Type: string;
 }
 
-/** SET SHOWPLAN_ALL satırlarını (NodeId/Parent) ağaca çevirir. */
+/** Converts SET SHOWPLAN_ALL rows (NodeId/Parent) into a tree. */
 export function showplanToNodes(rows: ShowplanRow[]): ExplainPlanNode[] {
   const nodes = new Map<number, ExplainPlanNode>();
   const roots: ExplainPlanNode[] = [];
   let statement = 0;
 
   for (const row of rows) {
-    // Her ifade kendi NodeId sırasını yeniden başlatır.
+    // Each statement restarts its own NodeId sequence.
     if (row.Parent === 0 && !row.PhysicalOp) statement++;
 
     const node: ExplainPlanNode = {
@@ -167,13 +167,13 @@ export class MssqlDriver implements DatabaseDriver {
       user: connection.username,
       password: password ?? '',
       connectionTimeout: 10_000,
-      // Sorgu zaman aşımı istek başına uygulanır (bkz. executeQuery).
+      // The query timeout is applied per request (see executeQuery).
       requestTimeout: 0,
       pool: {
         max: poolSize,
         min: 0,
         idleTimeoutMillis: 60_000,
-        // Havuz doluyken bağlantı bekleme sınırı.
+        // Connection acquire limit while the pool is full.
         acquireTimeoutMillis: ACQUIRE_TIMEOUT_MS,
       },
       options: {
@@ -196,7 +196,7 @@ export class MssqlDriver implements DatabaseDriver {
     });
   }
 
-  /** Activity Monitor'ün tek bağlantılık havuzu (ana havuz doluyken de çalışır). */
+  /** Single-connection pool for the Activity Monitor (works even when the main pool is full). */
   private readonly monitorPools = new PoolRegistry<sql.ConnectionPool>((pool) => pool.close());
 
   private monitorPool(connection: ConnectionProfile, password: string | null) {
@@ -269,8 +269,8 @@ export class MssqlDriver implements DatabaseDriver {
   }
 
   /**
-   * Sorguyu bir istekte çalıştırır. Havuz modunda bağlantı havuza dönmeden
-   * açık transaction geri alınır; oturum modunda (manual transaction) alınmaz.
+   * Runs the query in a request. In pool mode an open transaction is rolled back
+   * before the connection returns to the pool; in session mode (manual transaction) it is not.
    */
   private async runRequest(
     connection: ConnectionProfile,
@@ -281,8 +281,8 @@ export class MssqlDriver implements DatabaseDriver {
     options: QueryOptions,
     session: boolean,
   ): Promise<QueryResult> {
-    // SQL Server'da varsayılan şema kullanıcıya bağlıdır, oturumda
-    // değiştirilemez: seçilen şemadaki tabloların adları nitelenir.
+    // In SQL Server the default schema belongs to the user and cannot be changed
+    // per session, so tables in the selected schema are qualified with its name.
     if (options.schema) {
       const tables = await this.getTables(connection, password, options.schema);
       text = qualifyTableNames(
@@ -308,7 +308,7 @@ export class MssqlDriver implements DatabaseDriver {
     const startedAt = performance.now();
 
     try {
-      // Havuza dönen bağlantıda açık transaction kalmasın.
+      // No open transaction may remain on a connection returned to the pool.
       const result = await request.query<Row>(
         session ? text : `${text}\n;IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;`,
       );
@@ -321,8 +321,8 @@ export class MssqlDriver implements DatabaseDriver {
       const rows = allRows.slice(0, options.maxRows);
       const affected = (result.rowsAffected ?? []).reduce((sum, count) => sum + count, 0);
 
-      // Etkilenen satır sayıları (rowsAffected) ifadelerle eşleşmediğinden
-      // yalnızca kolon döndüren sonuç kümeleri listelenir.
+      // Affected row counts (rowsAffected) do not map to statements, so only
+      // result sets that return columns are listed.
       return withResultSets(
         {
           columns: recordsetColumns(last),
@@ -347,10 +347,10 @@ export class MssqlDriver implements DatabaseDriver {
   }
 
   /**
-   * Manual transaction oturumu (mssql Transaction). SQL'in kendisi COMMIT
-   * yaparsa aynı bağlantıda yeni transaction başlatılır; ROLLBACK ya da
-   * sunucunun geri aldığı (XACT_ABORT, "uncommittable") transaction'dan sonra
-   * bir sonraki çalıştırma yeni bir transaction açar.
+   * Manual transaction session (mssql Transaction). If the SQL itself commits, a
+   * new transaction starts on the same connection; after a ROLLBACK or a
+   * transaction the server rolled back (XACT_ABORT, "uncommittable"), the next
+   * run opens a new transaction.
    */
   async openSession(connection: ConnectionProfile, password: string | null): Promise<DriverSession> {
     const pool = await this.getPool(connection, password);
@@ -401,14 +401,14 @@ export class MssqlDriver implements DatabaseDriver {
               .catch(() => null);
 
             if (state?.xact === -1) {
-              // Geri alınamaz duruma düşen transaction: geri al, yenisini aç.
+              // Uncommittable transaction: roll back and open a new one.
               await transaction.rollback().catch(() => undefined);
               tx = null;
               if (failure && typeof failure === 'object') {
                 Object.assign(failure, { transactionRolledBack: true });
               }
             } else if (state?.count === 0) {
-              // SQL kendi COMMIT'ini yaptı: aynı bağlantıda devam et.
+              // The SQL committed by itself: continue on the same connection.
               await transaction.request().batch('BEGIN TRANSACTION').catch(() => undefined);
             }
           } else if (failure && typeof failure === 'object') {
@@ -707,10 +707,10 @@ export class MssqlDriver implements DatabaseDriver {
 
     if (!object) return null;
 
-    // View: tanım doğrudan saklanır.
+    // View: the definition is stored as is.
     if (object.type.trim() === 'V') return object.definition;
 
-    // Tablo: SQL Server CREATE TABLE üretmez; kolon ve kısıtlardan oluşturulur.
+    // Table: SQL Server does not generate CREATE TABLE; it is built from columns and constraints.
     const [columns, indexes, foreignKeys] = await Promise.all([
       this.getColumns(connection, password, schema, table),
       this.getIndexes(connection, password, schema, table),
@@ -816,8 +816,8 @@ export class MssqlDriver implements DatabaseDriver {
       );
     }
 
-    // SHOWPLAN oturum ayarıdır; tüm istekler aynı bağlantıda çalışmalı.
-    // SHOWPLAN açıkken ifadeler ÇALIŞTIRILMAZ, yalnızca planları döner.
+    // SHOWPLAN is a session setting; all requests must run on the same connection.
+    // With SHOWPLAN on, statements are NOT executed; only their plans are returned.
     const pool = new sql.ConnectionPool(this.config(connection, password, 1));
 
     try {
@@ -847,7 +847,7 @@ export class MssqlDriver implements DatabaseDriver {
     const transaction = new sql.Transaction(pool);
 
     await transaction.begin();
-    // Kilitli satırı sonsuza dek bekleme; bağlantı havuza dönmeden sıfırlanır.
+    // Do not wait forever for a locked row; reset before the connection returns to the pool.
     const lockTimeout = (value: number) => new sql.Request(transaction).batch(`SET LOCK_TIMEOUT ${value}`);
 
     try {

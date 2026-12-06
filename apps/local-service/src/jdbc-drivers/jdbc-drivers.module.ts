@@ -8,7 +8,7 @@ import { JDBC_BRIDGE, JdbcDriversService } from './jdbc-drivers.service';
   controllers: [JdbcDriversController],
   providers: [
     JdbcDriversService,
-    // Kullanıcı sürücüleri için tek bir Java süreci (IBM i yerleşik sürücüsü kendi sürecini kullanır).
+    // A single Java process for user drivers (the built-in IBM i driver uses its own process).
     { provide: JDBC_BRIDGE, useFactory: () => new JdbcBridge() },
   ],
   exports: [JdbcDriversService],

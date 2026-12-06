@@ -9,22 +9,22 @@ import type {
 import { locateError, type TextRange } from './errorLocation.ts';
 import type { StatementRange } from './sqlStatements.ts';
 
-/** Editör kenar çubuğundaki ifade durumu. */
+/** Statement state in the editor gutter. */
 export type StatementStatus = 'running' | 'ok' | 'error' | 'rolledBack';
 
 export interface StatementMark {
-  /** Editör metnindeki aralık. */
+  /** Range in the editor text. */
   from: number;
   to: number;
   status: StatementStatus;
-  /** Üzerine gelince gösterilen açıklama. */
+  /** Description shown on hover. */
   detail?: string;
 }
 
 /**
- * Bir çalıştırmanın işaretleri. `epoch` çalıştırma kimliği, `sql` işaretlerin
- * konumlarının ait olduğu editör metni: editör metni sonradan değiştiyse
- * işaretler değişikliklerle birlikte taşınır.
+ * Markers of a run. `epoch` identifies the run; `sql` is the editor text the
+ * marker positions refer to: if the editor text changes later, the markers
+ * move with the changes.
  */
 export interface StatementMarks {
   epoch: string;
@@ -40,8 +40,8 @@ const plural = (count: number, word: string) =>
 const emptySet = (): ResultSet => ({ columns: [], rows: [], rowCount: 0, truncated: false });
 
 /**
- * Betik çalıştırma olaylarını biriktirir; editör işaretlerini, sonuç
- * panelinin verisini ve hata metnini üretir.
+ * Accumulates script run events; produces the editor markers, the result panel
+ * data and the error text.
  */
 export class ScriptProgress {
   readonly total: number;
@@ -50,7 +50,7 @@ export class ScriptProgress {
   private readonly sets: Array<ResultSet | undefined> = [];
   executed = 0;
   failed = 0;
-  /** Sıradaki (çalışıyor sayılan) ifade. */
+  /** The next statement (considered running). */
   private next = 0;
   private batch: QueryResult | null = null;
   done: DoneEvent | null = null;
@@ -58,9 +58,9 @@ export class ScriptProgress {
   private firstError: { index: number; message: string; position?: ErrorPosition } | null = null;
 
   /**
-   * @param sql Çalıştırılan metin (parametreler yerleştirilmiş).
-   * @param ranges İfadelerin `sql` içindeki aralıkları.
-   * @param toEditor `sql` konumunu editör konumuna çevirir; null ise işaret yok.
+   * @param sql The executed text (with parameters substituted).
+   * @param ranges Ranges of the statements within `sql`.
+   * @param toEditor Maps a `sql` position to an editor position; null means no markers.
    */
   private readonly sql: string;
   private readonly ranges: StatementRange[];
@@ -111,7 +111,7 @@ export class ScriptProgress {
         this.statuses[index] = 'error';
         this.details[index] = `Statement ${index + 1}: ${event.message.slice(0, 500)}`;
         this.sets[index] = { ...emptySet(), error: event.message };
-        // Toplu çalışan betikte konum tüm metne göredir: ifadeye göre çevrilir.
+        // In a batch-run script the position is relative to the whole text: map it to the statement.
         const position =
           event.index >= 0 || !event.errorPosition
             ? event.errorPosition
@@ -148,7 +148,7 @@ export class ScriptProgress {
     this.next = Math.max(this.next, next);
   }
 
-  /** Tüm metne göre hata konumunun düştüğü ifade. */
+  /** The statement containing the error position (relative to the whole text). */
   private statementAt(position: ErrorPosition | undefined): number | null {
     const located = position ? locateError(this.sql, position) : null;
     if (!located) return null;
@@ -165,7 +165,7 @@ export class ScriptProgress {
     return { offset: located.from - this.ranges[index].from };
   }
 
-  /** Editör işaretleri. `running`: sıradaki ifade çalışıyor gösterilir. */
+  /** Editor markers. `running`: the next statement is shown as running. */
   marks(running: boolean): StatementMark[] {
     const toEditor = this.toEditor;
     if (!toEditor) return [];
@@ -184,7 +184,7 @@ export class ScriptProgress {
     return items;
   }
 
-  /** İlk hatanın editördeki aralığı (konum bilinmiyorsa ifadenin ilk satırı). */
+  /** Editor range of the first error (the statement's first line if the position is unknown). */
   errorRange(): TextRange | null {
     const error = this.firstError;
     if (!error || error.index < 0 || !this.toEditor) return null;
@@ -201,7 +201,7 @@ export class ScriptProgress {
     return { from: this.toEditor(range.from), to: this.toEditor(range.from + (lineEnd === -1 ? text.length : lineEnd)) };
   }
 
-  /** Sonuç paneli için birleşik yanıt. */
+  /** Combined response for the result panel. */
   result(connectionId: string): ExecuteQueryResponse | null {
     const done = this.done;
     const perStatement = this.sets.length > 0;
@@ -234,7 +234,7 @@ export class ScriptProgress {
     };
   }
 
-  /** Mesajlar paneli için hata metni; hata yoksa null. */
+  /** Error text for the Messages panel; null if there is no error. */
   errorText(): string | null {
     const done = this.done;
     if (done?.message) return done.message;
@@ -254,7 +254,7 @@ export class ScriptProgress {
     return lines.join('\n');
   }
 
-  /** Bilgi notu (toplu çalışma nedeni, durdurma). */
+  /** Info note (reason for batch execution, stop). */
   summaryNotice(): string | null {
     if (this.done?.status === 'cancelled') {
       return `Stopped after ${this.executed.toLocaleString()} of ${plural(this.total, 'statement')}.`;

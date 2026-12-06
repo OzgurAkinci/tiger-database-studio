@@ -21,11 +21,11 @@ import { isBlankSql, splitSqlSegments, stripTrailingSemicolons } from '../sql-sp
 import { errorText, TransactionSessionsService } from '../transaction-sessions.service';
 import { buildBulkInsert, BulkInsertError, type BulkInsertLimits } from './bulk-insert';
 
-/** Veritabanına göre tek INSERT ifadesinin parametre / satır sınırı. */
+/** Parameter / row limit of a single INSERT statement, per database. */
 const INSERT_LIMITS: Partial<Record<DatabaseType, BulkInsertLimits>> = {
-  // 2100 parametre ve VALUES başına 1000 satır sınırı.
+  // Limits of 2100 parameters and 1000 rows per VALUES.
   mssql: { maxParameters: 2000, maxRows: 1000 },
-  // UNION ALL biçimi uzun ifadelerde yavaş ayrıştırılır.
+  // The UNION ALL form parses slowly for long statements.
   oracle: { maxParameters: 1000, maxRows: 100 },
   db2i: { maxParameters: 2000, maxRows: 500 },
   sqlite: { maxParameters: 10000, maxRows: 1000 },
@@ -41,8 +41,7 @@ const isScalar = (value: unknown): value is ImportValue =>
   typeof value === 'boolean';
 
 /**
- * CSV / Excel'den tabloya toplu yükleme ve büyük tabloların sayfa sayfa
- * dışa aktarılması.
+ * Bulk loading from CSV / Excel into a table and paged export of large tables.
  */
 @Injectable()
 export class TableTransferService {
@@ -149,7 +148,7 @@ export class TableTransferService {
     const dialect = driver.dialect;
     const quote = dialect.quoteIdentifier;
     const tableRef = `${quote(schema)}.${quote(table)}`;
-    // ClickHouse'ta "birincil anahtar" sıralama anahtarıdır, benzersiz değildir.
+    // In ClickHouse the "primary key" is a sorting key and is not unique.
     const primaryKey =
       connection.type === 'clickhouse'
         ? []
@@ -256,7 +255,7 @@ export class TableTransferService {
 const isKeyValue = (value: unknown) =>
   value instanceof Date || typeof value === 'bigint' || isScalar(value);
 
-/** Anahtar değeri JSON'a ve sonraki istekte parametreye uygun biçime çevirir. */
+/** Converts a key value to a form that fits JSON and the next request's parameters. */
 const keyValue = (value: unknown): ImportValue =>
   value instanceof Date
     ? value.toISOString()

@@ -6,12 +6,12 @@ export interface ColumnDefinition {
   name: string;
   type: string;
   nullable: boolean;
-  /** SQL ifadesi olarak varsayılan değer (ör. 0, 'text', now()); boşsa yok. */
+  /** Default value as an SQL expression (e.g. 0, 'text', now()); none when empty. */
   defaultValue: string;
   primaryKey: boolean;
 }
 
-/** Tip kutusu için öneriler. */
+/** Suggestions for the type input. */
 export const columnTypeSuggestions: Record<DatabaseType, string[]> = {
   postgresql: ['bigserial', 'serial', 'bigint', 'integer', 'numeric(12,2)', 'text', 'varchar(255)', 'boolean', 'date', 'timestamptz', 'uuid', 'jsonb'],
   mysql: ['BIGINT AUTO_INCREMENT', 'INT', 'BIGINT', 'DECIMAL(12,2)', 'VARCHAR(255)', 'TEXT', 'BOOLEAN', 'DATE', 'DATETIME', 'JSON'],
@@ -27,13 +27,13 @@ function columnSql(type: DatabaseType, column: ColumnDefinition, inlinePrimaryKe
   const parts = [quoteIdentifier(type, column.name), column.type.trim()];
 
   if (type === 'clickhouse') {
-    // ClickHouse'ta NULL olabilirlik tipin parçasıdır.
+    // In ClickHouse, nullability is part of the type.
     if (column.nullable && !/^Nullable\(/i.test(column.type)) {
       parts[1] = `Nullable(${column.type.trim()})`;
     }
   }
 
-  // DEFAULT, NOT NULL'dan önce gelmeli (Oracle zorunlu tutar; diğerleri de kabul eder).
+  // DEFAULT must come before NOT NULL (Oracle requires it; others accept it too).
   if (column.defaultValue.trim()) {
     parts.push(`DEFAULT ${column.defaultValue.trim()}`);
   }
@@ -56,7 +56,7 @@ export function createTableSql(
   columns: ColumnDefinition[],
 ): string {
   const keyColumns = columns.filter((column) => column.primaryKey);
-  // SQLite'ta INTEGER PRIMARY KEY (rowid) satır içinde yazılmalıdır.
+  // In SQLite, INTEGER PRIMARY KEY (rowid) must be written inline.
   const inlineKey = type === 'sqlite' && keyColumns.length === 1;
 
   const lines = columns.map((column) =>
@@ -87,7 +87,7 @@ export function addColumnSql(
   table: string,
   column: ColumnDefinition,
 ): string {
-  // SQL Server ve Oracle'da COLUMN anahtar sözcüğü yoktur.
+  // SQL Server and Oracle have no COLUMN keyword.
   const keyword = type === 'mssql' || type === 'oracle' ? 'ADD' : 'ADD COLUMN';
 
   return `ALTER TABLE ${qualifiedName(type, schema, table)}\n  ${keyword} ${columnSql(type, { ...column, primaryKey: false }, false)};`;

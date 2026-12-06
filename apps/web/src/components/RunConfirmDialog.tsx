@@ -6,10 +6,10 @@ import type { StatementReview } from '../lib/sqlSafety';
 import Modal, { secondaryButtonClass } from './Modal';
 
 export interface RunConfirmRequest {
-  /** Onaya sunulan ifadeler (riskli olanlar ve/veya UPDATE/DELETE'ler). */
+  /** Statements submitted for confirmation (risky ones and/or UPDATE/DELETE). */
   statements: StatementReview[];
   environment: EnvironmentInfo | null;
-  /** Sayım sorgusunu çalıştırır, ilk hücreyi sayı olarak döndürür. */
+  /** Runs the count query and returns the first cell as a number. */
   countRows: (sql: string) => Promise<number>;
 }
 
@@ -41,7 +41,7 @@ export default function RunConfirmDialog({
     statements.map((item) => (item.countSql ? { state: 'loading' } : { state: 'unavailable' })),
   );
 
-  // Sayımlar sırayla çalışır (aynı bağlantıyı aynı anda meşgul etmemek için).
+  // Counts run sequentially (so the same connection is not used concurrently).
   useEffect(() => {
     let cancelled = false;
     void (async () => {

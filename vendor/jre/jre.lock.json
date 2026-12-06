@@ -1,5 +1,5 @@
 {
-  "$comment": "Gömülü Java çalışma ortamı. Güncellemek için: pnpm vendor:jre -- --update. Arşivler bu klasörde tutulur.",
+  "$comment": "Bundled Java runtime. To update: pnpm vendor:jre -- --update. Archives are kept in this folder.",
   "vendor": "Eclipse Temurin",
   "imageType": "jre",
   "release": "jdk-21.0.13.1+2",

@@ -1,9 +1,9 @@
 import type { DatabaseType } from '@tukaka/contracts';
 
 /**
- * Otomatik tamamlama için hafif SQL sözcük ayırıcı. Tam bir ayrıştırıcı
- * değildir; yazım sırasında yarım kalmış metni (kapanmamış tırnak/parantez)
- * hatasız işler ve her sözcüğün belgedeki konumunu verir.
+ * Lightweight SQL tokenizer for autocompletion. Not a full parser; it handles
+ * incomplete text while typing (unclosed quotes/parentheses) without errors
+ * and reports each token's position in the document.
  */
 
 export type TokenType =
@@ -21,18 +21,18 @@ export interface Token {
   text: string;
   from: number;
   to: number;
-  /** Kapanış karakteri olmadan biten dizge/tırnaklı ad/yorum. */
+  /** String/quoted name/comment that ends without a closing character. */
   unterminated?: boolean;
 }
 
 export interface TokenizerOptions {
-  /** `"` ad tırnağı mı (true) yoksa dizge mi (MySQL varsayılanı: false)? */
+  /** Whether `"` quotes names (true) or strings (MySQL default: false). */
   doubleQuoteIsIdentifier: boolean;
   backtickIdentifiers: boolean;
   bracketIdentifiers: boolean;
-  /** PostgreSQL `$tag$ … $tag$` dizgeleri. */
+  /** PostgreSQL `$tag$ … $tag$` strings. */
   dollarQuotes: boolean;
-  /** MySQL: `#` satır yorumu ve dizgelerde `\` kaçışı. */
+  /** MySQL: `#` line comments and `\` escapes in strings. */
   hashComments: boolean;
   backslashEscapes: boolean;
 }
@@ -69,7 +69,7 @@ export function tokenize(sql: string, options: TokenizerOptions): Token[] {
     index = end;
   };
 
-  /** Kapanış karakterini bulur; ikilenmiş kapanış (ve istenirse `\`) kaçıştır. */
+  /** Finds the closing character; a doubled closing character (and optionally `\`) is an escape. */
   const scanQuoted = (open: number, close: string, backslash: boolean): [number, boolean] => {
     let cursor = open;
     while (cursor < length) {
@@ -120,7 +120,7 @@ export function tokenize(sql: string, options: TokenizerOptions): Token[] {
       continue;
     }
 
-    // N'…', E'…', X'…', B'…' önekli dizgeler.
+    // Strings with N'…', E'…', X'…', B'…' prefixes.
     if (/[NnEeXxBb]/.test(char) && next === "'" && !WORD_PART.test(sql[index - 1] ?? '')) {
       const [end, open] = scanQuoted(index + 2, "'", options.backslashEscapes || /[Ee]/.test(char));
       push('string', end, open);
@@ -155,7 +155,7 @@ export function tokenize(sql: string, options: TokenizerOptions): Token[] {
       }
     }
 
-    // Parametreler: $1, :name, ?
+    // Parameters: $1, :name, ?
     if ((char === '$' && /\d/.test(next ?? '')) || (char === ':' && WORD_START.test(next ?? '') && sql[index - 1] !== ':')) {
       let end = index + 1;
       while (end < length && WORD_PART.test(sql[end])) end++;
@@ -183,7 +183,7 @@ export function tokenize(sql: string, options: TokenizerOptions): Token[] {
   return tokens;
 }
 
-/** Tırnaklı adın içeriği (`"a""b"` → `a"b`, `[x]]y]` → `x]y`). */
+/** Content of a quoted name (`"a""b"` → `a"b`, `[x]]y]` → `x]y`). */
 export function identifierText(token: Pick<Token, 'type' | 'text' | 'unterminated'>): string {
   if (token.type !== 'quoted') return token.text;
 

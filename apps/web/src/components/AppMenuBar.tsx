@@ -4,8 +4,8 @@ import { Check } from '../icons';
 import { formatShortcut, type MenuDefinition } from '../lib/menu';
 
 /**
- * Masaüstü başlık çubuğundaki File / Edit / View … menüleri. Tıklamalar
- * odağı almaz; böylece Copy/Paste gibi komutlar editördeki seçime uygulanır.
+ * File / Edit / View … menus in the desktop title bar. Clicks do not take
+ * focus, so commands like Copy/Paste apply to the editor selection.
  */
 export default function AppMenuBar({ menus }: { menus: MenuDefinition[] }) {
   const [openIndex, setOpenIndex] = useState<number | null>(null);

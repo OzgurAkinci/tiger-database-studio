@@ -5,7 +5,7 @@ import { Check, ChevronRight } from '../icons';
 import { formatShortcut, type MenuEntry } from '../lib/menu';
 
 interface ContextMenuProps {
-  /** Açıldığı nokta (viewport koordinatları). */
+  /** Point where the menu opened (viewport coordinates). */
   x: number;
   y: number;
   items: MenuEntry[];
@@ -16,7 +16,7 @@ const MARGIN = 6;
 const panelClass =
   'min-w-[230px] max-h-[70vh] overflow-y-auto rounded-lg border border-(--c-343a46) bg-(--c-1a1e27) p-1 shadow-[0_12px_32px_rgba(0,0,0,0.45)]';
 
-/** Bir menü paneli; alt menüler üzerine gelince sağda (sığmazsa solda) açılır. */
+/** A menu panel; submenus open on hover to the right (or left if there is no room). */
 function MenuPanel({ items, onClose }: { items: MenuEntry[]; onClose: () => void }) {
   const [openSub, setOpenSub] = useState<number | null>(null);
   const [subSide, setSubSide] = useState<'right' | 'left'>('right');
@@ -94,8 +94,8 @@ function MenuPanel({ items, onClose }: { items: MenuEntry[]; onClose: () => void
 }
 
 /**
- * Sağ tık menüsü. Başlık çubuğu menüleriyle aynı görünümdedir; ekrandan
- * taşmayacak şekilde konumlanır ve tıklamalar odağı almaz (editör seçimi korunur).
+ * Context menu. Looks like the title bar menus, is positioned to stay on
+ * screen, and clicks do not take focus (the editor selection is preserved).
  */
 export default function ContextMenu({ x, y, items, onClose }: ContextMenuProps) {
   const ref = useRef<HTMLDivElement>(null);
@@ -127,7 +127,7 @@ export default function ContextMenu({ x, y, items, onClose }: ContextMenuProps) 
     window.addEventListener('keydown', onKeyDown, true);
     window.addEventListener('blur', onClose);
     window.addEventListener('resize', onClose);
-    // Menü dışında kaydırılırsa kapanır (altındaki öğe yer değiştirir).
+    // Closes on scroll outside the menu (the item under it moves).
     window.addEventListener('wheel', onPointerDown, { passive: true });
 
     return () => {

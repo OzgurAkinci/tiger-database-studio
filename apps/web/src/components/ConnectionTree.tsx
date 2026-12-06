@@ -22,16 +22,16 @@ const UNGROUPED = 'ungrouped';
 interface ConnectionTreeProps
   extends Omit<DatabaseExplorerProps, 'connections'> {
   collections: ConnectionCollection[];
-  /** Aramaya göre süzülmüş bağlantılar. */
+  /** Connections filtered by the search. */
   connections: ConnectionProfile[];
-  /** Arama varken boş koleksiyonlar gizlenir, hepsi açık gösterilir. */
+  /** While searching, empty collections are hidden and all others shown expanded. */
   searching: boolean;
   onAddConnection: (collectionId: string | null) => void;
   onEditCollection: (collection: ConnectionCollection) => void;
   onDeleteCollection: (collection: ConnectionCollection) => void;
   onMoveConnection: (connectionId: string, collectionId: string | null) => void;
   onReorderCollections: (orderedIds: string[]) => void;
-  /** Yeni koleksiyon oluşturup bağlantıyı içine taşır. */
+  /** Creates a new collection and moves the connection into it. */
   onNewCollectionFor: (connectionId: string) => void;
 }
 
@@ -42,8 +42,8 @@ const headerAction =
   'p-1 rounded text-gray-500 opacity-0 transition group-hover/collection:opacity-100 focus:opacity-100';
 
 /**
- * Bağlantıları koleksiyonlara göre gruplar. Bağlantılar sürüklenerek
- * koleksiyonlar arasında taşınır; koleksiyon başlıkları sürüklenerek sıralanır.
+ * Groups connections by collection. Connections are moved between collections
+ * by dragging; collection headers are reordered by dragging.
  */
 export default function ConnectionTree({
   collections,
@@ -76,7 +76,7 @@ export default function ConnectionTree({
       return next;
     });
 
-  // Koleksiyonu kalmamış (silinmiş) bağlantılar gruplanmamış sayılır.
+  // Connections whose collection no longer exists (deleted) count as ungrouped.
   const knownIds = new Set(collections.map((collection) => collection.id));
   const byCollection = new Map<string, ConnectionProfile[]>();
 
@@ -90,12 +90,12 @@ export default function ConnectionTree({
 
   const ungrouped = byCollection.get(UNGROUPED) ?? [];
 
-  // Koleksiyon yoksa eski düz liste görünümü.
+  // Without collections, the old flat list view.
   if (collections.length === 0) {
     return <DatabaseExplorer connections={ungrouped} {...explorerProps} />;
   }
 
-  /** Bir koleksiyona (ya da gruplanmamışa) bırakma hedefi davranışı. */
+  /** Drop target behavior for a collection (or ungrouped). */
   const dropProps = (target: string) => ({
     onDragOver: (event: DragEvent) => {
       if (!hasType(event, CONNECTION_DRAG_TYPE)) return;

@@ -18,11 +18,11 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
 /**
- * Kullanıcının tanımladığı JDBC sürücülerini (jar dosyaları) yükler.
+ * Loads user-defined JDBC drivers (jar files).
  *
- * Her jar kümesi kendi classloader'ını alır; böylece aynı sürücünün farklı
- * sürümleri (ör. köprüyle gelen jt400 ile kullanıcının eklediği jt400) bir arada
- * kullanılabilir. Sınıflar önce bu jar'lardan aranır (child-first).
+ * Each set of jars gets its own class loader, so different versions of the same
+ * driver (e.g. the bundled jt400 and a user-added jt400) can be used side by
+ * side. Classes are looked up in these jars first (child-first).
  */
 final class Drivers {
     private static final String SERVICE = "META-INF/services/java.sql.Driver";
@@ -60,7 +60,7 @@ final class Drivers {
         return (Driver) type.getDeclaredConstructor().newInstance();
     }
 
-    /** Jar'ların bildirdiği sürücü sınıfları (sıralı, tekrarsız). */
+    /** Driver classes declared by the jars (sorted, unique). */
     static List<String> discover(List<String> jars) throws IOException {
         TreeSet<String> classes = new TreeSet<>();
 
@@ -101,7 +101,7 @@ final class Drivers {
         return raced != null ? raced : created;
     }
 
-    /** Önce kendi jar'larına, bulamazsa üst classloader'a bakar. */
+    /** Looks in its own jars first, then in the parent class loader. */
     static final class ChildFirstLoader extends URLClassLoader {
         static {
             ClassLoader.registerAsParallelCapable();
@@ -113,7 +113,7 @@ final class Drivers {
 
         @Override
         protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
-            // JDK ve köprünün kendi sınıfları her zaman paylaşılır.
+            // JDK classes and the bridge's own classes are always shared.
             if (name.startsWith("java.") || name.startsWith("javax.") || name.startsWith("com.tukaka.bridge.")) {
                 return super.loadClass(name, resolve);
             }

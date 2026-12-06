@@ -9,9 +9,9 @@ import type {
 import { quoteIdentifier } from './resultFormats.ts';
 
 /**
- * İki şemanın yapısını karşılaştırır ve hedefi kaynağa benzetecek SQL'i
- * üretir. Yön: kaynak (source) → hedef (target); "eklenen" kaynakta olup
- * hedefte olmayan demektir.
+ * Compares the structure of two schemas and generates SQL that makes the
+ * target match the source. Direction: source → target; "added" means present
+ * in the source but not in the target.
  */
 
 export type SnapshotColumn = SchemaSnapshotTable['columns'][number];
@@ -26,15 +26,15 @@ export interface ColumnChange {
 }
 
 export interface TableDiff {
-  /** Kaynaktaki ad. */
+  /** Name in the source. */
   name: string;
-  /** Hedefteki ad (büyük/küçük harf farklı olabilir). */
+  /** Name in the target (case may differ). */
   targetName: string;
   type: 'table' | 'view';
   addedColumns: SnapshotColumn[];
   removedColumns: SnapshotColumn[];
   changedColumns: ColumnChange[];
-  /** İki tarafta da indeks bilgisi yoksa null. */
+  /** null if neither side has index information. */
   addedIndexes: DatabaseIndex[] | null;
   removedIndexes: DatabaseIndex[] | null;
   addedForeignKeys: DatabaseForeignKey[];
@@ -49,13 +49,13 @@ export interface SchemaDiff {
 }
 
 export interface DiffOptions {
-  /** Kolon tiplerini karşılaştırma (farklı veritabanı türleri arasında yararlı). */
+  /** Compare column types (useful across different database types). */
   ignoreTypes?: boolean;
 }
 
 const key = (name: string) => name.toLowerCase();
 
-/** Tip yazımı farklarını (büyük/küçük harf, boşluk) yok sayar. */
+/** Ignores type spelling differences (case, whitespace). */
 export function normalizeType(type: string): string {
   return type
     .toLowerCase()
@@ -70,7 +70,7 @@ const indexSignature = (index: DatabaseIndex) =>
 const foreignKeySignature = (fk: DatabaseForeignKey) =>
   `${fk.columns.map(key).join(',')}>${key(fk.referencedTable)}(${fk.referencedColumns.map(key).join(',')})`;
 
-/** a'da olup b'de imzası bulunmayanlar. */
+/** Items in a whose signature is not found in b. */
 function missing<T>(a: T[], b: T[], signature: (item: T) => string): T[] {
   const present = new Set(b.map(signature));
   return a.filter((item) => !present.has(signature(item)));
@@ -99,7 +99,7 @@ function diffTable(
     }
   }
 
-  // Birincil anahtarlar kolonlarda karşılaştırılır.
+  // Primary keys are compared on the columns.
   const sourceIndexes = source.indexes?.filter((index) => !index.primary) ?? null;
   const targetIndexes = target.indexes?.filter((index) => !index.primary) ?? null;
   const compareIndexes = sourceIndexes !== null && targetIndexes !== null;
@@ -164,13 +164,13 @@ export function diffSchemas(
 }
 
 // ---------------------------------------------------------------------------
-// Eşitleme betiği
+// Sync script
 // ---------------------------------------------------------------------------
 
 export interface SyncTarget {
   type: DatabaseType;
   schema: string;
-  /** Kaynağın veritabanı türü (farklıysa uyarı eklenir). */
+  /** Database type of the source (a warning is added if it differs). */
   sourceType: DatabaseType;
 }
 
@@ -218,7 +218,7 @@ function dropColumn(target: SyncTarget, table: string, column: string): string {
   return `ALTER TABLE ${name(table)} DROP COLUMN ${quote(column)};`;
 }
 
-/** Kolonun tipini ve NULL olabilirliğini kaynaktakine çevirir. */
+/** Changes the column type and nullability to match the source. */
 function alterColumn(target: SyncTarget, table: string, change: ColumnChange): string {
   const { table: name, quote } = names(target);
   const t = name(table);
@@ -246,7 +246,7 @@ function alterColumn(target: SyncTarget, table: string, change: ColumnChange): s
       statements.push(`ALTER TABLE ${t} ALTER COLUMN ${c} ${dataType} ${nullSql};`);
       break;
     case 'oracle':
-      // NULL olabilirlik aynıysa Oracle hata verir; yalnızca değişeni yaz.
+      // Oracle fails if the nullability is unchanged; write only what changed.
       statements.push(
         `ALTER TABLE ${t} MODIFY (${c}${change.typeChanged ? ` ${dataType}` : ''}${change.nullableChanged ? ` ${nullSql}` : ''});`,
       );
@@ -267,7 +267,7 @@ function alterColumn(target: SyncTarget, table: string, change: ColumnChange): s
 
 function createIndex(target: SyncTarget, table: string, index: DatabaseIndex): string {
   const { table: name, quote, list } = names(target);
-  // SQLite ve PostgreSQL'de indeks şemaya, diğerlerinde tabloya aittir.
+  // In SQLite and PostgreSQL indexes belong to the schema, elsewhere to the table.
   const indexName = target.type === 'sqlite' ? `${quote(target.schema)}.${quote(index.name)}` : quote(index.name);
   const on = target.type === 'sqlite' ? quote(table) : name(table);
   return `CREATE ${index.unique ? 'UNIQUE ' : ''}INDEX ${indexName} ON ${on} (${list(index.columns)});`;
@@ -302,9 +302,9 @@ function dropForeignKey(target: SyncTarget, fk: DatabaseForeignKey): string {
 }
 
 /**
- * Hedefi kaynağa benzetecek SQL. Silme işlemleri (DROP TABLE/COLUMN/INDEX/
- * FOREIGN KEY) yorum satırı olarak yazılır; gözden geçirip açmak kullanıcıya
- * kalır. Betik çalıştırılmaz, editörde açılır.
+ * SQL that makes the target match the source. Drops (DROP TABLE/COLUMN/INDEX/
+ * FOREIGN KEY) are written as comments for the user to review and enable. The
+ * script is not executed; it opens in the editor.
  */
 export function syncScript(diff: SchemaDiff, target: SyncTarget): string {
   const out: string[] = [

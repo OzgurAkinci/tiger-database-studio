@@ -91,7 +91,7 @@ describe('findDangerousStatements', () => {
   });
 });
 
-/** OS/2 ve name tablolu en küçük TrueType düzeni. */
+/** Smallest TrueType layout with OS/2 and name tables. */
 function fakeTrueType(family: string, weight: number, italic: boolean): ArrayBuffer {
   const utf16 = [...family].flatMap((char) => [0, char.charCodeAt(0)]);
   const nameTable = [

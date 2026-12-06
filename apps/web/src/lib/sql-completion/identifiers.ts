@@ -1,15 +1,15 @@
 import type { DatabaseType } from '@tukaka/contracts';
 
 /**
- * Veritabanına göre ad tırnaklama kuralları. Tamamlanan ad, editöre
- * yalnızca gerekiyorsa tırnaklı yazılır.
+ * Identifier quoting rules per database. A completed name is written to the
+ * editor quoted only when necessary.
  */
 export interface IdentifierRules {
   open: string;
   close: string;
   /**
-   * Tırnaksız adların veritabanında dönüştürüldüğü biçim: PostgreSQL küçük,
-   * Oracle ve Db2 büyük harfe çevirir; diğerleri olduğu gibi bırakır.
+   * How unquoted names are folded by the database: PostgreSQL to lowercase,
+   * Oracle and Db2 to uppercase; others keep them as is.
    */
   fold: 'lower' | 'upper' | 'none';
 }
@@ -31,7 +31,7 @@ export function identifierRules(type: DatabaseType | null | undefined): Identifi
   }
 }
 
-/** Ad olarak tırnaksız kullanılamayan yaygın ayrılmış kelimeler. */
+/** Common reserved words that cannot be used unquoted as names. */
 const RESERVED = new Set([
   'ALL', 'ALTER', 'AND', 'ANY', 'AS', 'ASC', 'BETWEEN', 'BY', 'CASE', 'CHECK', 'COLUMN',
   'CONSTRAINT', 'CREATE', 'CROSS', 'CURRENT', 'DATE', 'DEFAULT', 'DELETE', 'DESC', 'DISTINCT',
@@ -57,7 +57,7 @@ export function quoteIdentifier(name: string, rules: IdentifierRules): string {
   return rules.open + name.split(rules.close).join(rules.close + rules.close) + rules.close;
 }
 
-/** Editöre yazılacak ad: gerekiyorsa tırnaklı. */
+/** Name to write to the editor: quoted if necessary. */
 export function formatIdentifier(name: string, rules: IdentifierRules): string {
   return needsQuotes(name, rules) ? quoteIdentifier(name, rules) : name;
 }

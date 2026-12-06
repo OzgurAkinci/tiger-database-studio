@@ -6,7 +6,7 @@ import { PRERELEASE } from './driver-presets';
 
 export const MAVEN_CENTRAL = 'https://repo1.maven.org/maven2';
 
-/** Grup, artifact, sürüm ve classifier için izin verilen karakterler (yol enjeksiyonu yok). */
+/** Allowed characters for group, artifact, version and classifier (no path injection). */
 const COORDINATE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 export class MavenError extends Error {}
@@ -61,8 +61,8 @@ async function fetchOrFail(url: string, what: string): Promise<Response> {
 }
 
 /**
- * Artifact'ın yayımlanmış sürümleri (en yenisi başta). Ön sürümler ve
- * `filter` ile eşleşmeyenler çıkarılır.
+ * Published versions of an artifact (newest first). Pre-releases and versions
+ * not matching `filter` are excluded.
  */
 export async function listMavenVersions(
   artifact: MavenArtifact,
@@ -82,11 +82,11 @@ export async function listMavenVersions(
     .filter((version) => !PRERELEASE.test(version))
     .filter((version) => !filter || filter.test(version));
 
-  // maven-metadata.xml sürümleri yayın sırasıyla (eskiden yeniye) listeler.
+  // maven-metadata.xml lists versions in release order (oldest to newest).
   return [...new Set(versions)].reverse().slice(0, limit);
 }
 
-/** Jar'ı indirir ve Maven Central'ın SHA-1 özetiyle doğrular. */
+/** Downloads the jar and verifies it against Maven Central's SHA-1 checksum. */
 export async function downloadMavenJar(
   artifact: MavenArtifact,
   version: string,

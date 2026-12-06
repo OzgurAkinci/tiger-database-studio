@@ -1,9 +1,9 @@
 /**
- * Sorgu sonucunu yerinde düzenleme: sonuç tek bir tablodan geliyorsa ve
- * birincil anahtar kolonlarını içeriyorsa hangi kolonların o tabloya
- * yazılabileceğini bulur. Belirsiz durumlarda (ifade, takma ad, birleştirme)
- * kolon salt okunur kalır; yanlış kolona yazmaktansa düzenlemeyi kapatmak
- * tercih edilir.
+ * In-place editing of query results: if the result comes from a single table
+ * and includes its primary key columns, determines which columns can be
+ * written back to that table. In ambiguous cases (expressions, aliases, joins)
+ * the column stays read-only; disabling editing is preferred over writing to
+ * the wrong column.
  */
 
 import type { DatabaseColumn } from '@tukaka/contracts';
@@ -20,12 +20,12 @@ export function unquoteIdentifier(part: string): string {
 
 const isQuoted = (part: string) => /^["`[]/.test(part);
 
-/** `a.b.c` gibi nitelenmiş adı parçalarına ayırır (tırnaklar korunarak). */
+/** Splits a qualified name such as `a.b.c` into parts (quotes preserved). */
 export function splitQualified(name: string): string[] {
   return [...name.matchAll(new RegExp(IDENT, 'gu'))].map((match) => match[0]);
 }
 
-/** Yorumları ve metin sabitlerinin içeriğini boşlukla değiştirir (konumlar korunur). */
+/** Replaces comments and string literal contents with spaces (positions preserved). */
 function blankOut(sql: string): string {
   return sql.replace(/--[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^']|'')*'/g, (match) =>
     match.startsWith("'") ? `'${' '.repeat(match.length - 2)}'` : ' '.repeat(match.length),
@@ -33,25 +33,25 @@ function blankOut(sql: string): string {
 }
 
 export interface SelectList {
-  /** `*` ya da `t.*` var: tablonun tüm kolonları olduğu gibi gelir. */
+  /** `*` or `t.*` present: all table columns are returned as is. */
   star: boolean;
-  /** Olduğu gibi seçilen kolonlar (adı değiştirilmeden). */
+  /** Columns selected as is (not renamed). */
   plain: string[];
-  /** İfade ya da yeniden adlandırma ile üretilen çıktı adları (yazılamaz). */
+  /** Output names produced by an expression or a rename (not writable). */
   derived: string[];
 }
 
 /**
- * SELECT listesini çözümler. Anlaşılamayan bir yapı varsa null döner
- * (çağıran düzenlemeyi kapatır).
+ * Parses the SELECT list. Returns null for any construct it cannot understand
+ * (the caller disables editing).
  */
 export function parseSelectList(sql: string): SelectList | null {
-  // Yorumlar ve metin sabitleri boşlukla değişir; konumlar orijinal SQL ile aynı kalır.
+  // Comments and string literals become spaces; positions match the original SQL.
   const blank = blankOut(sql);
   const head = /^\s*SELECT\s+(?:(?:DISTINCT|ALL)\s+)?(?:TOP\s*\(?\s*\d+\s*\)?\s*(?:PERCENT\s+)?)?/i.exec(blank);
   if (!head) return null;
 
-  // Üst düzeydeki ilk FROM'a kadar; parantez derinliği ve tırnaklı adlar izlenir.
+  // Up to the first top-level FROM; parenthesis depth and quoted names are tracked.
   const upper = blank.toUpperCase();
   const items: string[] = [];
   let depth = 0;
@@ -105,7 +105,7 @@ export function parseSelectList(sql: string): SelectList | null {
       }
       continue;
     }
-    // İfade: çıktı adı takma addır (yoksa veritabanının verdiği ad, ör. "upper").
+    // Expression: the output name is the alias (otherwise the database's name, e.g. "upper").
     const named = alias.exec(item);
     if (named && !keywords.test(named[1])) result.derived.push(unquoteIdentifier(named[1]));
   }
@@ -121,7 +121,7 @@ export interface ResultTableName {
   table: string;
 }
 
-/** guessTableName çıktısını (`"public"."users"`, `dbo.Orders`) şema ve tabloya ayırır. */
+/** Splits guessTableName output (`"public"."users"`, `dbo.Orders`) into schema and table. */
 export function parseTableName(name: string): ResultTableName | null {
   const parts = splitQualified(name).map(unquoteIdentifier);
   if (parts.length === 0 || parts.length > 3) return null;
@@ -132,21 +132,21 @@ export function parseTableName(name: string): ResultTableName | null {
 }
 
 export interface EditableResult {
-  /** Sonuç kolonu → tablo kolonu (yazılabilenler). */
+  /** Result column → table column (writable ones). */
   writable: Map<string, DatabaseColumn>;
-  /** Satırı tanımlayan birincil anahtar: sonuç kolon adları, tablo sırasıyla. */
+  /** Primary key identifying the row: result column names, in table order. */
   keyColumns: string[];
-  /** Tablo kolon adlarıyla birincil anahtar (API'ye gönderilen). */
+  /** Primary key with table column names (sent to the API). */
   keyTableColumns: string[];
-  /** Sonuç kolonu → tablo kolonu (salt okunur olanlar dahil, tip bilgisi için). */
+  /** Result column → table column (including read-only ones, for type information). */
   columnInfo: Map<string, DatabaseColumn>;
 }
 
 export type EditCheck = { ok: true; result: EditableResult } | { ok: false; reason: string };
 
 /**
- * Sonuç kolonlarını tablonun kolonlarıyla eşler. Birincil anahtarın tamamı
- * değiştirilmeden seçilmiş olmalıdır.
+ * Maps result columns to table columns. The whole primary key must be selected
+ * unchanged.
  */
 export function mapEditableResult(
   resultColumns: string[],

@@ -18,7 +18,7 @@ import { Activity, Copy, FileCode2, Loader2, Lock, RefreshCw, Search, Square, X 
 interface ActivityMonitorViewProps {
   connectionId: string;
   connection: ConnectionProfile | undefined;
-  /** Sekme görünür mü: yalnızca görünürken yenilenir. */
+  /** Whether the tab is visible: data refreshes only while visible. */
   active: boolean;
   onOpenSql: (sql: string) => void;
 }
@@ -31,7 +31,7 @@ const INTERVALS: Array<[number, string]> = [
   [30_000, '30 s'],
 ];
 
-/** Bu süreden uzun açık kalan transaction uyarı rengini alır. */
+/** Transactions open longer than this are highlighted with a warning color. */
 const LONG_TRANSACTION_MS = 60_000;
 
 const STATUS_CLASS: Record<ActivitySession['status'], string> = {
@@ -46,7 +46,7 @@ const cell = 'px-2 py-1 whitespace-nowrap';
 const button =
   'flex items-center gap-1.5 rounded border border-(--c-343946) px-2 py-1 text-xs hover:bg-(--c-292e39) disabled:cursor-not-allowed disabled:opacity-40';
 
-/** Veritabanındaki oturumlar, çalışan sorgular ve kilit beklemeleri. */
+/** Sessions, running queries and lock waits in the database. */
 export default function ActivityMonitorView({ connectionId, connection, active, onOpenSql }: ActivityMonitorViewProps) {
   const [snapshot, setSnapshot] = useState<ActivitySnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -62,7 +62,7 @@ export default function ActivityMonitorView({ connectionId, connection, active, 
 
   const safety = connectionSafety(connection);
 
-  // İşlem sonucu mesajı birkaç saniye sonra kaybolur.
+  // The action result message disappears after a few seconds.
   useEffect(() => {
     if (!message) return;
     const timer = window.setTimeout(() => setMessage(null), 6_000);
@@ -70,7 +70,7 @@ export default function ActivityMonitorView({ connectionId, connection, active, 
   }, [message]);
 
   const refresh = useCallback(async () => {
-    // Önceki istek bitmeden yenisi gönderilmez (yavaş sunucuda üst üste binmesin).
+    // No new request until the previous one finishes (avoids overlap on slow servers).
     if (inFlight.current) return;
     inFlight.current = true;
     setLoading(true);
@@ -87,7 +87,7 @@ export default function ActivityMonitorView({ connectionId, connection, active, 
     }
   }, [connectionId]);
 
-  // Sekme açılınca ve yeniden görünür olunca hemen yenile.
+  // Refresh immediately when the tab opens or becomes visible again.
   useEffect(() => {
     if (!active) return;
     const timer = window.setTimeout(() => void refresh(), 0);
@@ -138,7 +138,7 @@ export default function ActivityMonitorView({ connectionId, connection, active, 
 
   return (
     <div className="flex h-full flex-col bg-(--c-111318) text-xs">
-      {/* Araç çubuğu */}
+      {/* Toolbar */}
       <div className="flex h-11 shrink-0 items-center gap-3 whitespace-nowrap border-b border-(--c-292d36) bg-(--c-171a21) px-4">
         <Activity size={15} className="shrink-0 text-sky-400" />
         <span className="font-semibold text-(--c-e5e7eb)">Activity Monitor</span>
@@ -180,7 +180,7 @@ export default function ActivityMonitorView({ connectionId, connection, active, 
         </div>
       </div>
 
-      {/* Özet */}
+      {/* Summary */}
       <div className="flex shrink-0 flex-wrap items-center gap-4 border-b border-(--c-292d36) px-4 py-2">
         <span>
           <strong className="text-(--c-e5e7eb)">{counts.total}</strong> sessions
@@ -202,7 +202,7 @@ export default function ActivityMonitorView({ connectionId, connection, active, 
       {error && <div className="shrink-0 border-b border-(--c-292d36) px-4 py-1.5 text-red-400">{error}</div>}
       {message && <div className="shrink-0 border-b border-(--c-292d36) px-4 py-1.5 text-emerald-400">{message}</div>}
 
-      {/* Oturumlar */}
+      {/* Sessions */}
       <div className="min-h-0 flex-1 overflow-auto">
         {!snapshot && !error ? (
           <div className="flex h-full items-center justify-center gap-2 text-gray-500">
@@ -292,7 +292,7 @@ export default function ActivityMonitorView({ connectionId, connection, active, 
         )}
       </div>
 
-      {/* Seçili oturum */}
+      {/* Selected session */}
       {selected && (
         <div className="flex max-h-[45%] shrink-0 flex-col border-t border-(--c-292d36) bg-(--c-14171d)">
           <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2">

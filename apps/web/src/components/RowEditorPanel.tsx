@@ -4,33 +4,33 @@ import type { DatabaseColumn } from '@tukaka/contracts';
 
 import { toEditableText } from '../hooks/useRowEditing';
 
-/** Paneldeki bir alanın durumu. */
+/** State of a field in the panel. */
 export interface RowField {
   column: string;
-  /** Tablodaki karşılığı (tip, NULL olabilirlik); bilinmiyorsa undefined. */
+  /** Matching table column (type, nullability); undefined if unknown. */
   info?: DatabaseColumn;
-  /** null: yazılabilir; metin: neden salt okunur. */
+  /** null: writable; text: why it is read-only. */
   readOnly: string | null;
   isKey: boolean;
 }
 
 interface RowEditorPanelProps {
   rowNumber: number;
-  /** Başlıkta gösterilen tablo adı (ör. public.users). */
+  /** Table name shown in the header (e.g. public.users). */
   tableLabel: string;
   fields: RowField[];
-  /** Satırın veritabanındaki değerleri. */
+  /** The row's values in the database. */
   original: Record<string, unknown>;
-  /** Bekleyen değişikliklerle birlikte gösterilen değerler. */
+  /** Values shown, including pending changes. */
   current: Record<string, unknown>;
-  /** Grid'de odaklanan kolon: alan görünür kaydırılır ve vurgulanır. */
+  /** Column focused in the grid: its field is scrolled into view and highlighted. */
   focusColumn: string;
-  /** true: odaklanan kolonun alanına klavye odağı geçer (çift tık / Enter). */
+  /** true: keyboard focus moves to the focused column's field (double-click / Enter). */
   focusField: boolean;
   onFieldFocused: () => void;
   isChanged: (column: string) => boolean;
   onChange: (column: string, value: string | null) => void;
-  /** Tüm sonuçta kaydedilmemiş değişiklik sayısı (satır). */
+  /** Number of rows with unsaved changes across the result. */
   pendingCount: number;
   rowChanged: boolean;
   onRevertRow: () => void;
@@ -38,7 +38,7 @@ interface RowEditorPanelProps {
   onSave: () => void;
   saving: boolean;
   error: string | null;
-  /** Sonuç düzenlenemiyorsa nedeni (panel yalnızca gösterir). */
+  /** Why the result cannot be edited, if so (the panel is then display-only). */
   readOnlyReason: string | null;
   onClose: () => void;
 }
@@ -47,9 +47,8 @@ const BOOLEAN_TYPE = /^(bool|boolean|bit)$/i;
 const LONG_TYPE = /json|xml|clob|array|\[\]/i;
 
 /**
- * Sorgu sonucundaki bir satırı sağ panelde düzenler. Değerler bekleyen
- * değişikliklere yazılır; "Save" hepsini tek işlemde veritabanına gönderir.
- * Kullanıcı SQL görmez.
+ * Edits a query result row in a side panel. Values go into the pending changes;
+ * "Save" sends them all to the database in one operation. No SQL is shown.
  */
 export default function RowEditorPanel({
   rowNumber,
@@ -73,7 +72,7 @@ export default function RowEditorPanel({
   onClose,
 }: RowEditorPanelProps) {
   const listRef = useRef<HTMLDivElement>(null);
-  // Ctrl+Enter: alan bırakıldıktan sonraki (güncel) kaydetme işlevi çağrılsın.
+  // Ctrl+Enter: call the latest save function (after the field has been committed).
   const saveRef = useRef(onSave);
   const focusedRef = useRef(onFieldFocused);
   useEffect(() => {
@@ -81,8 +80,8 @@ export default function RowEditorPanel({
     focusedRef.current = onFieldFocused;
   });
 
-  // Odaklanan kolonun alanı görünür kaydırılır; çift tık / Enter ile klavye de
-  // alana geçer (grid'de ok tuşlarıyla gezinirken klavye grid'de kalsın).
+  // The focused column's field is scrolled into view; on double-click / Enter the
+  // keyboard moves to it as well (arrow keys in the grid keep focus in the grid).
   useEffect(() => {
     const field = listRef.current?.querySelector<HTMLElement>(`[data-field="${CSS.escape(focusColumn)}"]`);
     if (!field) return;
@@ -106,7 +105,7 @@ export default function RowEditorPanel({
           event.stopPropagation();
           onClose();
         } else if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
-          // Önce açık alanın değeri yazılsın (blur), sonra kaydedilsin.
+          // Commit the open field first (blur), then save.
           event.preventDefault();
           (document.activeElement as HTMLElement | null)?.blur();
           window.setTimeout(() => saveRef.current(), 0);
@@ -232,8 +231,8 @@ function Field({
   const multiline =
     LONG_TYPE.test(dataType) || text.length > 60 || text.includes('\n') || (typeof value === 'object' && !isNull);
 
-  // Yazılan metin alan bırakılınca (ya da Enter ile) bekleyen değişikliğe geçer;
-  // her tuşta tüm tablo yeniden çizilmesin.
+  // Typed text becomes a pending change when the field loses focus (or on Enter),
+  // so the whole table is not re-rendered on every keystroke.
   const [draft, setDraft] = useState<string | null>(null);
   const [lastValue, setLastValue] = useState(value);
   if (value !== lastValue) {
@@ -369,7 +368,7 @@ function booleanText(value: unknown): string {
   return text;
 }
 
-/** Değer veritabanının döndürdüğü biçimde yazılır (1/0 ya da true/false). */
+/** Writes the value in the form the database returned (1/0 or true/false). */
 function booleanValue(option: 'true' | 'false', original: unknown): string {
   if (typeof original === 'number' || original === '1' || original === '0') return option === 'true' ? '1' : '0';
   return option;

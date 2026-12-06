@@ -2,7 +2,7 @@
   "name": "@tukaka/contracts",
   "version": "0.1.0",
   "private": true,
-  "description": "Web arayüzü ile local service arasında paylaşılan API tipleri (yalnızca tip, çalışma zamanı kodu yok).",
+  "description": "API types shared by the web UI and the local service (types only, no runtime code).",
   "types": "./src/index.d.ts",
   "exports": {
     ".": {

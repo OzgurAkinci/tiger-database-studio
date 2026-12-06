@@ -14,7 +14,7 @@ const listen = (server: net.Server | Server) =>
     server.listen(0, '127.0.0.1', () => resolve((server.address() as net.AddressInfo).port));
   });
 
-/** Gelen her satıra "pong:<satır>" ile yanıt veren hedef sunucu. */
+/** Target server that answers every line with "pong:<line>". */
 function startEchoServer() {
   const server = net.createServer((socket) => {
     socket.on('data', (data) => socket.write(`pong:${data.toString()}`));
@@ -22,7 +22,7 @@ function startEchoServer() {
   return server;
 }
 
-/** Şifreyle kimlik doğrulayan ve direct-tcpip kanallarını aktaran SSH sunucusu. */
+/** SSH server that authenticates with a password and forwards direct-tcpip channels. */
 function startSshServer(hostKey: string) {
   return new Server({ hostKeys: [hostKey] }, (client) => {
     client.on('authentication', (ctx) => {
@@ -113,7 +113,7 @@ describe('SshTunnelService', () => {
     expect(tunneled.port).not.toBe(echoPort);
     await expect(roundTrip(tunneled.port!, 'ping')).resolves.toBe('pong:ping');
 
-    // Aynı ayarlarla ikinci çağrı aynı tüneli kullanır.
+    // A second call with the same settings reuses the same tunnel.
     const again = await service.apply(profile(), sshConfig(), 'secret');
     expect(again.port).toBe(tunneled.port);
   });

@@ -26,11 +26,11 @@
     </filter>
   </defs>
 
-  <!-- Zemin -->
+  <!-- Background -->
   <rect x="100" y="100" width="824" height="824" rx="184" fill="url(#background)" />
   <rect x="100" y="100" width="824" height="420" rx="184" fill="url(#gloss)" />
 
-  <!-- Veritabanı silindiri -->
+  <!-- Database cylinder -->
   <g filter="url(#soft)">
     <path d="M302 318 V660 A210 64 0 0 0 722 660 V318 Z" fill="url(#cylinder)" />
     <path d="M302 432 A210 64 0 0 0 722 432" fill="none" stroke="#2447b8" stroke-opacity="0.28" stroke-width="14" />
@@ -39,7 +39,7 @@
     <ellipse cx="512" cy="318" rx="150" ry="40" fill="#bfd3fe" opacity="0.75" />
   </g>
 
-  <!-- Komut satırı rozeti (>_) -->
+  <!-- Command-line badge (>_) -->
   <circle cx="712" cy="700" r="128" fill="#1f2c8a" />
   <circle cx="712" cy="700" r="110" fill="url(#badge)" />
   <path d="M660 648 L712 700 L660 752" fill="none" stroke="#ffffff" stroke-width="28" stroke-linecap="round" stroke-linejoin="round" />

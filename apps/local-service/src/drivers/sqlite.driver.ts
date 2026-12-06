@@ -35,17 +35,17 @@ import {
 
 const MULTIPLE_STATEMENTS = /more than one statement/i;
 const INCOMPLETE_INPUT = /incomplete input/i;
-/** İfade başında transaction kontrolü (BEGIN, COMMIT, END, ROLLBACK, SAVEPOINT, RELEASE). */
+/** Transaction control at the start of a statement (BEGIN, COMMIT, END, ROLLBACK, SAVEPOINT, RELEASE). */
 const TRANSACTION_CONTROL =
   /^\s*(?:(?:--[^\n]*\n|\/\*[\s\S]*?\*\/)\s*)*(BEGIN|COMMIT|END|ROLLBACK|SAVEPOINT|RELEASE)\b/i;
 
-/** Jest gibi ayrı realm'larda `instanceof Error` güvenilmez; mesajı doğrudan oku. */
+/** `instanceof Error` is unreliable across realms (e.g. Jest); read the message directly. */
 const errorText = (error: unknown) =>
   String((error as { message?: unknown })?.message ?? error);
 
 /**
- * Satırları tek tek okuyarak limit aşıldığında durur; böylece büyük
- * tablolarda tüm sonuç belleğe alınmaz.
+ * Reads rows one by one and stops at the limit, so large tables are not
+ * loaded into memory in full.
  */
 function readRows(
   statement: Database.Statement,
@@ -74,10 +74,10 @@ function readRows(
 export class SqliteDriver implements DatabaseDriver {
   readonly dialect = sqliteDialect;
 
-  /** better-sqlite3 senkron çalışır; çalışan sorgu kesilemez. */
+  /** better-sqlite3 is synchronous; a running query cannot be interrupted. */
   readonly supportsCancel = false;
   /**
-   * SQLite için havuz yerine bağlantı başına tek, açık tutulan bir handle.
+   * For SQLite, a single handle kept open per connection instead of a pool.
    */
   private readonly handles = new PoolRegistry<Database.Database>(
     async (db) => {
@@ -98,7 +98,7 @@ export class SqliteDriver implements DatabaseDriver {
       const db = new Database(connection.database, {
         readonly: false,
         fileMustExist: true,
-        // Kilitli veritabanında bekleme süresi (busy timeout).
+        // Wait time on a locked database (busy timeout).
         timeout: 10_000,
       });
 
@@ -118,8 +118,8 @@ export class SqliteDriver implements DatabaseDriver {
   }
 
   /**
-   * Not: better-sqlite3 senkron çalışır ve çalışan bir sorguyu kesmeyi
-   * desteklemez; bu nedenle `timeoutMs` SQLite için uygulanmaz.
+   * Note: better-sqlite3 is synchronous and cannot interrupt a running query,
+   * so `timeoutMs` is not applied to SQLite.
    */
   async executeQuery(
     connection: ConnectionProfile,
@@ -132,10 +132,10 @@ export class SqliteDriver implements DatabaseDriver {
   }
 
   /**
-   * Manual transaction oturumu: dosyaya ayrı bir bağlantı açılır ve BEGIN ile
-   * transaction başlatılır. Commit edilene kadar yazma kilidi bu bağlantıda
-   * kalır; başka bağlantıların (Data Viewer, diğer uygulamalar) yazmaları
-   * kilit kalkana kadar bekler.
+   * Manual transaction session: a separate connection to the file is opened and
+   * a transaction is started with BEGIN. The write lock stays on this
+   * connection until commit; writes from other connections (Data Viewer, other
+   * applications) wait until the lock is released.
    */
   async openSession(connection: ConnectionProfile, _password: string | null): Promise<DriverSession> {
     if (!connection.database) throw new Error('SQLite database file path is required.');
@@ -143,7 +143,7 @@ export class SqliteDriver implements DatabaseDriver {
     const db = new Database(connection.database, { readonly: false, fileMustExist: true, timeout: 10_000 });
     db.pragma('foreign_keys = ON');
 
-    // Transaction başındaki değişiklik sayacı: değişmediyse transaction temizdir.
+    // Change counter at the start of the transaction: unchanged means the transaction is clean.
     const changes = () => (db.prepare('SELECT total_changes() AS n').get() as { n: number }).n;
     let changesAtBegin = 0;
     const begin = () => {
@@ -173,8 +173,8 @@ export class SqliteDriver implements DatabaseDriver {
         ensureTransaction();
       },
       endIfClean: async () => {
-        // Okuma yapılmış bir transaction dosyada paylaşımlı kilit tutar ve
-        // başka bağlantıların yazmasını engeller: değişiklik yoksa bırakılır.
+        // A transaction that has read holds a shared lock on the file and blocks
+        // writes from other connections, so it is released when there are no changes.
         if (!db.open || !db.inTransaction || changes() !== changesAtBegin) return;
         db.exec('COMMIT');
         ensureTransaction();
@@ -199,8 +199,8 @@ export class SqliteDriver implements DatabaseDriver {
   ): Promise<QueryResult> {
     const _password = null;
 
-    // SQLite'ta oturum düzeyinde varsayılan şema yoktur: eklenmiş (ATTACH)
-    // bir veritabanı seçildiyse nitelenmemiş tablo adları ona yönlendirilir.
+    // SQLite has no per-session default schema: if an attached database (ATTACH)
+    // is selected, unqualified table names are redirected to it.
     if (options.schema && options.schema !== 'main') {
       const tables = await this.getTables(connection, _password, options.schema);
       sql = qualifyTableNames(
@@ -258,12 +258,12 @@ export class SqliteDriver implements DatabaseDriver {
   }
 
   /**
-   * Birden fazla ifade içeren parametresiz betikleri ifade ifade çalıştırır.
+   * Runs parameterless scripts with several statements one statement at a time.
    *
-   * Son okuma ifadesinin (SELECT) satırları döner; okuma yoksa toplam
-   * etkilenen satır sayısı döner. Betik kendi transaction kontrolünü
-   * (BEGIN/COMMIT) içermiyorsa tek transaction içinde çalışır ve hata olursa
-   * tamamı geri alınır.
+   * Returns the rows of the last read statement (SELECT), or the total affected
+   * row count if there is none. Unless the script contains its own transaction
+   * control (BEGIN/COMMIT), it runs in a single transaction and is rolled back
+   * entirely on error.
    */
   private executeScript(
     db: Database.Database,
@@ -300,7 +300,7 @@ export class SqliteDriver implements DatabaseDriver {
         try {
           statement = db.prepare(pending);
         } catch (error) {
-          // Tetikleyici gövdesi gibi yarım kalmış ifade: sonraki parçayla birleştir.
+          // Incomplete statement, such as a trigger body: join it with the next part.
           if (INCOMPLETE_INPUT.test(errorText(error))) {
             continue;
           }
@@ -322,7 +322,7 @@ export class SqliteDriver implements DatabaseDriver {
       }
 
       if (!isBlankSql(pending)) {
-        // Döngü bitti ama ifade hâlâ eksik: SQLite'ın kendi hatasını ver.
+        // The loop ended but the statement is still incomplete: report SQLite's own error.
         db.prepare(pending);
       }
 
@@ -377,7 +377,7 @@ export class SqliteDriver implements DatabaseDriver {
   ): Promise<DatabaseTable[]> {
     const db = await this.getDatabase(connection);
 
-    // Schema adını SQL identifier olarak güvenli şekilde kaçır.
+    // Safely escape the schema name as an SQL identifier.
     const escapedSchema = schema.replace(/"/g, '""');
 
     const rows = db
@@ -412,7 +412,7 @@ export class SqliteDriver implements DatabaseDriver {
   ): Promise<DatabaseColumn[]> {
     const db = await this.getDatabase(connection);
 
-    // Schema ve tablo isimlerini SQL identifier olarak güvenli şekilde kaçır.
+    // Safely escape the schema and table names as SQL identifiers.
     const escapedSchema = schema.replace(/"/g, '""');
     const escapedTable = table.replace(/"/g, '""');
 
@@ -539,7 +539,7 @@ export class SqliteDriver implements DatabaseDriver {
       ).map((column) => column.name ?? '(expression)'),
     }));
 
-    // INTEGER PRIMARY KEY (rowid) için ayrı bir indeks kaydı yoktur.
+    // INTEGER PRIMARY KEY (rowid) has no separate index entry.
     if (!indexes.some((index) => index.primary)) {
       const pkColumns = (
         db
@@ -591,7 +591,7 @@ export class SqliteDriver implements DatabaseDriver {
         };
 
         key.columns.push(row.from);
-        // `to` boşsa hedef tablonun birincil anahtarı kastedilir.
+        // An empty `to` means the primary key of the target table.
         key.referencedColumns.push(row.to ?? '(primary key)');
         keys.set(row.id, key);
       }
@@ -644,7 +644,7 @@ export class SqliteDriver implements DatabaseDriver {
   }
 
   async getRoutines(): Promise<DatabaseRoutine[]> {
-    // SQLite'ta kalıcı fonksiyon/prosedür yoktur.
+    // SQLite has no persistent functions or procedures.
     return [];
   }
 
@@ -670,7 +670,7 @@ export class SqliteDriver implements DatabaseDriver {
       );
     }
 
-    // prepare() tek ifadeye izin verir; ikinci bir ifade hata verir.
+    // prepare() allows a single statement; a second statement raises an error.
     const rows = db
       .prepare(`EXPLAIN QUERY PLAN ${stripTrailingSemicolons(sql)}`)
       .all() as Array<{ id: number; parent: number; detail: string }>;

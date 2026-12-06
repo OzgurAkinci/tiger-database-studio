@@ -45,7 +45,7 @@ export class ExplainDto {
   @MaxLength(100000)
   sql!: string;
 
-  /** Varsayılan şema (bkz. ExecuteQueryDto.schema). */
+  /** Default schema (see ExecuteQueryDto.schema). */
   @IsOptional()
   @IsString()
   @IsNotEmpty()

@@ -30,7 +30,7 @@ function PlanRow({
   const [open, setOpen] = useState(true);
   const share = highestCost > 0 && node.cost !== null ? node.cost / highestCost : 0;
 
-  // Maliyet payına göre renk: yeşil → sarı → kırmızı.
+  // Color by cost share: green → yellow → red.
   const barColor = share > 0.66 ? 'bg-red-500/60' : share > 0.33 ? 'bg-amber-500/60' : 'bg-emerald-500/50';
 
   return (

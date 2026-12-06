@@ -16,18 +16,18 @@ import { DriverFactory } from './driver.factory';
 import { SshTunnelService } from './ssh-tunnel.service';
 
 export interface ConnectionContext {
-  /** SSH tüneli varsa host/port yerel tünel ucunu gösterir. */
+  /** With an SSH tunnel, host/port point to the local tunnel endpoint. */
   connection: ConnectionProfile;
   password: string | null;
   driver: DatabaseDriver;
 }
 
-/** Şifresiz bağlanabilen veritabanları (ör. ClickHouse `default` kullanıcısı). */
+/** Databases that allow connecting without a password (e.g. ClickHouse `default` user). */
 const PASSWORD_OPTIONAL: ReadonlyArray<ConnectionProfile['type']> = ['sqlite', 'clickhouse'];
 
 /**
- * Bir bağlantı için profil, şifre, sürücü ve (gerekirse) SSH tünelini tek
- * noktadan çözer.
+ * Resolves the profile, password, driver and (if needed) SSH tunnel for a
+ * connection in one place.
  */
 @Injectable()
 export class ConnectionContextService {

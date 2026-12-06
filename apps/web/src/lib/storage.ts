@@ -1,6 +1,6 @@
 /**
- * localStorage erişimi; gizli pencere ya da engellenmiş depolamada sessizce
- * başarısız olur.
+ * localStorage access; fails silently in private windows or when storage is
+ * blocked.
  */
 export function readStorage<T>(key: string, fallback: T): T {
   try {
@@ -15,6 +15,6 @@ export function writeStorage(key: string, value: unknown): void {
   try {
     window.localStorage.setItem(key, JSON.stringify(value));
   } catch {
-    // Yok say.
+    // Ignore.
   }
 }

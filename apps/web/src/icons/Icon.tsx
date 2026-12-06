@@ -1,21 +1,21 @@
 import { createElement, forwardRef, type ForwardRefExoticComponent, type RefAttributes, type SVGProps } from 'react';
 
-/** SVG alt elemanları: [etiket, öznitelikler]. */
+/** SVG child elements: [tag, attributes]. */
 export type IconNode = ReadonlyArray<readonly [string, Readonly<Record<string, string>>]>;
 
 export interface IconData {
-  /** Lucide ikon adı (kebab-case); `lucide-<ad>` sınıfı olarak eklenir. */
+  /** Lucide icon name (kebab-case); added as the `lucide-<name>` class. */
   name: string;
   node: IconNode;
 }
 
 export interface IconProps extends Omit<SVGProps<SVGSVGElement>, 'ref'> {
-  /** Genişlik ve yükseklik (varsayılan 24). */
+  /** Width and height (default 24). */
   size?: number | string;
-  /** Çizgi rengi (varsayılan currentColor). */
+  /** Stroke color (default currentColor). */
   color?: string;
   strokeWidth?: number | string;
-  /** Çizgi kalınlığını boyuttan bağımsız tutar. */
+  /** Keeps the stroke width independent of the size. */
   absoluteStrokeWidth?: boolean;
 }
 
@@ -23,7 +23,7 @@ export type IconComponent = ForwardRefExoticComponent<IconProps & RefAttributes<
 
 const VIEWBOX_SIZE = 24;
 
-/** Erişilebilir ad verilmişse ikon ekran okuyuculardan gizlenmez. */
+/** With an accessible name, the icon is not hidden from screen readers. */
 function hasA11yProp(props: Record<string, unknown>): boolean {
   return Object.keys(props).some(
     (prop) => prop.startsWith('aria-') || prop === 'role' || prop === 'title',
@@ -31,8 +31,8 @@ function hasA11yProp(props: Record<string, unknown>): boolean {
 }
 
 /**
- * lucide-react ile aynı çıktıyı üreten ikon bileşeni oluşturur (aynı sınıflar,
- * öznitelikler ve varsayılanlar), ama paketin kendisine ihtiyaç duymaz.
+ * Creates an icon component with the same output as lucide-react (same
+ * classes, attributes and defaults) without depending on the package.
  */
 export function createIcon(data: IconData, displayName: string): IconComponent {
   const Component = forwardRef<SVGSVGElement, IconProps>(

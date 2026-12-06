@@ -15,7 +15,7 @@ import { SqliteDriver } from './sqlite.driver';
 import { makeProfile } from './test-helpers';
 import { TransactionSessionsService } from './transaction-sessions.service';
 
-/** İfadeleri `;` sonrasından böler (testler için yeterli). */
+/** Splits statements after `;` (good enough for tests). */
 function ranges(sql: string): number[] {
   const result: number[] = [];
   const pattern = /[^;]+;?/g;
@@ -96,7 +96,7 @@ describe('ScriptRunnerService (SQLite)', () => {
     }
   };
 
-  /** İfade başına durum: ok / error. */
+  /** Status per statement: ok / error. */
   function statuses(events: ScriptEvent[]): Record<number, string> {
     const result: Record<number, string> = {};
     for (const event of events) {
@@ -140,7 +140,7 @@ describe('ScriptRunnerService (SQLite)', () => {
       { length: 30 },
       (_, i) => `INSERT INTO t (id, name) VALUES (${i + 1}, 'x');`,
     );
-    // 21. ifade birincil anahtar çakışması: grup geri alınır, tek tek yeniden çalışır.
+    // Statement 21 violates the primary key: the group is rolled back and rerun one by one.
     values[20] = "INSERT INTO t (id, name) VALUES (1, 'dup');";
     const events = await run(values.join('\n'));
 

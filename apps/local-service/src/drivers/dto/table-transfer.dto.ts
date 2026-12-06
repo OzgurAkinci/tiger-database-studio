@@ -13,7 +13,7 @@ import {
 } from 'class-validator';
 import type { ImportValue } from '@tukaka/contracts';
 
-/** Bir import isteğindeki en fazla satır (istemci bu boyutta parçalar). */
+/** Maximum rows per import request (the client splits into chunks of this size). */
 export const MAX_IMPORT_ROWS = 5000;
 export const MAX_EXPORT_PAGE = 10000;
 

@@ -5,9 +5,9 @@ import Modal, { primaryButtonClass, secondaryButtonClass } from './Modal';
 export type TransactionChoice = 'commit' | 'rollback' | 'cancel';
 
 interface TransactionPromptDialogProps {
-  /** Sekme başlığı. */
+  /** Tab title. */
   title: string;
-  /** Yapılmak istenen işlem, ör. "closing the tab". */
+  /** The intended action, e.g. "closing the tab". */
   action: string;
   writeCount: number;
   pendingSince: string | null;
@@ -15,7 +15,7 @@ interface TransactionPromptDialogProps {
   onChoose: (choice: TransactionChoice) => void;
 }
 
-/** Commit edilmemiş değişiklik varken sekme kapatma / mod ya da bağlantı değiştirme sorusu. */
+/** Prompt when closing a tab or changing mode/connection with uncommitted changes. */
 export default function TransactionPromptDialog({
   title,
   action,

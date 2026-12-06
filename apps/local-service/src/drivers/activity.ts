@@ -1,17 +1,17 @@
 /**
- * Activity Monitor: veritabanındaki oturumlar, çalışan sorgular ve kilit
- * beklemeleri. Her veritabanı için sorgu ve satırları ortak biçime çeviren
- * fonksiyonlar burada; sürücüler bunları kendi izleme bağlantılarıyla çalıştırır
- * (havuz dolu olduğunda da çalışsın diye ayrı, tek bağlantılık bir havuz).
+ * Activity Monitor: sessions, running queries and lock waits. This module holds
+ * the per-database queries and the functions that map their rows to a common
+ * shape; drivers run them on their own monitoring connection (a separate
+ * single-connection pool, so it works even when the main pool is full).
  */
 import type { ActivitySession, ActivitySnapshot } from '@tukaka/contracts';
 
 export type ActivityRow = Record<string, unknown>;
 
-/** Uygulamanın bağlantılara verdiği ad (PostgreSQL application_name, SQL Server appName). */
+/** Name the app gives its connections (PostgreSQL application_name, SQL Server appName). */
 export const APP_NAME = 'TUKAKA Database Studio';
 
-/** Sürücülerin döndürdüğü sayı/metin değerini metne çevirir. */
+/** Converts a numeric or text value returned by a driver to text. */
 const scalar = (value: unknown): string =>
   typeof value === 'string' ? value : typeof value === 'number' || typeof value === 'bigint' ? String(value) : '';
 
@@ -27,13 +27,13 @@ const number = (value: unknown): number | null => {
   return Number.isFinite(result) ? Math.max(0, Math.round(result)) : null;
 };
 
-/** Oturum kimliği yalnızca rakamlardan oluşmalı (SQL'e yerleştirilmeden önce). */
+/** Session ids must consist of digits only (before being embedded in SQL). */
 export function integerId(id: string): number {
   if (!/^\d{1,10}$/.test(id)) throw new Error(`Invalid session id: ${id}`);
   return Number(id);
 }
 
-/** Çalışanlar önce, sonra uzun süreliler. */
+/** Active sessions first, then the longest running. */
 function sorted(sessions: ActivitySession[]): ActivitySession[] {
   const rank = { waiting: 0, active: 1, idleInTransaction: 2, other: 3, idle: 4 } as const;
   return sessions.sort(
@@ -92,7 +92,7 @@ export function postgresActivity(rows: ActivityRow[]): ActivitySnapshot {
       query: query === HIDDEN_QUERY ? null : query,
       durationMs: number(row.duration_ms),
       transactionMs: number(row.transaction_ms),
-      // Boştaki oturumun "Client: ClientRead" beklemesi bilgi taşımaz.
+      // The "Client: ClientRead" wait of an idle session carries no information.
       wait:
         row.wait_event && (state === 'active' || row.wait_event_type !== 'Client')
           ? `${text(row.wait_event_type)}: ${text(row.wait_event)}`
@@ -125,14 +125,14 @@ SELECT p.ID AS id, p.USER AS user_name, p.HOST AS host, p.DB AS db, p.COMMAND AS
   LEFT JOIN information_schema.INNODB_TRX t ON t.trx_mysql_thread_id = p.ID
  WHERE p.ID <> CONNECTION_ID() AND p.COMMAND <> 'Daemon'`;
 
-/** INNODB_TRX için PROCESS yetkisi gerekir: yoksa transaction bilgisi olmadan. */
+/** INNODB_TRX requires the PROCESS privilege; without it, no transaction details. */
 export const MYSQL_ACTIVITY_FALLBACK_SQL = `/* tukaka-activity */
 SELECT p.ID AS id, p.USER AS user_name, p.HOST AS host, p.DB AS db, p.COMMAND AS command,
        p.TIME AS time, p.STATE AS state, p.INFO AS info, NULL AS transaction_ms
   FROM information_schema.PROCESSLIST p
  WHERE p.ID <> CONNECTION_ID() AND p.COMMAND <> 'Daemon'`;
 
-/** Satır kilidi beklemeleri: MySQL 8 (sys şeması), ardından MySQL 5.7 / MariaDB. */
+/** Row lock waits: MySQL 8 (sys schema), then MySQL 5.7 / MariaDB. */
 export const MYSQL_LOCK_WAIT_SQL = [
   `/* tukaka-activity */ SELECT waiting_pid AS waiting, blocking_pid AS blocking FROM sys.innodb_lock_waits`,
   `/* tukaka-activity */
@@ -267,7 +267,7 @@ export function mssqlActivity(rows: ActivityRow[]): ActivitySnapshot {
 
   return {
     sessions: sorted(sessions),
-    // T-SQL'de başka bir oturumun sorgusunu iptal etmenin yolu yoktur; yalnızca KILL.
+    // T-SQL cannot cancel another session's query; only KILL is available.
     canCancel: false,
     canTerminate: true,
     showsLocks: true,
@@ -290,7 +290,7 @@ SELECT s.sid AS "sid", s.serial# AS "serial", s.username AS "user_name", s.schem
   LEFT JOIN v$transaction t ON t.addr = s.taddr
  WHERE s.type = 'USER' AND s.sid <> SYS_CONTEXT('USERENV', 'SID')`;
 
-/** "sid,serial#" biçimindeki Oracle oturum kimliği. */
+/** Oracle session id in "sid,serial#" form. */
 export function oracleSessionId(id: string): string {
   if (!/^\d{1,10},\d{1,10}$/.test(id)) throw new Error(`Invalid session id: ${id}`);
   return id;
@@ -342,7 +342,7 @@ SELECT query_id, user, toString(address) AS address, elapsed, query, client_name
 
 export function clickhouseActivity(rows: ActivityRow[]): ActivitySnapshot {
   const sessions = rows
-    // İzleyicinin kendi sorgusu.
+    // The monitor's own query.
     .filter((row) => !scalar(row.query).includes('/* tukaka-activity */'))
     .map((row): ActivitySession => {
       const application = text(row.client_name) ?? text(row.http_user_agent);
@@ -369,7 +369,7 @@ export function clickhouseActivity(rows: ActivityRow[]): ActivitySnapshot {
   return {
     sessions: sorted(sessions),
     canCancel: true,
-    // ClickHouse'ta oturum yoktur; yalnızca sorgular durdurulur.
+    // ClickHouse has no sessions; only queries can be stopped.
     canTerminate: false,
     showsLocks: false,
     notice: 'ClickHouse lists running queries only (no sessions or transactions).',

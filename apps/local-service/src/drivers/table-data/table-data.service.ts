@@ -46,7 +46,7 @@ export class TableDataService {
         throw new NotFoundException(`Table ${schema}.${table} not found.`);
       }
 
-      // Sıralama ve filtre kolonlarının tabloda gerçekten var olduğunu doğrula.
+      // Verify that the sort and filter columns actually exist in the table.
       const known = new Set(tableColumns.map((column) => column.name));
       const requested = [
         ...(dto.sort ? [dto.sort.column] : []),
@@ -76,7 +76,7 @@ export class TableDataService {
 
       const startedAt = performance.now();
 
-      // Sürücü "okunacak veri yok" dediği hatalarda boş tablo gösterilir.
+      // Show an empty table for errors the driver reports as "no data to read".
       const emptyWhenNoData = async <T>(read: () => Promise<T>, empty: T): Promise<T> => {
         try {
           return await read();
@@ -113,7 +113,7 @@ export class TableDataService {
           { columns: [], rows: [], rowCount: 0, durationMs: 0, truncated: false, statementCount: 1 },
         );
 
-        // Oracle tırnaksız takma adları büyük harfe çevirir (TOTAL); ilk değeri oku.
+        // Oracle upper-cases unquoted aliases (TOTAL); read the first value.
         totalCount = Number(Object.values(count.rows[0] ?? {})[0] ?? 0);
       }
 

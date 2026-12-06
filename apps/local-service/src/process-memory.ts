@@ -8,16 +8,15 @@ const run = (command: string, args: string[]) =>
     );
   });
 
-/** Sayıdaki basamaklar dışındaki her şeyi (binlik ayıracı, " K") atar. */
+/** Removes everything but digits (thousands separators, " K"). */
 const digits = (text: string | undefined) => {
   const value = Number((text ?? '').replace(/\D/g, ''));
   return Number.isFinite(value) && value > 0 ? value : null;
 };
 
 /**
- * Başka bir sürecin fiziksel bellekte tuttuğu alan (bayt): Windows'ta
- * working set (Görev Yöneticisi'nin kaynağı), Linux/macOS'ta RSS.
- * Okunamazsa null.
+ * Physical memory held by another process (bytes): the working set on Windows
+ * (what Task Manager shows), RSS on Linux/macOS. Null if it cannot be read.
  */
 export async function processMemory(pid: number): Promise<number | null> {
   try {

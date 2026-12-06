@@ -1,16 +1,16 @@
 import type { FontRole } from './settings.ts';
 
 /**
- * Font yönetimi:
- * - Bölüm başına varsayılan font yığınları.
- * - Kullanıcının eklediği font dosyaları (TTF/OTF/WOFF/WOFF2): dosyalar
- *   IndexedDB'de saklanır, açılışta FontFace API ile belgeye kaydedilir
- *   (CSP'ye takılmaması için URL değil, dosyanın baytları kullanılır).
- * - Bilgisayarda kurulu fontların algılanması.
+ * Font management:
+ * - Default font stacks per section.
+ * - User-added font files (TTF/OTF/WOFF/WOFF2): stored in IndexedDB and
+ *   registered with the FontFace API at startup (using the file bytes rather
+ *   than a URL, so CSP does not block them).
+ * - Detection of fonts installed on the machine.
  */
 
 // ---------------------------------------------------------------------------
-// Font yığınları
+// Font stacks
 // ---------------------------------------------------------------------------
 
 const SANS = 'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
@@ -30,13 +30,13 @@ export const ROLE_LABELS: Record<FontRole, { title: string; description: string 
   code: { title: 'Code & DDL', description: 'DDL, plans, history and other code blocks' },
 };
 
-/** Seçilen aile + bölümün varsayılanı (yüklenemezse geri düşülür). */
+/** Selected family + the section's default (fallback if it cannot load). */
 export function fontStack(family: string, role: FontRole): string {
   const fallback = DEFAULT_STACKS[role];
   return family ? `"${family}", ${fallback}` : fallback;
 }
 
-/** Hazır öneriler: kurulu olanlar seçicide işaretlenir. */
+/** Built-in suggestions: installed ones are marked in the picker. */
 export const SUGGESTED_FONTS: Record<'sans' | 'mono', string[]> = {
   sans: [
     'Inter', 'Segoe UI', 'Roboto', 'Helvetica Neue', 'Arial', 'Noto Sans', 'Open Sans',
@@ -53,7 +53,7 @@ export const roleKind = (role: FontRole): 'sans' | 'mono' =>
   role === 'editor' || role === 'code' ? 'mono' : 'sans';
 
 // ---------------------------------------------------------------------------
-// Kurulu font algılama
+// Installed font detection
 // ---------------------------------------------------------------------------
 
 let measureContext: CanvasRenderingContext2D | null | undefined;
@@ -61,8 +61,8 @@ const SAMPLE = 'mmmmmmmmmmlli WW@#0O–ğüşİ';
 const availability = new Map<string, boolean>();
 
 /**
- * Aile bu bilgisayarda (ya da eklenen fontlarda) var mı? Metin genişliği
- * genel yedek ailelerle karşılaştırılır.
+ * Whether the family exists on this machine (or among added fonts). Text width
+ * is compared against generic fallback families.
  */
 export function isFontAvailable(family: string): boolean {
   if (!family) return true;
@@ -99,7 +99,7 @@ type QueryLocalFonts = () => Promise<LocalFontData[]>;
 export const canListInstalledFonts = () =>
   typeof window !== 'undefined' && 'queryLocalFonts' in window;
 
-/** Kurulu font aileleri (Local Font Access API; izin isteyebilir). */
+/** Installed font families (Local Font Access API; may prompt for permission). */
 export async function listInstalledFonts(): Promise<string[]> {
   const query = (window as unknown as { queryLocalFonts?: QueryLocalFonts }).queryLocalFonts;
   if (!query) return [];
@@ -108,7 +108,7 @@ export async function listInstalledFonts(): Promise<string[]> {
 }
 
 // ---------------------------------------------------------------------------
-// Eklenen fontlar
+// Added fonts
 // ---------------------------------------------------------------------------
 
 export interface CustomFontFile {
@@ -144,7 +144,7 @@ const STYLE_WORDS =
   /[-_\s]*(thin|hairline|extra[-\s]?light|ultra[-\s]?light|light|regular|normal|book|medium|semi[-\s]?bold|demi[-\s]?bold|extra[-\s]?bold|ultra[-\s]?bold|bold|black|heavy|italic|oblique)\b/gi;
 
 /**
- * Dosya adından aile, kalınlık ve stil tahmini:
+ * Guesses family, weight and style from a file name:
  * `JetBrainsMono-BoldItalic.ttf` → "JetBrains Mono", 700, italic.
  */
 export function describeFontFile(fileName: string): Pick<CustomFontFile, 'family' | 'weight' | 'style'> {
@@ -152,14 +152,14 @@ export function describeFontFile(fileName: string): Pick<CustomFontFile, 'family
   const [rawFamily, rawStyle = ''] = base.includes('-') ? [base.slice(0, base.lastIndexOf('-')), base.slice(base.lastIndexOf('-') + 1)] : [base, ''];
   const styleText = `${rawStyle} ${base}`;
 
-  // Aile adındaki "Regular", "Bold" vb. kelimeler atılır.
+  // Words such as "Regular" and "Bold" are removed from the family name.
   const family = rawFamily
     .replace(/[_]+/g, ' ')
     .replace(STYLE_WORDS, '')
     .replace(/\s+/g, ' ')
     .trim();
 
-  // Kalınlık önce stil kısmından (ör. "-SemiBold"), yoksa tüm addan.
+  // Weight from the style part first (e.g. "-SemiBold"), otherwise from the whole name.
   const weightFrom = (text: string) => WEIGHTS.find(([pattern]) => pattern.test(text))?.[1];
   const weight = weightFrom(rawStyle.replace(/italic|oblique/gi, '')) ?? weightFrom(rawFamily) ?? 400;
 
@@ -173,14 +173,14 @@ export function describeFontFile(fileName: string): Pick<CustomFontFile, 'family
 type FontInfo = Partial<Pick<CustomFontFile, 'family' | 'weight' | 'style'>>;
 
 /**
- * TTF/OTF dosyasının içindeki aile adı, kalınlık ve stil (`name` ve `OS/2`
- * tabloları). WOFF/WOFF2 sıkıştırılmış olduğundan okunmaz (null döner).
+ * Family name, weight and style inside a TTF/OTF file (`name` and `OS/2`
+ * tables). WOFF/WOFF2 are compressed and not read (returns null).
  */
 export function readFontInfo(data: ArrayBuffer): FontInfo | null {
   try {
     const view = new DataView(data);
     const tag = view.getUint32(0);
-    // 0x00010000 TrueType, 'OTTO' CFF, 'true' eski Mac TrueType.
+    // 0x00010000 TrueType, 'OTTO' CFF, 'true' legacy Mac TrueType.
     if (tag !== 0x00010000 && tag !== 0x4f54544f && tag !== 0x74727565) return null;
 
     const tables = new Map<string, number>();
@@ -224,7 +224,7 @@ export function readFontInfo(data: ArrayBuffer): FontInfo | null {
 
         let text = '';
         if (platform === 0 || (platform === 3 && language === 0x409)) {
-          // Unicode / Windows (İngilizce): UTF-16BE.
+          // Unicode / Windows (English): UTF-16BE.
           for (let j = 0; j + 1 < length; j += 2) {
             text += String.fromCharCode(view.getUint16(offset + j));
           }
@@ -234,7 +234,7 @@ export function readFontInfo(data: ArrayBuffer): FontInfo | null {
         if (text.trim()) found.set(nameId, text);
       }
 
-      // 16: tipografik aile (ör. "JetBrains Mono"); yoksa 1: aile.
+      // 16: typographic family (e.g. "JetBrains Mono"); otherwise 1: family.
       const family = found.get(16) ?? found.get(1);
       if (family) info.family = family.replace(/["';{}<>\\]/g, '').trim();
     }
@@ -272,7 +272,7 @@ async function withStore<T>(
   }
 }
 
-// --- Liste (abone olunabilir) ---
+// --- List (subscribable) ---
 
 let fonts: CustomFontFile[] = readList();
 const listeners = new Set<() => void>();
@@ -292,7 +292,7 @@ function setList(next: CustomFontFile[]) {
   try {
     localStorage.setItem(LIST_KEY, JSON.stringify(next));
   } catch {
-    // Yok say.
+    // Ignore.
   }
   listeners.forEach((listener) => listener());
 }
@@ -309,12 +309,12 @@ function customFamilies(): Set<string> {
   return new Set(fonts.map((font) => font.family.toLowerCase()));
 }
 
-/** Eklenen font aileleri (adına göre sıralı, tekil). */
+/** Added font families (sorted by name, unique). */
 export function customFamilyNames(list: CustomFontFile[] = fonts): string[] {
   return [...new Set(list.map((font) => font.family))].sort((a, b) => a.localeCompare(b));
 }
 
-// --- Belgeye kayıt ---
+// --- Document registration ---
 
 const registered = new Map<string, FontFace>();
 
@@ -337,7 +337,7 @@ function unregister(id: string) {
 
 let loading: Promise<void> | null = null;
 
-/** Açılışta bir kez: kayıtlı tüm fontları yükler. Bozuk olanlar atlanır. */
+/** Once at startup: loads all stored fonts. Broken ones are skipped. */
 export function loadCustomFonts(): Promise<void> {
   loading ??= (async () => {
     if (typeof indexedDB === 'undefined') return;
@@ -361,8 +361,8 @@ const newId = () =>
     : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
 /**
- * Font dosyası ekler. Dosya geçerli bir font değilse (tarayıcı yükleyemezse)
- * hata verir ve hiçbir şey saklanmaz.
+ * Adds a font file. If it is not a valid font (the browser cannot load it), an
+ * error is thrown and nothing is stored.
  */
 export async function addCustomFont(
   file: File,
@@ -377,7 +377,7 @@ export async function addCustomFont(
   }
 
   const data = await file.arrayBuffer();
-  // Önce dosyanın kendi bilgisi (TTF/OTF), yoksa dosya adından tahmin.
+  // The file's own metadata first (TTF/OTF), otherwise a guess from the file name.
   const guessed = { ...describeFontFile(file.name), ...readFontInfo(data) };
   const family = overrides.family?.replace(/["';{}<>\\]/g, '').trim() || guessed.family;
   const font: CustomFontFile = {
@@ -414,7 +414,7 @@ export async function removeCustomFont(id: string): Promise<void> {
   if (removed) availability.delete(removed.family);
 }
 
-/** Bir ailenin tüm dosyalarını kaldırır. */
+/** Removes all files of a family. */
 export async function removeCustomFamily(family: string): Promise<void> {
   for (const font of fonts.filter((entry) => entry.family === family)) {
     await removeCustomFont(font.id);

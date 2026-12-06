@@ -21,32 +21,32 @@ declare global {
 
   interface DesktopProcessMemory {
     pid: number;
-    /** Electron süreç tipi: Browser (ana), Tab (arayüz), GPU, Utility … */
+    /** Electron process type: Browser (main), Tab (UI), GPU, Utility … */
     type: string;
     name: string | null;
     workingSetBytes: number;
   }
 
-  /** Kökteki package.json sürümü (vite.config.ts `define`). */
+  /** Root package.json version (vite.config.ts `define`). */
   const __APP_VERSION__: string;
 
   interface Window {
     /**
-     * Electron preload tarafından sağlanır; tarayıcıda çalışırken tanımsızdır.
+     * Provided by the Electron preload script; undefined when running in a browser.
      */
     desktopAPI?: {
       isDesktop: boolean;
       platform: string;
       sessionToken: string | null;
-      /** Local service adresi (ör. http://127.0.0.1:53124); yoksa varsayılan kullanılır. */
+      /** Local service address (e.g. http://127.0.0.1:53124); the default is used if absent. */
       serviceUrl: string | null;
-      /** Yerel dosya seçici; vazgeçilirse null. */
+      /** Native file picker; null if cancelled. */
       selectFile?: (kind: 'sqlite' | 'sqlite-new' | 'ssh-key') => Promise<string | null>;
-      /** Başlık çubuğu menüsünden pencere komutu. */
+      /** Window command from the title bar menu. */
       windowCommand?: (command: DesktopWindowCommand) => Promise<void>;
-      /** Pencere düğmelerinin (küçült/büyüt/kapat) renklerini temaya uydurur. */
+      /** Matches the window control (minimize/maximize/close) colors to the theme. */
       setTheme?: (theme: 'dark' | 'light') => void;
-      /** Electron süreçlerinin bellek kullanımı (RAM göstergesi). */
+      /** Memory usage of the Electron processes (RAM indicator). */
       memory?: () => Promise<DesktopProcessMemory[]>;
     };
   }

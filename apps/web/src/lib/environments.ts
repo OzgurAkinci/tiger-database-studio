@@ -1,14 +1,14 @@
 import type { ConnectionEnvironment, ConnectionOptions, ConnectionProfile } from '@tukaka/contracts';
 
 /**
- * Bağlantı ortam etiketleri: yanlış veritabanında (ör. production) sorgu
- * çalıştırmayı önlemek için sekmeler ve durum çubuğu bu renge boyanır.
+ * Connection environment labels: tabs and the status bar take this color to
+ * prevent running queries against the wrong database (e.g. production).
  */
 
 export interface EnvironmentInfo {
   label: string;
   short: string;
-  /** Şerit / rozet rengi. */
+  /** Stripe / badge color. */
   color: string;
 }
 
@@ -38,7 +38,7 @@ export interface ConnectionSafety {
 
 const NONE: ConnectionSafety = { environment: null, info: null, readOnly: false };
 
-/** Bağlantının ortam etiketi ve salt okunur durumu. */
+/** Environment label and read-only state of a connection. */
 export function connectionSafety(
   profile: Pick<ConnectionProfile, 'options_json'> | null | undefined,
 ): ConnectionSafety {

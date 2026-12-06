@@ -31,11 +31,11 @@ interface ImportDialogProps {
   columns: DatabaseColumn[];
   databaseType: DatabaseType | null;
   onClose: () => void;
-  /** İçe aktarma (kısmen de olsa) veri ekledi: tablo yenilensin. */
+  /** The import added data (even partially): refresh the table. */
   onImported: () => void;
 }
 
-/** Önizlemede gösterilen satır ve sorun taramasında bakılan satır sayısı. */
+/** Rows shown in the preview and scanned for problems. */
 const PREVIEW_ROWS = 20;
 const SCAN_ROWS = 10_000;
 
@@ -126,7 +126,7 @@ export default function ImportDialog({
       !/identity|auto_increment|serial|nextval/i.test(`${column.dataType} ${column.defaultValue ?? ''}`),
   );
 
-  // --- Dosya okuma ---------------------------------------------------------
+  // --- File reading -----------------------------------------------------------
 
   const load = async (picked: File, delimiter?: string, header = hasHeader) => {
     setLoadingFile(true);
@@ -160,7 +160,7 @@ export default function ImportDialog({
     );
   };
 
-  // --- İçe aktarma ---------------------------------------------------------
+  // --- Import -----------------------------------------------------------------
 
   const run = async () => {
     if (mappings.length === 0 || dataRows.length === 0) return;
@@ -221,7 +221,7 @@ export default function ImportDialog({
       onImported();
     } catch (error) {
       if (sessionId) {
-        // Oturumu kapatmak commit edilmemiş her şeyi geri alır.
+        // Closing the session rolls back everything uncommitted.
         await connectionsApi.endTransaction(connectionId, sessionId).catch(() => undefined);
       }
       const cancelled = error instanceof DOMException && error.name === 'AbortError';
@@ -315,7 +315,7 @@ export default function ImportDialog({
           </div>
         )}
 
-        {/* Dosya */}
+        {/* File */}
         <div className="flex flex-wrap items-end gap-3">
           <div>
             <span className={labelClass}>File</span>
@@ -434,7 +434,7 @@ export default function ImportDialog({
 
         {file && (
           <>
-            {/* Eşleme */}
+            {/* Mapping */}
             <div>
               <div className="mb-1.5 text-xs font-medium text-gray-400">Column mapping</div>
               <div className="max-h-[220px] overflow-auto rounded-md border border-(--c-2b303b)">
@@ -497,7 +497,7 @@ export default function ImportDialog({
               </div>
             </div>
 
-            {/* Önizleme */}
+            {/* Preview */}
             {mappings.length > 0 && (
               <div>
                 <div className="mb-1.5 flex items-center gap-2 text-xs font-medium text-gray-400">
@@ -549,7 +549,7 @@ export default function ImportDialog({
               </div>
             )}
 
-            {/* Yükleme biçimi */}
+            {/* Load mode */}
             <div className="flex flex-wrap items-center gap-4 text-xs text-gray-300">
               <label className={`flex items-center gap-1.5 ${supportsTransaction ? '' : 'opacity-50'}`}>
                 <input

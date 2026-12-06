@@ -1,15 +1,15 @@
 #!/usr/bin/env node
 /**
- * Gömülü Java çalışma ortamını (Temurin 21 JRE) projeye indirir.
+ * Downloads the bundled Java runtime (Temurin 21 JRE) into the repository.
  *
- *   pnpm vendor:jre                 # kilitteki varsayılan platformlar (vendored: true)
- *   pnpm vendor:jre -- --all        # kilitteki tüm platformlar
+ *   pnpm vendor:jre                 # default platforms in the lock file (vendored: true)
+ *   pnpm vendor:jre -- --all        # every platform in the lock file
  *   pnpm vendor:jre -- --platform linux-x64
- *   pnpm vendor:jre -- --update     # en yeni Temurin 21'i bul, kilidi güncelle, indir
+ *   pnpm vendor:jre -- --update     # find the latest Temurin 21, update the lock, download
  *
- * Arşivler vendor/jre/ altına yazılır ve SHA-256 özetleri kilit dosyasıyla
- * doğrulanır. Arşivler projeye (git) eklenir; böylece paketleme ve geliştirme
- * internet erişimi olmadan yapılabilir.
+ * Archives are written to vendor/jre/ and verified against the SHA-256
+ * checksums in the lock file. They are committed so packaging and development
+ * work without internet access.
  */
 import { existsSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -23,7 +23,7 @@ const option = (name) => {
   return index >= 0 ? args[index + 1] : undefined;
 };
 
-/** Adoptium adları. */
+/** Adoptium names. */
 const ADOPTIUM = {
   'win32-x64': { os: 'windows', architecture: 'x64' },
   'darwin-arm64': { os: 'mac', architecture: 'aarch64' },
@@ -54,7 +54,7 @@ async function updateLock(previous) {
 
   const lock = {
     $comment:
-      'Gömülü Java çalışma ortamı. Güncellemek için: pnpm vendor:jre -- --update. Arşivler bu klasörde tutulur.',
+      'Bundled Java runtime. To update: pnpm vendor:jre -- --update. Archives are kept in this folder.',
     vendor: 'Eclipse Temurin',
     imageType: 'jre',
     release,

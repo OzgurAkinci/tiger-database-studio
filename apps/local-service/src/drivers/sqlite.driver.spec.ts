@@ -139,7 +139,7 @@ describe('SqliteDriver', () => {
       options,
     );
 
-    // 25 seed + 2; 'c' geri alınmış olmalı.
+    // 25 seeded + 2; 'c' must have been rolled back.
     expect(count.rows[0]).toEqual({ total: 27 });
   });
 
@@ -171,7 +171,7 @@ describe('SqliteDriver', () => {
       { columns: [], rows: [], rowCount: 3, truncated: false },
       { columns: ['one'], rows: [{ one: 1 }], rowCount: 1, truncated: false },
     ]);
-    // Üstteki alanlar son okuma sonucudur.
+    // The top-level fields hold the last read result.
     expect(result.columns).toEqual(['one']);
   });
 

@@ -24,25 +24,25 @@ type Row = Record<string, unknown>;
 interface EditableQueryResultProps {
   columns: string[];
   rows: Row[];
-  /** Sonucu üreten SQL (tablo ve SELECT listesi buradan çıkarılır). */
+  /** SQL that produced the result (the table and SELECT list are derived from it). */
   sql: string | null;
-  /** guessTableName çıktısı; birleştirme / alt sorguda null. */
+  /** Output of guessTableName; null for joins and subqueries. */
   tableName: string | null;
   connection: ConnectionProfile | undefined;
-  /** Sekmede seçili şema (nitelenmemiş tablo adları için). */
+  /** Schema selected in the tab (for unqualified table names). */
   schema: string | null;
   completion: CompletionMetadata | null;
-  /** Düzenleme şu an kapalıysa nedeni (sorgu çalışıyor, açık transaction…). */
+  /** Why editing is currently disabled, if it is (query running, open transaction…). */
   blockedReason: string | null;
   searchTarget: HTMLElement | null;
-  /** Kaydedilen satırlar sonuca yazılır. */
+  /** Receives the saved rows to write back into the result. */
   onRowsChange: (rows: Row[]) => void;
 }
 
-/** Bu sayıya kadar kaydedilen satır veritabanından yeniden okunur. */
+/** Saved rows are re-read from the database up to this count. */
 const MAX_REFRESH_ROWS = 20;
 
-// Satır dizisi → sürüm: yeni sonuç gelince bekleyen değişiklikler sıfırlanır.
+// Row array → version: pending changes reset when a new result arrives.
 const versions = new WeakMap<object, string>();
 let nextVersion = 0;
 const versionOf = (rows: Row[]) => {
@@ -59,7 +59,7 @@ interface Target {
   table: string;
 }
 
-/** Tablonun şemasını bulur: SQL'de yazılan, sekmedeki, varsayılan ya da tek eşleşen. */
+/** Resolves the table's schema: as written in the SQL, from the tab, the default, or the only match. */
 function resolveTarget(
   tableName: string | null,
   schema: string | null,
@@ -81,7 +81,7 @@ function resolveTarget(
   return fallback ? { schema: fallback, table: parsed.table } : null;
 }
 
-/** Tablodaki gerçek adı kullanır (ör. sorguda `Users`, tabloda `users`). */
+/** Uses the table's actual name (e.g. `Users` in the query, `users` in the table). */
 function canonicalTable(target: Target, completion: CompletionMetadata | null): Target {
   const tables = Object.keys(completion?.schemas?.[target.schema] ?? {});
   const exact = tables.find((name) => name === target.table);
@@ -91,9 +91,9 @@ function canonicalTable(target: Target, completion: CompletionMetadata | null): 
 }
 
 /**
- * Sorgu sonucu ızgarası; sonuç tek bir tablodan geliyor ve birincil anahtarı
- * içeriyorsa hücreler yerinde ya da sağdaki satır panelinden düzenlenir.
- * Kaydetme SQL göstermeden, tek bir transaction'da yapılır.
+ * Query result grid. When the result comes from a single table and includes its
+ * primary key, cells can be edited in place or in the row panel on the right.
+ * Changes are saved in a single transaction without showing SQL.
  */
 export default function EditableQueryResult({
   columns,
@@ -117,7 +117,7 @@ export default function EditableQueryResult({
   }, [tableName, schema, completion]);
   const select = useMemo(() => (sql ? parseSelectList(sql) : null), [sql]);
 
-  // Bağlantı düzeyinde düzenleme kapalı mı? (Kolonları hiç okumaya gerek yok.)
+  // Is editing disabled at the connection level? (Then there is no need to read columns.)
   const connectionReason = !connection
     ? null
     : safety.readOnly
@@ -126,7 +126,7 @@ export default function EditableQueryResult({
         ? `${databases[connection.type].label} results cannot be edited here`
         : null;
 
-  // Tablonun kolonları (birincil anahtar, tipler).
+  // Table columns (primary key, types).
   const columnsKey = target && connectionId && !connectionReason ? `${connectionId}|${target.schema}|${target.table}` : null;
   const [tableColumns, setTableColumns] = useState<{ key: string; columns: DatabaseColumn[] | null; error?: string } | null>(null);
   useEffect(() => {
@@ -145,7 +145,7 @@ export default function EditableQueryResult({
     return () => {
       cancelled = true;
     };
-    // target, columnsKey ile birlikte değişir.
+    // target changes together with columnsKey.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [columnsKey]);
   const loaded = tableColumns && tableColumns.key === columnsKey ? tableColumns : null;
@@ -159,7 +159,7 @@ export default function EditableQueryResult({
   }, [target, select, loaded, columns]);
 
   const editable = check?.ok ? check.result : null;
-  /** Panel salt okunur açılırsa gösterilen neden. */
+  /** Reason shown when the panel opens read-only. */
   const readOnlyReason =
     connectionReason ?? blockedReason ?? (check && !check.ok ? check.reason : null);
   const canEdit = Boolean(editable) && !readOnlyReason;
@@ -186,7 +186,7 @@ export default function EditableQueryResult({
   const mustConfirm =
     settings.confirmDataChanges === 'always' || (settings.confirmDataChanges === 'production' && production);
 
-  /** Sonuç kolon adlarını tablo kolon adlarına çevirir. */
+  /** Maps result column names to table column names. */
   const toTableNames = (values: Record<string, unknown>) =>
     Object.fromEntries(
       Object.entries(values).map(([column, value]) => [editable!.columnInfo.get(column)?.name ?? column, value]),
@@ -207,7 +207,7 @@ export default function EditableQueryResult({
     try {
       await connectionsApi.applyChanges(connectionId, target.schema, target.table, { changes });
 
-      // Veritabanının son hali (tetikleyiciler, tip dönüşümleri) okunur.
+      // Read the database's final values (triggers, type conversions).
       if (editedRows.length <= MAX_REFRESH_ROWS) {
         await Promise.all(
           editedRows.map(async (index) => {
@@ -229,7 +229,7 @@ export default function EditableQueryResult({
               }
               updated[index] = merged;
             } catch {
-              // Okunamazsa girilen değerler gösterilir.
+              // If it cannot be read, the entered values are shown.
             }
           }),
         );

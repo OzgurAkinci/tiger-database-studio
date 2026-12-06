@@ -1,7 +1,7 @@
 /**
- * Büyük dışa aktarma: satırlar sayfa sayfa okunup dosyaya parça parça
- * yazılır; tüm sonuç hiçbir zaman bellekte tutulmaz (kaydetme penceresi
- * destekleniyorsa). Biçimler akışa uygun olanlardır: CSV, JSON, SQL INSERT.
+ * Large exports: rows are read page by page and written to the file in chunks;
+ * the full result is never held in memory (when the save dialog is supported).
+ * Only streamable formats: CSV, JSON, SQL INSERT.
  */
 
 import type { DatabaseType } from '@tukaka/contracts';
@@ -29,7 +29,7 @@ function jsonValue(value: unknown): unknown {
   return value;
 }
 
-/** Sayfaları sırayla metne çeviren biçimleyici. */
+/** Formatter that converts pages to text in order. */
 export interface StreamSerializer {
   start(columns: string[]): string;
   rows(columns: string[], rows: Row[], first: boolean): string;
@@ -43,7 +43,7 @@ export function serializer(
   switch (format) {
     case 'csv':
       return {
-        // BOM: Excel UTF-8'i (Türkçe karakterler) doğru açsın.
+        // BOM: lets Excel open UTF-8 (Turkish characters) correctly.
         start: (columns) => `\uFEFF${columns.map(csvCell).join(',')}\r\n`,
         rows: (columns, rows) =>
           rows.map((row) => `${columns.map((column) => csvCell(row[column])).join(',')}\r\n`).join(''),
@@ -75,12 +75,12 @@ export function serializer(
   }
 }
 
-/** Dışa aktarma hedefi: diske akan dosya ya da (destek yoksa) indirme. */
+/** Export target: a file streamed to disk or (if unsupported) a download. */
 export interface ExportTarget {
   write(text: string): Promise<void>;
   close(): Promise<void>;
   abort(): Promise<void>;
-  /** true: dosya diske akıyor; false: sonda tek seferde indirilecek. */
+  /** true: the file streams to disk; false: downloaded at once at the end. */
   streaming: boolean;
 }
 
@@ -98,8 +98,8 @@ interface SaveFilePickerWindow {
 }
 
 /**
- * Dosya seçtirir. Vazgeçilirse null. Kaydetme penceresi yoksa parçalar
- * Blob'da toplanır ve sonda indirilir.
+ * Asks for a file. null if cancelled. Without a save dialog, chunks are
+ * collected in a Blob and downloaded at the end.
  */
 export async function openExportTarget(fileName: string, format: StreamFormat): Promise<ExportTarget | null> {
   const spec = STREAM_FORMATS.find((item) => item.format === format)!;
@@ -120,7 +120,7 @@ export async function openExportTarget(fileName: string, format: StreamFormat): 
       };
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') return null;
-      // Pencere açılamadı (izin, iframe): indirmeye düş.
+      // The dialog could not be opened (permission, iframe): fall back to a download.
     }
   }
 

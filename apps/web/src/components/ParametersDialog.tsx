@@ -30,14 +30,14 @@ const TYPE_HINTS: Record<ParameterType, string> = {
   raw: 'Inserted as an SQL expression, e.g. CURRENT_DATE',
 };
 
-/** Son girilen değerler (parametre adına göre). */
+/** Recently entered values (by parameter name). */
 function remembered(): Record<string, ParameterValue> {
   const stored = readStorage<unknown>(STORAGE_KEY, {});
   return typeof stored === 'object' && stored !== null ? (stored as Record<string, ParameterValue>) : {};
 }
 
 function remember(values: Record<string, ParameterValue>) {
-  // Son kullanılanlar sona eklenir; eskiler sınırı aşınca atılır.
+  // Recently used values go last; the oldest are dropped past the limit.
   const merged = { ...remembered() };
   for (const [key, value] of Object.entries(values)) {
     delete merged[key];

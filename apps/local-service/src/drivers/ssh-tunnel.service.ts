@@ -25,21 +25,21 @@ interface TunnelEntry {
 
 export class SshHostKeyMismatchError extends Error {}
 
-/** `~/.ssh/id_ed25519` gibi yolları genişletir. */
+/** Expands paths such as `~/.ssh/id_ed25519`. */
 function expandHome(file: string): string {
   return file.startsWith('~') ? path.join(os.homedir(), file.slice(1)) : file;
 }
 
 /**
- * Veritabanı bağlantılarını SSH sunucusu üzerinden yönlendirir.
+ * Routes database connections through an SSH server.
  *
- * Her bağlantı için 127.0.0.1 üzerinde boş bir porta yerel bir dinleyici açılır;
- * gelen her TCP bağlantısı SSH `direct-tcpip` kanalıyla hedef host:port'a
- * aktarılır. Sürücüler yalnızca host/port'u yerel adresle değiştirilmiş profili
- * görür.
+ * For each connection a local listener is opened on a free port on 127.0.0.1;
+ * every incoming TCP connection is forwarded to the target host:port through an
+ * SSH `direct-tcpip` channel. Drivers only see a profile whose host/port point
+ * to the local address.
  *
- * Sunucu anahtarı ilk bağlantıda kaydedilir (TOFU); sonradan değişirse
- * bağlantı reddedilir.
+ * The server key is recorded on first connection (TOFU); if it changes later,
+ * the connection is rejected.
  */
 @Injectable()
 export class SshTunnelService implements OnModuleDestroy {
@@ -59,8 +59,8 @@ export class SshTunnelService implements OnModuleDestroy {
   }
 
   /**
-   * SSH tüneli etkinse host/port'u yerel tünel ucuna çevrilmiş profili döndürür;
-   * değilse profili olduğu gibi döndürür.
+   * With an active SSH tunnel, returns the profile with host/port pointing to
+   * the local tunnel endpoint; otherwise returns the profile unchanged.
    */
   async apply(
     connection: ConnectionProfile,
@@ -186,7 +186,7 @@ export class SshTunnelService implements OnModuleDestroy {
 
     const { port } = server.address() as net.AddressInfo;
 
-    // SSH bağlantısı koparsa tüneli kapat; bir sonraki istek yeniden kurar.
+    // Close the tunnel if the SSH connection drops; the next request recreates it.
     client.on('close', () => {
       server.close();
       const entry = this.tunnels.get(connection.id);
@@ -206,7 +206,7 @@ export class SshTunnelService implements OnModuleDestroy {
   }
 
   /**
-   * İlk bağlantıda anahtarı kaydeder; sonraki bağlantılarda karşılaştırır.
+   * Records the key on first connection and compares it on later connections.
    */
   verifyHostKey(host: string, port: number, key: Buffer): boolean {
     const fingerprint = `SHA256:${createHash('sha256').update(key).digest('base64').replace(/=+$/, '')}`;
@@ -240,7 +240,7 @@ export class SshTunnelService implements OnModuleDestroy {
     return true;
   }
 
-  /** Kayıtlı bir sunucu anahtarını unutur (sunucu anahtarı bilerek değiştiyse). */
+  /** Forgets a recorded server key (when the server key was changed on purpose). */
   forgetHostKey(host: string, port: number): boolean {
     const result = this.databaseService
       .getDatabase()
@@ -261,7 +261,7 @@ export class SshTunnelService implements OnModuleDestroy {
       tunnel.server.close();
       tunnel.client.end();
     } catch {
-      // Kurulamamış tünel; kapatılacak bir şey yok.
+      // Tunnel never created; nothing to close.
     }
   }
 

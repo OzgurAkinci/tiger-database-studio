@@ -1,7 +1,6 @@
 /**
- * Özelleştirilebilir klavye kısayolları. Kısayollar "Ctrl+Shift+Enter"
- * biçiminde saklanır; macOS'ta Ctrl, Cmd tuşu demektir. Boş dize kısayolu
- * kapatır.
+ * Customizable keyboard shortcuts. Shortcuts are stored as "Ctrl+Shift+Enter";
+ * on macOS, Ctrl means the Cmd key. An empty string disables the shortcut.
  */
 
 export type CommandId =
@@ -57,19 +56,19 @@ const KEY_NAMES: Record<string, string> = {
   ArrowRight: 'Right',
 };
 
-/** Tek tuşun adı: harfler büyük, özel tuşlar okunabilir adlarıyla. */
+/** Name of a single key: letters uppercase, special keys with readable names. */
 function keyName(key: string): string {
   const named = KEY_NAMES[key] ?? key;
   return named.length === 1 ? named.toUpperCase() : named[0].toUpperCase() + named.slice(1);
 }
 
-/** "ctrl + shift + p" → "Ctrl+Shift+P"; geçersizse null. */
+/** "ctrl + shift + p" → "Ctrl+Shift+P"; null if invalid. */
 export function normalizeShortcut(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   if (value === '') return '';
 
   const parts = value.split('+').map((part) => part.trim());
-  // "Ctrl++" gibi + tuşu için son boş parçayı topla.
+  // Collect the empty last part for the + key, as in "Ctrl++".
   let key = parts.pop() ?? '';
   if (key === '' && parts.at(-1) === '') {
     parts.pop();
@@ -87,20 +86,20 @@ export function normalizeShortcut(value: unknown): string | null {
 
   const name = keyName(key);
   if (MODIFIERS.some((modifier) => modifier === name)) return null;
-  // Değiştiricisiz yalnızca işlev tuşlarına izin verilir (harfler yazımı bozar).
+  // Without modifiers only function keys are allowed (letters would break typing).
   if (modifiers.size === 0 && !/^F\d{1,2}$/.test(name)) return null;
 
   return [...MODIFIERS.filter((modifier) => modifiers.has(modifier)), name].join('+');
 }
 
-/** Klavye olayından kısayol; yalnızca değiştirici basılıysa null. */
+/** Shortcut from a keyboard event; null if only a modifier is pressed. */
 export function shortcutFromEvent(
   event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey' | 'code'>,
   isMac: boolean,
 ): string | null {
   if (['Control', 'Shift', 'Alt', 'Meta', 'OS'].includes(event.key)) return null;
 
-  // Alt/Shift ile değişen karakterler yerine fiziksel tuş (ör. Alt+F → "ƒ" değil "F").
+  // Physical key instead of characters altered by Alt/Shift (e.g. Alt+F → "F", not "ƒ").
   const physical = /^Key([A-Z])$/.exec(event.code)?.[1] ?? /^Digit(\d)$/.exec(event.code)?.[1];
   const key = physical ?? event.key;
 
@@ -124,12 +123,12 @@ export function normalizeShortcutOverrides(raw: unknown): ShortcutOverrides {
   return result;
 }
 
-/** Komutun geçerli kısayolu ('' = kapalı). */
+/** Current shortcut of a command ('' = disabled). */
 export function shortcutFor(id: CommandId, overrides: ShortcutOverrides): string {
   return overrides[id] ?? COMMANDS.find((command) => command.id === id)!.shortcut;
 }
 
-/** Aynı kısayolu kullanan komutlar (çakışma uyarısı için). */
+/** Commands using the same shortcut (for the conflict warning). */
 export function shortcutConflicts(overrides: ShortcutOverrides): Map<string, CommandId[]> {
   const byShortcut = new Map<string, CommandId[]>();
   for (const command of COMMANDS) {
@@ -157,7 +156,7 @@ export function codeMirrorKey(shortcut: string): string | null {
   return [...modifiers, cmKey].join('-');
 }
 
-/** Klavye olayı kısayolla eşleşiyor mu? */
+/** Whether a keyboard event matches the shortcut. */
 export function matchesShortcut(event: KeyboardEvent, shortcut: string, isMac: boolean): boolean {
   return Boolean(shortcut) && shortcutFromEvent(event, isMac) === shortcut;
 }

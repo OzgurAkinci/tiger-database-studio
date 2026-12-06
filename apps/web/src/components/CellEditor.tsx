@@ -9,8 +9,8 @@ interface CellEditorProps {
 }
 
 /**
- * Hücre içi düzenleyici. Enter: kaydet · Tab: kaydet ve sağa geç ·
- * Esc: vazgeç · NULL düğmesi: değeri NULL yap.
+ * Inline cell editor. Enter: save · Tab: save and move right ·
+ * Esc: cancel · NULL button: set the value to NULL.
  */
 export default function CellEditor({ value, onCommit, onCancel }: CellEditorProps) {
   const [text, setText] = useState(() => toEditableText(value));
@@ -59,7 +59,7 @@ export default function CellEditor({ value, onCommit, onCancel }: CellEditorProp
       <button
         type="button"
         title="Set NULL"
-        // Blur'dan önce çalışsın diye mousedown kullanılır.
+        // mousedown is used so it runs before blur.
         onMouseDown={(event) => {
           event.preventDefault();
           commit(false, true);

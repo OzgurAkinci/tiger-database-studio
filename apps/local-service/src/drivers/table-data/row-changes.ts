@@ -9,12 +9,12 @@ import type {
 export class RowChangeError extends Error {}
 
 /**
- * Data Viewer'daki satır değişikliklerini parametreli INSERT/UPDATE/DELETE
- * ifadelerine çevirir.
+ * Converts Data Viewer row changes into parameterized INSERT/UPDATE/DELETE
+ * statements.
  *
- * - Kolon adları tablonun gerçek kolonlarıyla doğrulanır.
- * - UPDATE/DELETE yalnızca birincil anahtarın tamamıyla yapılabilir ve tam
- *   olarak 1 satırı etkilemelidir (aksi halde transaction geri alınır).
+ * - Column names are validated against the table's actual columns.
+ * - UPDATE/DELETE require the full primary key and must affect exactly one row
+ *   (otherwise the transaction is rolled back).
  */
 export function buildRowChangeStatements(
   dialect: SqlDialect,

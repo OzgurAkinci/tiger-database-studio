@@ -16,7 +16,7 @@ export class ConnectionTestService {
 
   async testConnection(id: string) {
     try {
-      // SSH tüneli ve eksik şifre de test sonucunun parçasıdır.
+      // SSH tunnel and missing password errors are part of the test result.
       const { connection, password, driver } =
         await this.contextService.resolve(id);
 
@@ -31,7 +31,7 @@ export class ConnectionTestService {
         connectionId: id,
       };
     } catch (error) {
-      // Bilinmeyen bağlantı gerçek bir 404'tür.
+      // An unknown connection is a real 404.
       if (error instanceof NotFoundException) throw error;
 
       const message =

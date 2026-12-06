@@ -3,7 +3,7 @@ import type { DatabaseType } from '@tukaka/contracts';
 
 import { DEFAULT_SETTINGS, type FormatSettings } from './settings.ts';
 
-/** Bağlantı tipinin sql-formatter karşılığı. */
+/** sql-formatter equivalent of the connection type. */
 const languages: Record<DatabaseType, SqlLanguage> = {
   postgresql: 'postgresql',
   mysql: 'mysql',
@@ -16,9 +16,9 @@ const languages: Record<DatabaseType, SqlLanguage> = {
 };
 
 /**
- * SQL'i kullanıcının biçimlendirme ayarlarıyla (Settings → Formatting)
- * biçimlendirir. Diyalekt metni ayrıştıramazsa standart SQL ile yeniden
- * denenir; o da başarısız olursa hata fırlatılır.
+ * Formats SQL with the user's formatting settings (Settings → Formatting). If
+ * the dialect cannot parse the text, standard SQL is tried; if that also fails,
+ * an error is thrown.
  */
 export function formatSql(
   text: string,

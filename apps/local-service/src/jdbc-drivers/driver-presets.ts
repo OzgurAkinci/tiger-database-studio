@@ -1,17 +1,17 @@
 import type { DatabaseType, JdbcDriverPreset } from '@tukaka/contracts';
 
 export interface DriverPresetDefinition extends JdbcDriverPreset {
-  /** Maven sürüm listesinde gösterilecek sürümler (ör. SQL Server için jre11). */
+  /** Versions shown in the Maven version list (e.g. jre11 for SQL Server). */
   versionFilter?: RegExp;
 }
 
-/** Ön sürümler (alpha, beta, RC, SNAPSHOT) listede varsayılan olarak gizlenir. */
+/** Pre-releases (alpha, beta, RC, SNAPSHOT) are hidden from the list by default. */
 export const PRERELEASE = /(alpha|beta|rc\d*|snapshot|preview|-m\d+)/i;
 
 /**
- * Her veritabanı tipi için önerilen JDBC sürücüsü. Sürücü tanımlarken "Maven
- * Central'dan indir" seçeneği bu artifact'ları kullanır; URL şablonu ve sınıf
- * adı form için başlangıç değeridir.
+ * Recommended JDBC driver for each database type. The "Download from Maven
+ * Central" option uses these artifacts; the URL template and class name are
+ * initial values for the form.
  */
 export const DRIVER_PRESETS: Record<DatabaseType, DriverPresetDefinition> = {
   postgresql: {
@@ -78,7 +78,7 @@ export const DRIVER_PRESETS: Record<DatabaseType, DriverPresetDefinition> = {
   },
 };
 
-/** Sözleşmedeki (JSON'a çevrilebilir) hali. */
+/** Contract (JSON-serializable) form. */
 export function publicPresets(): JdbcDriverPreset[] {
   return Object.values(DRIVER_PRESETS).map(
     ({ versionFilter: _versionFilter, ...preset }) => preset,

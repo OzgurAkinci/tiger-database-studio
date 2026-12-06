@@ -13,7 +13,7 @@ describe('memorySnapshot', () => {
         { pid: 2, type: 'Tab', name: null, workingSetBytes: 200 * MB },
         { pid: 3, type: 'GPU', name: null, workingSetBytes: 50 * MB },
         { pid: 4, type: 'Utility', name: 'Network Service', workingSetBytes: 20 * MB },
-        // Paketli uygulamada servis de Electron'un bir alt sürecidir.
+        // In the packaged app the service is also an Electron child process.
         { pid: 9, type: 'Utility', name: 'TUKAKA Local Service', workingSetBytes: 99 * MB },
       ],
       {

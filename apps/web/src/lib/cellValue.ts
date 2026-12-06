@@ -1,21 +1,21 @@
 import { formatCellValue, isSerializedBuffer } from './format.ts';
 
 /**
- * Sonuç tablosundaki seçim için yardımcılar: seçim özeti (adet, toplam,
- * ortalama…), hücre detay panelinde gösterim (JSON, XML, ikili veri, resim)
- * ve panoya TSV kopyalama.
+ * Helpers for result grid selections: selection summary (count, sum,
+ * average…), display in the cell detail panel (JSON, XML, binary, images) and
+ * TSV clipboard copy.
  */
 
 // ---------------------------------------------------------------------------
-// Seçim özeti
+// Selection summary
 // ---------------------------------------------------------------------------
 
 export interface SelectionStats {
-  /** Seçili hücre sayısı. */
+  /** Number of selected cells. */
   cells: number;
-  /** NULL olmayan hücre sayısı. */
+  /** Number of non-NULL cells. */
   count: number;
-  /** Sayısal hücre sayısı (toplam/ortalama bunlardan hesaplanır). */
+  /** Number of numeric cells (sum/average are computed from them). */
   numeric: number;
   sum: number | null;
   avg: number | null;
@@ -26,7 +26,7 @@ export interface SelectionStats {
 
 const NUMERIC_TEXT = /^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/;
 
-/** Sayıya çevrilebiliyorsa sayı (PostgreSQL numeric gibi metin dönen değerler dahil). */
+/** The number, if convertible (including values returned as text, such as PostgreSQL numeric). */
 export function numericValue(value: unknown): number | null {
   if (typeof value === 'number') return Number.isFinite(value) ? value : null;
   if (typeof value === 'bigint') return Number(value);
@@ -62,7 +62,7 @@ export function selectionStats(values: unknown[]): SelectionStats {
     }
   }
 
-  // Hepsi sayıysa sayısal min/max; değilse metin karşılaştırması.
+  // Numeric min/max if all values are numbers; otherwise a text comparison.
   const allNumeric = numeric > 0 && numeric === count;
   return {
     cells: values.length,
@@ -76,7 +76,7 @@ export function selectionStats(values: unknown[]): SelectionStats {
   };
 }
 
-/** Özet sayıları için kısa gösterim (en fazla 6 ondalık). */
+/** Short display for summary numbers (at most 6 decimals). */
 export function formatStat(value: number | string | null): string {
   if (value === null) return '—';
   if (typeof value === 'string') return value.length > 40 ? `${value.slice(0, 39)}…` : value;
@@ -84,13 +84,13 @@ export function formatStat(value: number | string | null): string {
 }
 
 // ---------------------------------------------------------------------------
-// Panoya kopyalama
+// Clipboard copy
 // ---------------------------------------------------------------------------
 
 function tsvField(value: unknown): string {
   if (value === null || value === undefined) return '';
   const text = formatCellValue(value);
-  // Excel uyumlu: sekme, satır sonu ya da tırnak içeren alanlar tırnaklanır.
+  // Excel-compatible: fields containing tabs, newlines or quotes are quoted.
   return /[\t\r\n"]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
@@ -105,24 +105,24 @@ export function toTsv(
 }
 
 // ---------------------------------------------------------------------------
-// Hücre detayı
+// Cell detail
 // ---------------------------------------------------------------------------
 
 export type CellKind = 'null' | 'boolean' | 'number' | 'json' | 'xml' | 'binary' | 'text';
 
 export interface CellDetail {
   kind: CellKind;
-  /** Gösterilecek (gerekirse girintilenmiş) metin. */
+  /** Text to display (indented if needed). */
   text: string;
-  /** Ham metnin uzunluğu (karakter). */
+  /** Length of the raw text (characters). */
   length: number;
   lines: number;
-  /** İkili veri: bayt sayısı ve tanınan resim türü. */
+  /** Binary data: byte count and detected image type. */
   bytes?: Uint8Array;
   imageMime?: string;
 }
 
-/** Sürücülerin ikili veriyi döndürdüğü biçimler: JSON'a çevrilmiş Buffer ya da \x / 0x ile başlayan onaltılık metin. */
+/** Forms in which drivers return binary data: a JSON-serialized Buffer or hex text starting with \x / 0x. */
 export function binaryBytes(value: unknown): Uint8Array | null {
   if (isSerializedBuffer(value)) return Uint8Array.from(value.data);
   if (typeof value === 'string') {
@@ -159,7 +159,7 @@ export function imageMime(bytes: Uint8Array): string | undefined {
   return undefined;
 }
 
-/** Onaltılık döküm: satır başına 16 bayt, ofset + hex + ASCII. */
+/** Hex dump: 16 bytes per line, offset + hex + ASCII. */
 export function hexDump(bytes: Uint8Array, limit = 4096): string {
   const lines: string[] = [];
   const shown = bytes.subarray(0, limit);
@@ -173,7 +173,7 @@ export function hexDump(bytes: Uint8Array, limit = 4096): string {
   return lines.join('\n');
 }
 
-/** Basit XML girintileme (etiketler arası boşluklar atılır). */
+/** Simple XML indentation (whitespace between tags is dropped). */
 export function prettyXml(xml: string, indent = '  '): string {
   const tokens = xml.replace(/>\s+</g, '><').split(/(<[^>]+>)/).filter((part) => part.trim() !== '');
   let depth = 0;
@@ -185,7 +185,7 @@ export function prettyXml(xml: string, indent = '  '): string {
       lines.push(indent.repeat(depth) + token);
     } else if (token.startsWith('<')) {
       const selfClosing = token.endsWith('/>') || token.startsWith('<?') || token.startsWith('<!');
-      // <a>metin</a> tek satırda kalsın.
+      // Keep <a>text</a> on one line.
       const text = tokens[i + 1];
       const close = tokens[i + 2];
       if (!selfClosing && text && !text.startsWith('<') && close?.startsWith('</')) {

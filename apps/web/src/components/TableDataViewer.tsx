@@ -43,13 +43,13 @@ interface TableDataViewerProps {
   table: string;
   columns: DatabaseColumn[];
   defaultPageSize: number;
-  /** Satır ekleme/düzenleme/silme açık mı (tablo + destekleyen veritabanı). */
+  /** Whether inserting/editing/deleting rows is enabled (table + supporting database). */
   canEdit: boolean;
   /** For "copy as INSERT" identifier quoting. */
   databaseType?: DatabaseType | null;
-  /** Sekme açılırken uygulanan filtreler (ör. yabancı anahtardan gelinince). */
+  /** Filters applied when the tab opens (e.g. when navigating from a foreign key). */
   initialFilters?: TableFilter[];
-  /** Yabancı anahtarla bağlı kayıtları filtreli bir sekmede açar. */
+  /** Opens records linked by a foreign key in a filtered tab. */
   onOpenRelated?: (schema: string, table: string, filters: TableFilter[]) => void;
 }
 
@@ -100,7 +100,7 @@ export default function TableDataViewer({
   );
   const [showFilters, setShowFilters] = useState(() => Boolean(initialFilters?.length));
 
-  // Yabancı anahtar ilişkileri (bağlı kayıtlara gitmek için).
+  // Foreign key relationships (for navigating to linked records).
   const [relations, setRelations] = useState<TableRelationsResponse | null>(null);
   useEffect(() => {
     if (!onOpenRelated) return;
@@ -109,7 +109,7 @@ export default function TableDataViewer({
       (response) => {
         if (!cancelled) setRelations(response);
       },
-      // İlişkiler alınamazsa gezinme olmadan devam edilir.
+      // Without relationships, continue without navigation.
       () => undefined,
     );
     return () => {
@@ -119,7 +119,7 @@ export default function TableDataViewer({
   const keyOfColumn = useMemo(() => keysByColumn(relations?.outgoing ?? []), [relations]);
 
   const [reloadToken, setReloadToken] = useState(0);
-  // Son tamamlanan isteğin sonucu; yükleme sırasında eski veri gösterilmeye devam eder.
+  // Result of the last completed request; old data stays visible while loading.
   const [data, setData] = useState<TableDataResponse | null>(null);
   const [dataKey, setDataKey] = useState('');
   const [completed, setCompleted] = useState<{
@@ -140,7 +140,7 @@ export default function TableDataViewer({
     reloadToken,
   ]);
 
-  // Sayfa, sıralama ya da filtre değişince yeniden yükle.
+  // Reload when the page, sort or filter changes.
   useEffect(() => {
     let cancelled = false;
 
@@ -167,7 +167,7 @@ export default function TableDataViewer({
         },
       );
 
-    // Daha yeni bir istek başladıysa bu sonucu yok say.
+    // Ignore this result if a newer request has started.
     return () => {
       cancelled = true;
     };
@@ -176,7 +176,7 @@ export default function TableDataViewer({
   const loading = completed?.key !== requestKey;
   const error = loading ? null : (completed?.error ?? null);
 
-  // --- Satır düzenleme -----------------------------------------------------
+  // --- Row editing ------------------------------------------------------------
   const primaryKey = columns.filter((column) => column.isPrimaryKey).map((column) => column.name);
   const canUpdate = canEdit && primaryKey.length > 0;
 
@@ -194,7 +194,7 @@ export default function TableDataViewer({
   const [applying, setApplying] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
 
-  /** Bekleyen değişiklik varsa sayfa/sıralama/filtre değişmeden önce onay ister. */
+  /** Asks for confirmation before page/sort/filter changes when there are pending changes. */
   const guard = (action: () => void) => () => {
     if (
       editing.pendingCount > 0 &&
@@ -289,7 +289,7 @@ export default function TableDataViewer({
   const rows = data?.rows ?? [];
   const gridRows = canEdit ? editing.displayRows : rows;
 
-  // --- Yabancı anahtarla gezinme ------------------------------------------
+  // --- Foreign key navigation -------------------------------------------------
   const cellLink = (rowIndex: number, column: string): string | null => {
     const key = keyOfColumn.get(column);
     const row = gridRows[rowIndex];

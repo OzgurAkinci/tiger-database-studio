@@ -4,11 +4,11 @@ import { DEFAULT_SNIPPETS, normalizeSnippets, type Snippet } from './snippets.ts
 import type { ThemePreference } from './theme.ts';
 
 /**
- * Uygulama ayarları: cihazda (localStorage) saklanır. Eski sürümlerin düz
- * ayarları ve bozuk değerler `normalizeSettings` ile güvenle okunur.
+ * Application settings, stored on the device (localStorage). Flat settings of
+ * older versions and invalid values are read safely by `normalizeSettings`.
  */
 
-/** Fontu ayrı seçilebilen bölümler. */
+/** Sections whose font can be chosen separately. */
 export type FontRole = 'ui' | 'editor' | 'grid' | 'code';
 
 export type RowDensity = 'compact' | 'normal' | 'comfortable';
@@ -20,78 +20,78 @@ export interface EditorSettings {
   wordWrap: boolean;
   lineNumbers: boolean;
   highlightActiveLine: boolean;
-  /** Programlama bağlaçları (ör. Fira Code'da `!=` → ≠). */
+  /** Programming ligatures (e.g. `!=` → ≠ in Fira Code). */
   ligatures: boolean;
-  /** Yazarken öneri listesini otomatik aç (kapalıysa Ctrl+Space). */
+  /** Open the suggestion list automatically while typing (otherwise Ctrl+Space). */
   autocompleteOnTyping: boolean;
 }
 
 export interface ResultSettings {
   fontSize: number;
   density: RowDensity;
-  /** NULL hücrelerde gösterilecek metin. */
+  /** Text shown in NULL cells. */
   nullText: string;
-  /** Tarih ve saatlerin gösterim biçimi. */
+  /** Display format of dates and times. */
   dates: DateDisplaySettings;
 }
 
 export type LetterCase = 'upper' | 'lower' | 'preserve';
 
-/** SQL biçimlendirme (Shift+Alt+F) seçenekleri; girinti editörün sekme genişliğini izler. */
+/** SQL formatting (Shift+Alt+F) options; indentation follows the editor tab width. */
 export interface FormatSettings {
   keywordCase: LetterCase;
   functionCase: LetterCase;
   dataTypeCase: LetterCase;
-  /** `standard` ya da anahtar kelimeleri sütun gibi hizalayan tablo biçimleri. */
+  /** `standard` or tabular styles that align keywords like columns. */
   indentStyle: 'standard' | 'tabularLeft' | 'tabularRight';
-  /** AND/OR satırın başında mı sonunda mı. */
+  /** AND/OR at the start or end of the line. */
   logicalOperatorNewline: 'before' | 'after';
-  /** Parantez içi ifadeler bu genişliğe sığıyorsa tek satırda kalır. */
+  /** Parenthesized expressions stay on one line if they fit this width. */
   expressionWidth: number;
-  /** İfadeler arası boş satır. */
+  /** Blank lines between statements. */
   linesBetweenQueries: number;
-  /** Operatörlerin çevresinde boşluk bırakma (`a=b`). */
+  /** No spaces around operators (`a=b`). */
   denseOperators: boolean;
-  /** `;` ayrı satırda. */
+  /** `;` on a separate line. */
   newlineBeforeSemicolon: boolean;
 }
 
 /**
- * Yeni sorgu sekmelerinin transaction modu: her zaman auto-commit, her zaman
- * manual ya da yalnızca Production etiketli bağlantılarda manual.
+ * Transaction mode of new query tabs: always auto-commit, always manual, or
+ * manual only on connections labeled Production.
  */
 export type TransactionMode = 'auto' | 'manual' | 'production';
 
-/** UPDATE/DELETE öncesi etkilenecek satır sayısıyla onay. */
+/** Confirm UPDATE/DELETE with the affected row count. */
 export type ConfirmDataChanges = 'never' | 'production' | 'always';
-/** Betikte bir ifade hata verince: dur ya da sonrakilerle devam et. */
+/** When a statement in a script fails: stop, or continue with the rest. */
 export type ScriptErrorMode = 'stop' | 'continue';
 
 export interface AppSettings {
-  /** SQL editöründen çalışan sorgularda döndürülecek en fazla satır. */
+  /** Maximum rows returned for queries run from the SQL editor. */
   maxRows: number;
-  /** Sorgu zaman aşımı (saniye). */
+  /** Query timeout (seconds). */
   timeoutSeconds: number;
-  /** Data Viewer sayfa boyutu. */
+  /** Data Viewer page size. */
   pageSize: number;
-  /** Arayüz teması. */
+  /** UI theme. */
   theme: ThemePreference;
-  /** Bölümlere göre font ailesi; boş dize varsayılan font demektir. */
+  /** Font family per section; an empty string means the default font. */
   fonts: Record<FontRole, string>;
   editor: EditorSettings;
   results: ResultSettings;
   format: FormatSettings;
-  /** WHERE'siz UPDATE/DELETE, DROP ve TRUNCATE öncesi onay iste. */
+  /** Ask for confirmation before UPDATE/DELETE without WHERE, DROP and TRUNCATE. */
   confirmDangerousQueries: boolean;
   confirmDataChanges: ConfirmDataChanges;
   scriptOnError: ScriptErrorMode;
   transactionMode: TransactionMode;
-  /** :ad ve ? içeren sorgularda değerleri sor. */
+  /** Ask for values in queries containing :name and ?. */
   queryParameters: boolean;
-  /** Durum çubuğunda uygulamanın anlık bellek kullanımı. */
+  /** Current memory usage of the app in the status bar. */
   showMemoryUsage: boolean;
   snippets: Snippet[];
-  /** Varsayılandan farklı kısayollar ('' = kapalı). */
+  /** Shortcuts that differ from the defaults ('' = disabled). */
   shortcuts: ShortcutOverrides;
 }
 
@@ -172,7 +172,7 @@ function oneOf<T extends string | number>(value: unknown, options: readonly T[],
   return options.includes(value as T) ? (value as T) : fallback;
 }
 
-/** Font ailesi adı: tırnak ve noktalı virgül gibi CSS'i bozacak karakterler atılır. */
+/** Font family name: characters that would break CSS, such as quotes and semicolons, are removed. */
 export function cleanFontFamily(value: unknown): string {
   if (typeof value !== 'string') return '';
   return value.replace(/["';{}<>\\]/g, '').replace(/\s+/g, ' ').trim().slice(0, 100);

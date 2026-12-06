@@ -1,9 +1,9 @@
 /**
- * Lucide ikon verisi (lucide-react 1.72.0'dan alındı; ISC lisansı, bkz. LICENSE).
+ * Lucide icon data (taken from lucide-react 1.72.0; ISC license, see LICENSE).
  *
- * Uygulamanın kullandığı ikonların yalnızca SVG düğümleri burada tutulur; böylece
- * npm'den lucide-react indirilmesi gerekmez. Yeni ikon eklemek için
- * https://lucide.dev adresindeki SVG'nin elemanlarını aynı biçimde ekleyin.
+ * Only the SVG nodes of the icons used by the app are kept here, so
+ * lucide-react does not need to be installed from npm. To add an icon, copy the
+ * SVG elements from https://lucide.dev in the same format.
  */
 import type { IconData } from './Icon';
 

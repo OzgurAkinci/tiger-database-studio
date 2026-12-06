@@ -18,7 +18,7 @@ interface ShortcutsSettingsProps {
   onChange: (value: ShortcutOverrides) => void;
 }
 
-/** Kısayol listesi: bir satıra tıklayıp yeni tuş birleşimine basılır. */
+/** Shortcut list: click a row, then press the new key combination. */
 export default function ShortcutsSettings({ value, onChange }: ShortcutsSettingsProps) {
   const [recording, setRecording] = useState<CommandId | null>(null);
   const conflicts = shortcutConflicts(value);

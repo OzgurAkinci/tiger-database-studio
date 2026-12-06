@@ -42,7 +42,7 @@ describe('TransactionSessionsService (SQLite)', () => {
 
   const context = () => ({ connection: profile, password: null, driver });
   const run = (sql: string) => sessions.execute(sessionId, context(), sql, [], options);
-  /** Oturum dışından (auto-commit bağlantısı) görülen satır sayısı. */
+  /** Row count seen from outside the session (auto-commit connection). */
   const committedCount = async () =>
     (await driver.executeQuery(profile, null, 'SELECT COUNT(*) AS n FROM items', [], options)).rows[0].n;
 
@@ -70,14 +70,14 @@ describe('TransactionSessionsService (SQLite)', () => {
     expect(state).toMatchObject({ open: true, pending: true, writeCount: 1 });
     expect(state.pendingSince).not.toBeNull();
 
-    // Oturumun kendisi görür, diğer bağlantı görmez.
+    // The session sees it; the other connection does not.
     expect((await run('SELECT COUNT(*) AS n FROM items')).result.rows[0].n).toBe(1);
     expect(await committedCount()).toBe(0);
 
     expect(await sessions.commit(sessionId, profile.id)).toMatchObject({ pending: false, writeCount: 0 });
     expect(await committedCount()).toBe(1);
 
-    // Commit sonrası yeni transaction başlar.
+    // A new transaction starts after commit.
     await run("INSERT INTO items (name) VALUES ('b')");
     expect(await committedCount()).toBe(1);
   });
@@ -106,7 +106,7 @@ describe('TransactionSessionsService (SQLite)', () => {
     events.invalidate(profile.id);
     expect(sessions.state(sessionId).open).toBe(false);
 
-    // Geri alma asenkron biter; kilit kalkınca diğer bağlantı boş tabloyu görür.
+    // Rollback finishes asynchronously; once the lock is gone the other connection sees an empty table.
     await sessions.onModuleDestroy();
     expect(await committedCount()).toBe(0);
   });
@@ -121,11 +121,11 @@ describe('TransactionSessionsService (SQLite)', () => {
       }
     };
 
-    // Yalnızca okuyan oturum dosyada kilit bırakmaz: başkası hemen yazabilir.
+    // A read-only session leaves no lock on the file: others can write right away.
     await run('SELECT * FROM items');
     expect(other).not.toThrow();
 
-    // Bekleyen değişiklik varken okuma yapmak transaction'ı bitirmez.
+    // Reading while changes are pending does not end the transaction.
     await run("INSERT INTO items (name) VALUES ('a')");
     await run('SELECT * FROM items');
     expect(other).toThrow(/locked|busy/i);
@@ -136,7 +136,7 @@ describe('TransactionSessionsService (SQLite)', () => {
   it('limits connections held by sessions and scripts', () => {
     const releases = [1, 2, 3].map(() => sessions.reserveDedicated('c1', 'postgresql'));
     expect(() => sessions.reserveDedicated('c1', 'postgresql')).toThrow(/transactions/i);
-    // Başka profil ve SQLite etkilenmez.
+    // Other profiles and SQLite are not affected.
     expect(() => sessions.reserveDedicated('c2', 'postgresql')()).not.toThrow();
     expect(() => sessions.reserveDedicated('c1', 'sqlite')()).not.toThrow();
     releases[0]();

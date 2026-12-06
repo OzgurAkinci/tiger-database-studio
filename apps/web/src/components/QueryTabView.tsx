@@ -40,28 +40,28 @@ interface QueryTabViewProps {
   tab: QueryTab;
   connections: ConnectionProfile[];
   completion: CompletionMetadata | null;
-  /** Seçili bağlantının şemaları (henüz yüklenmediyse undefined). */
+  /** Schemas of the selected connection (undefined until loaded). */
   schemas: DatabaseSchema[] | undefined;
   schemasLoading: boolean;
   onLoadSchemas: () => void;
   onChange: (patch: Partial<QueryTab>) => void;
-  /** sql verilmezse tüm editör çalışır; offset: sql'in editördeki başlangıcı. */
+  /** Without sql the whole editor runs; offset: where sql starts in the editor. */
   onRun: (sql?: string, offset?: number) => void;
   onExplain: (sql?: string) => void;
   onCancel: () => void;
   onSave: () => void;
   onCursorChange: (position: CursorPosition) => void;
-  /** Ctrl/Cmd+tıklanan tablo adını tablo sekmesinde açar. */
+  /** Opens a Ctrl/Cmd+clicked table name in a table tab. */
   onOpenTable: (reference: TableReference) => Promise<string | null>;
-  /** Bağlantı seçimi (açık transaction varsa App önce sorar). */
+  /** Connection selection (App asks first if a transaction is open). */
   onConnectionChange: (connectionId: string | null) => void;
-  /** Auto-commit / manual commit geçişi. */
+  /** Switches between auto-commit and manual commit. */
   onManualCommitChange: (manual: boolean) => void;
   onCommit: () => void;
   onRollback: () => void;
 }
 
-/** Mesajlar sekmesinde tek tek listelenen en fazla ifade sonucu (dev betikler). */
+/** Maximum statement results listed individually in the Messages tab (large scripts). */
 const MAX_LISTED_SETS = 1000;
 
 export default function QueryTabView({
@@ -87,7 +87,7 @@ export default function QueryTabView({
   const result = tab.result;
   const safety = connectionSafety(connection);
 
-  // Betikte birden fazla ifade varsa her okuma sonucu ayrı bir sekmede.
+  // When a script has several statements, each read result gets its own tab.
   const resultSets = result?.resultSets ?? null;
   const runningText = tab.progress
     ? `Running statement ${Math.min(tab.progress.done + 1, tab.progress.total).toLocaleString()} of ${tab.progress.total.toLocaleString()}…${
@@ -98,19 +98,19 @@ export default function QueryTabView({
     () => (resultSets ?? []).flatMap((set, index) => (set.columns.length > 0 ? [index] : [])),
     [resultSets],
   );
-  // Seçim yalnızca aynı sonuç için geçerli; yeni çalıştırmada son okuma sonucuna döner.
+  // The selection applies to the same result only; a new run returns to the last read result.
   const [pickedSet, setPickedSet] = useState<{ result: typeof result; index: number } | null>(null);
   const activeSet =
     pickedSet && pickedSet.result === result && readSets.includes(pickedSet.index)
       ? pickedSet.index
       : (readSets.at(-1) ?? null);
-  /** Izgarada, dışa aktarmada ve durum çubuğunda gösterilen sonuç. */
+  /** Result shown in the grid, exports and the status bar. */
   const shown = resultSets && activeSet !== null ? resultSets[activeSet] : result;
 
-  // Otomatik tamamlama nitelenmemiş adları önce seçili şemada arar.
+  // Autocompletion looks up unqualified names in the selected schema first.
   const defaultSchemas = useMemo(() => [tab.schema], [tab.schema]);
 
-  // Kayıtlı seçim, liste yüklenmeden önce de görünsün.
+  // Show the saved selection even before the list loads.
   const schemaOptions = useMemo(() => {
     const names = (schemas ?? []).map((schema) => schema.name);
     return tab.schema && !names.includes(tab.schema) ? [tab.schema, ...names] : names;
@@ -126,9 +126,9 @@ export default function QueryTabView({
     [onRun],
   );
 
-  // Düğmeler de editördeki seçimi çalıştırır (seçim yoksa tüm editör).
+  // The buttons also run the editor selection (the whole editor if nothing is selected).
   const editorRef = useRef<SqlEditorHandle>(null);
-  // Editör ile sonuçlar arasındaki ayraç (oran tüm sekmelerde ortak).
+  // Splitter between the editor and the results (ratio shared by all tabs).
   const { resultsRatio } = useLayoutSizes();
   const splitRef = useRef<HTMLDivElement>(null);
   const resizeResults = (clientY: number) => {
@@ -145,7 +145,7 @@ export default function QueryTabView({
     },
     [onCursorChange],
   );
-  // Boş editöre alınan dosya sekmeye adını verir (kayıtlı sorgular hariç).
+  // A file loaded into an empty editor names the tab (except for saved queries).
   const savedQueryId = tab.savedQueryId;
   const handleFileLoaded = useCallback(
     (name: string, replaced: boolean) => {
@@ -164,12 +164,12 @@ export default function QueryTabView({
     [onExplain],
   );
 
-  // Betik ifade ifade çalışırken sürücü iptal desteklemese de ifadeler arasında durur.
+  // A statement-by-statement script stops between statements even if the driver cannot cancel.
   const canCancel = (connection ? databases[connection.type].supports.cancel : true) || Boolean(tab.progress);
   const canExplain = connection ? databases[connection.type].supports.explain : true;
-  // INSERT kopyası / dışa aktarma için sonucun geldiği tablo (basit sorgularda).
+  // Source table of the result for INSERT copies / exports (simple queries only).
   const resultTable = useMemo(
-    // Çok ifadeli betikte hangi tablonun sonucu olduğu bilinmez.
+    // In a multi-statement script the source table is unknown.
     () => (resultSets ? null : guessTableName(tab.lastRunSql)),
     [resultSets, tab.lastRunSql],
   );
@@ -182,7 +182,7 @@ export default function QueryTabView({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {/* Ortam şeridi: hangi ortamda çalışıldığı her an görünsün. */}
+      {/* Environment stripe: the current environment is always visible. */}
       {safety.info && (
         <div className="h-[3px] shrink-0" style={{ background: safety.info.color }} aria-hidden />
       )}
@@ -456,7 +456,7 @@ export default function QueryTabView({
           </div>
 
           <div className="flex min-w-0 items-center gap-3 text-gray-500">
-            {/* Sonuç arama çubuğu buraya çizilir (ResultGrid searchTarget). */}
+            {/* The result search bar is rendered here (ResultGrid searchTarget). */}
             <div ref={setSearchSlot} className="flex min-w-0 items-center" />
             <button
               type="button"
@@ -558,7 +558,7 @@ export default function QueryTabView({
                       databaseType={connection?.type ?? null}
                     />
                   ) : (
-                    // Tek tablodan gelen sonuç yerinde düzenlenebilir (SQL yazmadan).
+                    // A single-table result can be edited in place (without writing SQL).
                     <EditableQueryResult
                       columns={shown.columns}
                       rows={shown.rows}

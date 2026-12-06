@@ -17,7 +17,7 @@ const column = (name: string, dataType = 'INTEGER', isPrimaryKey = false): Datab
   position: 0,
 });
 
-/** RU920B (IBM i, büyük harf) ve public/sales (PostgreSQL) örnek verisi. */
+/** Sample data: RU920B (IBM i, uppercase) and public/sales (PostgreSQL). */
 const DATA: Record<string, Record<string, { type: DatabaseTable['type']; columns: DatabaseColumn[] }>> = {
   RU920B: {
     CUSTOMERS: { type: 'table', columns: [column('ID', 'INTEGER', true), column('NAME', 'VARCHAR(50)')] },
@@ -142,13 +142,13 @@ describe('sqlCompletionSource', () => {
   });
 
   it('quotes names that need it for the dialect', async () => {
-    // PostgreSQL küçük harfe çevirir: büyük harfli ve ayrılmış adlar tırnaklanır.
+    // PostgreSQL folds to lowercase: uppercase and reserved names are quoted.
     const result = await complete('SELECT u.| FROM users u', { type: 'postgresql', defaults: [] });
     assert.deepEqual(labels(result), ['id', 'email', 'Order']);
     assert.equal(option(result, 'email')?.apply, undefined);
     assert.equal(option(result, 'Order')?.apply, '"Order"');
 
-    // Tırnakla başlanmışsa etiket ve ekleme tırnaklı.
+    // If typing started with a quote, the label and insertion are quoted.
     const quoted = await complete('SELECT * FROM RU920B."Mi|');
     assert.equal(option(quoted, '"Mixed Case"')?.apply, '"Mixed Case"');
     assert.equal(quoted?.from, 'SELECT * FROM RU920B.'.length);

@@ -3,8 +3,8 @@ import { Injectable, OnModuleDestroy } from '@nestjs/common';
 import { Subject } from 'rxjs';
 
 /**
- * Bağlantı profili değiştiğinde ya da silindiğinde yayın yapar.
- * Sürücüler bu olayları dinleyerek açık havuzlarını kapatır.
+ * Emits events when a connection profile changes or is deleted.
+ * Drivers listen to them to close their open pools.
  */
 @Injectable()
 export class ConnectionEventsService implements OnModuleDestroy {

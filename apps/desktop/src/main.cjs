@@ -19,9 +19,9 @@ const { pathToFileURL } = require('url');
 
 app.setName('TUKAKA Database Studio');
 
-// Windows portable sürümü (tek exe): veriler exe'nin yanındaki klasörde durur,
-// böylece uygulama klasörüyle (ör. USB bellekte) birlikte taşınır.
-// PORTABLE_EXECUTABLE_DIR, electron-builder'ın portable başlatıcısı tarafından verilir.
+// Windows portable build (single exe): data is kept in a folder next to the exe
+// so it travels with the application (e.g. on a USB drive).
+// PORTABLE_EXECUTABLE_DIR is set by electron-builder's portable launcher.
 if (process.env.PORTABLE_EXECUTABLE_DIR && !process.env.TUKAKA_USER_DATA_DIR) {
   process.env.TUKAKA_USER_DATA_DIR = path.join(
     process.env.PORTABLE_EXECUTABLE_DIR,
@@ -29,8 +29,8 @@ if (process.env.PORTABLE_EXECUTABLE_DIR && !process.env.TUKAKA_USER_DATA_DIR) {
   );
 }
 
-// Test ve taşınabilir kurulumlar için: uygulama verisini (Chromium profili ve
-// studio.sqlite) ayrı bir klasöre yönlendirir.
+// For tests and portable installs: redirects the app data (Chromium profile and
+// studio.sqlite) to a separate folder.
 if (process.env.TUKAKA_USER_DATA_DIR) {
   const dataDir = path.resolve(process.env.TUKAKA_USER_DATA_DIR);
   app.setPath('userData', dataDir);
@@ -38,44 +38,44 @@ if (process.env.TUKAKA_USER_DATA_DIR) {
 }
 
 /**
- * Üretim modu: paketleme betiği `service/` ve `renderer/` klasörlerini bu
- * dosyanın yanına koyar. Geliştirmede bunlar yoktur; servis scripts/dev-service.mjs ile, arayüz
- * Vite dev server'dan çalışır.
+ * Production mode: the packaging script places `service/` and `renderer/` next
+ * to this file. They do not exist in development, where the service runs via
+ * scripts/dev-service.mjs and the UI is served by the Vite dev server.
  */
 const BUNDLED_SERVICE = path.join(__dirname, 'service', 'main.cjs');
 const RENDERER_DIR = path.join(__dirname, 'renderer');
 const isProduction = fs.existsSync(BUNDLED_SERVICE);
 
 const projectRoot = path.resolve(__dirname, '../../..');
-// Geliştirme servisinin portu; aynı anda ikinci bir geliştirme kopyası için
-// TUKAKA_DEV_SERVICE_PORT ile değiştirilebilir.
+// Development service port; override with TUKAKA_DEV_SERVICE_PORT to run a
+// second development instance at the same time.
 const DEV_SERVICE_PORT = Number(process.env.TUKAKA_DEV_SERVICE_PORT) || 4317;
 const DEV_WEB_URL = 'http://127.0.0.1:5173';
 
-/** Üretimde arayüz bu özel protokolden yüklenir (file:// yerine). */
+/** In production the UI is loaded from this custom protocol (instead of file://). */
 const APP_SCHEME = 'app';
 const APP_HOST = 'tukaka';
 const APP_ORIGIN = `${APP_SCHEME}://${APP_HOST}`;
 
 const SERVICE_START_TIMEOUT_MS = 60_000;
-/** Servisin düzgün kapanması için beklenen süre; sonra süreç ağacı zorla kapatılır. */
+/** Time allowed for a graceful service shutdown before the process tree is killed. */
 const SERVICE_STOP_TIMEOUT_MS = 6_000;
-/** Önceki (yetim) servisin portu bırakması için beklenen süre. */
+/** Time allowed for a previous (orphaned) service to release the port. */
 const PORT_RELEASE_TIMEOUT_MS = 10_000;
 
-// Her açılışta yeni bir oturum token'ı üretilir. Local service yalnızca bu
-// token'ı taşıyan istekleri kabul eder; arayüz token'ı preload üzerinden alır.
+// A new session token is generated on every launch. The local service accepts
+// only requests carrying this token; the UI receives it through the preload script.
 const sessionToken = crypto.randomBytes(32).toString('hex');
 
-// Bu açılışın servisi: /health bunu döndürür; böylece portta kalmış eski bir
-// servis bu açılışınkiyle karıştırılmaz.
+// Identifies this launch's service: /health returns it, so a stale service
+// still holding the port is not mistaken for this one.
 const instanceId = crypto.randomUUID();
 
-/** Servise verilen ortak ortam: kimlik ve ebeveyn bekçisi. */
+/** Environment shared with the service: identity and parent watchdog. */
 const serviceIdentityEnv = {
   TUKAKA_SESSION_TOKEN: sessionToken,
   TUKAKA_INSTANCE_ID: instanceId,
-  // Servis bu süreç kapandığında (çökme, zorla kapatma dahil) kendini kapatır.
+  // The service shuts itself down when this process exits (including crashes and kills).
   TUKAKA_PARENT_PID: String(process.pid),
 };
 
@@ -84,8 +84,8 @@ let serviceProcess = null;
 let serviceUrl = null;
 let quitting = false;
 
-// `app://` standart ve güvenli bir şema olmalı: fetch, CORS ve localStorage
-// bu sayede http(s) gibi davranır. `app.ready` öncesinde kaydedilmelidir.
+// `app://` must be a standard, secure scheme so fetch, CORS and localStorage
+// behave as on http(s). It must be registered before `app.ready`.
 protocol.registerSchemesAsPrivileged([
   {
     scheme: APP_SCHEME,
@@ -103,8 +103,8 @@ protocol.registerSchemesAsPrivileged([
 // ---------------------------------------------------------------------------
 
 /**
- * IBM i (AS400) desteği için paketle gelen Java köprüsü ve gömülü JRE.
- * Gömülü JRE yoksa servis JAVA_HOME / PATH'teki Java'yı kullanır.
+ * Java bridge and bundled JRE shipped for IBM i (AS400) support.
+ * Without a bundled JRE the service uses Java from JAVA_HOME / PATH.
  */
 function javaEnvironment() {
   const env = {};
@@ -118,8 +118,8 @@ function javaEnvironment() {
 }
 
 /**
- * Üretim: paketlenmiş servis Electron'un kendi Node.js'i ile `utilityProcess`
- * içinde çalışır, boş bir port seçer ve hazır olunca portu mesajla bildirir.
+ * Production: the packaged service runs in a `utilityProcess` on Electron's own
+ * Node.js, picks a free port and reports it by message once ready.
  */
 function startBundledService() {
   return new Promise((resolve, reject) => {
@@ -164,7 +164,7 @@ function startBundledService() {
   });
 }
 
-/** Portta dinleyen biri var mı? */
+/** Whether something is listening on the port. */
 function isPortInUse(port) {
   return new Promise((resolve) => {
     const socket = netSocket.connect({ host: '127.0.0.1', port });
@@ -193,9 +193,9 @@ async function readHealth(url) {
 }
 
 /**
- * Geliştirme portu önceki bir çalıştırmadan kalmış bir serviste olabilir.
- * Servisler ebeveynleri (Electron) kapanınca kendilerini kapattığından kısa
- * süre beklenir; port hâlâ doluysa ne olduğu açıkça söylenir.
+ * The development port may still be held by a service from a previous run.
+ * Services exit when their parent (Electron) exits, so wait briefly; if the
+ * port is still in use, report what is holding it.
  */
 async function waitForFreePort(port) {
   const deadline = Date.now() + PORT_RELEASE_TIMEOUT_MS;
@@ -222,21 +222,21 @@ async function waitForFreePort(port) {
 }
 
 /**
- * Geliştirme: servis `nest start --watch` ile sabit portta çalışır; böylece
- * tarayıcıdan da aynı servise erişilebilir. Başlatıcı → nest → node zinciri
- * oluştuğundan kapatırken tüm süreç ağacı kapatılır (stopLocalService).
+ * Development: the service runs with `nest start --watch` on a fixed port, so
+ * it is also reachable from a browser. The launcher → nest → node chain means
+ * the whole process tree is killed on shutdown (stopLocalService).
  */
 async function startDevService() {
   await waitForFreePort(DEV_SERVICE_PORT);
 
   console.log('Starting TUKAKA Local Service (development)...');
 
-  // Kabuk ya da pnpm olmadan; başlatıcı nest izleyicisini yönetir ve Electron
-  // zorla kapanırsa izleyiciyi de kapatır (scripts/dev-service.mjs).
+  // No shell or pnpm: the launcher manages the nest watcher and also stops it
+  // if Electron is killed (scripts/dev-service.mjs).
   const child = spawn('node', [path.join(projectRoot, 'apps/local-service/scripts/dev-service.mjs')], {
     cwd: path.join(projectRoot, 'apps/local-service'),
     windowsHide: true,
-    // POSIX: ayrı süreç grubu; kapatırken grubun tamamına sinyal gönderilir.
+    // POSIX: separate process group; signals are sent to the whole group on shutdown.
     detached: process.platform !== 'win32',
     stdio: ['ignore', 'pipe', 'pipe'],
     env: {
@@ -260,7 +260,7 @@ async function startDevService() {
   const deadline = Date.now() + SERVICE_START_TIMEOUT_MS;
 
   while (Date.now() < deadline) {
-    // Yalnızca bu açılışın servisi kabul edilir.
+    // Only this launch's service is accepted.
     const health = await readHealth(url);
     if (health?.instance === instanceId) return url;
 
@@ -279,7 +279,7 @@ function handleServiceExit(code) {
 
   console.log(`Local Service exited with code: ${code}`);
 
-  // Uygulama çalışırken servis beklenmedik şekilde kapandıysa kullanıcıyı uyar.
+  // Warn the user if the service exits unexpectedly while the app is running.
   if (serviceUrl) {
     dialog.showErrorBox(
       'TUKAKA Local Service stopped',
@@ -289,7 +289,7 @@ function handleServiceExit(code) {
   }
 }
 
-/** Sürecin ve tüm alt süreçlerinin (başlatıcı → nest → node → java) zorla kapatılması. */
+/** Kills the process and all its children (launcher → nest → node → java). */
 function killProcessTree(child) {
   if (!child?.pid || child.exitCode !== null) return;
 
@@ -302,7 +302,7 @@ function killProcessTree(child) {
   }
 
   try {
-    // detached ile başlatıldı: negatif pid süreç grubunun tamamıdır.
+    // Started detached: a negative pid addresses the whole process group.
     process.kill(-child.pid, 'SIGKILL');
   } catch {
     child.kill('SIGKILL');
@@ -310,8 +310,8 @@ function killProcessTree(child) {
 }
 
 /**
- * Servisi düzgünce kapatır (havuzlar, Java köprüsü, studio.sqlite kapanır ve
- * port serbest kalır); süresinde kapanmazsa süreç ağacını zorla kapatır.
+ * Shuts the service down gracefully (pools, Java bridge and studio.sqlite are
+ * closed and the port is released); kills the process tree if it times out.
  */
 async function stopLocalService() {
   const child = serviceProcess;
@@ -321,7 +321,7 @@ async function stopLocalService() {
   console.log('Stopping TUKAKA Local Service...');
 
   if (isProduction) {
-    // utilityProcess: kapanış mesajı, sonra çıkışı bekle.
+    // utilityProcess: send the shutdown message, then wait for exit.
     const exited = new Promise((resolve) => child.once('exit', resolve));
     child.postMessage({ type: 'shutdown' });
 
@@ -335,7 +335,7 @@ async function stopLocalService() {
     return;
   }
 
-  // Geliştirme: servise kapanmasını söyle, portun boşalmasını bekle.
+  // Development: ask the service to shut down and wait for the port to free up.
   if (serviceUrl) {
     try {
       await fetch(`${serviceUrl}/internal/shutdown`, {
@@ -344,7 +344,7 @@ async function stopLocalService() {
         signal: AbortSignal.timeout(2000),
       });
     } catch {
-      // Servis zaten kapanmış olabilir.
+      // The service may already be gone.
     }
 
     const deadline = Date.now() + SERVICE_STOP_TIMEOUT_MS;
@@ -353,20 +353,20 @@ async function stopLocalService() {
     }
   }
 
-  // nest --watch servis kapandıktan sonra da izlemeye devam eder; başlatıcı,
-  // izleyici ve kalan her şey kapatılır.
+  // nest --watch keeps watching after the service exits; the launcher, the
+  // watcher and anything left over are killed.
   killProcessTree(child);
   console.log('TUKAKA Local Service stopped.');
 }
 
 // ---------------------------------------------------------------------------
-// Arayüz
+// UI
 // ---------------------------------------------------------------------------
 
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
   "script-src 'self'",
-  // CodeMirror stilleri çalışma anında ekler.
+  // CodeMirror injects styles at runtime.
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self' data:",
@@ -377,8 +377,8 @@ const CONTENT_SECURITY_POLICY = [
 ].join('; ');
 
 /**
- * `app://tukaka/...` isteklerini `renderer/` klasöründen karşılar. Klasör
- * dışına çıkan yollar reddedilir; bilinmeyen yollar index.html'e düşer.
+ * Serves `app://tukaka/...` requests from the `renderer/` folder. Paths outside
+ * the folder are rejected; unknown paths fall back to index.html.
  */
 function registerAppProtocol() {
   protocol.handle(APP_SCHEME, async (request) => {
@@ -413,7 +413,7 @@ function registerAppProtocol() {
 }
 
 // ---------------------------------------------------------------------------
-// Dosya seçici (arayüzden IPC ile)
+// File picker (IPC from the UI)
 // ---------------------------------------------------------------------------
 
 const FILE_DIALOGS = {
@@ -448,7 +448,7 @@ const FILE_DIALOGS = {
 };
 
 ipcMain.handle('tukaka:select-file', async (event, kind) => {
-  // Yalnızca uygulamanın kendi sayfası dosya penceresi açabilir.
+  // Only the app's own page may open a file dialog.
   if (!event.senderFrame || !isAllowedNavigation(event.senderFrame.url)) {
     throw new Error('File dialogs are not allowed from this page.');
   }
@@ -466,7 +466,7 @@ ipcMain.handle('tukaka:select-file', async (event, kind) => {
 
     if (result.canceled || !result.filePath) return null;
 
-    // Boş bir dosya geçerli (boş) bir SQLite veritabanıdır.
+    // An empty file is a valid (empty) SQLite database.
     if (!fs.existsSync(result.filePath)) {
       fs.closeSync(fs.openSync(result.filePath, 'a'));
     }
@@ -480,10 +480,10 @@ ipcMain.handle('tukaka:select-file', async (event, kind) => {
 });
 
 // ---------------------------------------------------------------------------
-// Özel başlık çubuğu ve menü (arayüzden IPC ile)
+// Custom title bar and menu (IPC from the UI)
 // ---------------------------------------------------------------------------
 
-/** Windows/Linux'ta pencere düğmeleri (küçült/büyüt/kapat) bu yükseklikte çizilir. */
+/** Height of the window controls (minimize/maximize/close) on Windows/Linux. */
 const TITLE_BAR_HEIGHT = 40;
 const usesCustomTitleBar = process.platform !== 'darwin';
 
@@ -494,7 +494,7 @@ const TITLE_BAR_THEMES = {
 
 const ZOOM_STEP = 0.5;
 
-/** Arayüzdeki menünün tetikleyebileceği pencere komutları. */
+/** Window commands the UI menu may trigger. */
 const WINDOW_COMMANDS = {
   undo: (contents) => contents.undo(),
   redo: (contents) => contents.redo(),
@@ -516,7 +516,7 @@ const WINDOW_COMMANDS = {
 };
 
 function senderWindow(event) {
-  // Yalnızca uygulamanın kendi sayfası pencereyi yönetebilir.
+  // Only the app's own page may control the window.
   if (!event.senderFrame || !isAllowedNavigation(event.senderFrame.url)) return null;
   return BrowserWindow.fromWebContents(event.sender);
 }
@@ -531,9 +531,9 @@ ipcMain.handle('tukaka:window-command', (event, command) => {
 });
 
 /**
- * Uygulamanın Electron süreçlerinin bellek kullanımı (durum çubuğundaki RAM
- * göstergesi). workingSetSize KB'dir; Node'un process.memoryUsage().rss
- * değeriyle aynı ölçüdür.
+ * Memory usage of the app's Electron processes (RAM indicator in the status
+ * bar). workingSetSize is in KB, the same measure as Node's
+ * process.memoryUsage().rss.
  */
 ipcMain.handle('tukaka:memory', (event) => {
   if (!senderWindow(event)) return [];
@@ -563,8 +563,8 @@ function isAllowedNavigation(url) {
 }
 
 /**
- * Geliştirmede uygulama ikonu (paketlenmiş uygulamada electron-builder ikonu
- * uygulamanın kendisine gömer).
+ * App icon in development (in the packaged app electron-builder embeds the
+ * icon into the application itself).
  */
 const DEV_ICON = path.join(__dirname, '..', 'build-resources', 'icon.png');
 const devIcon = !app.isPackaged && fs.existsSync(DEV_ICON) ? DEV_ICON : undefined;
@@ -579,8 +579,8 @@ function createWindow() {
     backgroundColor: '#111318',
     title: 'TUKAKA Database Studio',
     show: false,
-    // Başlık çubuğu arayüzde çizilir (menü + uygulama teması). Windows/Linux'ta
-    // pencere düğmeleri sistemin, renkleri temadan gelir; macOS'ta trafik ışıkları kalır.
+    // The title bar is drawn by the UI (menu + app theme). On Windows/Linux the
+    // window controls are native with theme colors; macOS keeps its traffic lights.
     titleBarStyle: 'hidden',
     ...(usesCustomTitleBar
       ? { titleBarOverlay: { ...TITLE_BAR_THEMES.dark, height: TITLE_BAR_HEIGHT } }
@@ -600,7 +600,7 @@ function createWindow() {
 
   mainWindow.once('ready-to-show', () => mainWindow?.show());
 
-  // Harici bağlantılar varsayılan tarayıcıda açılır; yeni pencere açılmaz.
+  // External links open in the default browser; no new windows are created.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//i.test(url)) {
       void shell.openExternal(url);
@@ -609,8 +609,8 @@ function createWindow() {
     return { action: 'deny' };
   });
 
-  // Arayüz commit edilmemiş transaction varken kapanmayı (beforeunload) engeller:
-  // kullanıcıya sorulur, onaylarsa kapanır ve servis değişiklikleri geri alır.
+  // The UI blocks closing (beforeunload) while a transaction is uncommitted:
+  // the user is asked, and if confirmed the app closes and the service rolls back.
   mainWindow.webContents.on('will-prevent-unload', (event) => {
     const choice = dialog.showMessageBoxSync(mainWindow, {
       type: 'warning',
@@ -645,10 +645,10 @@ function createWindow() {
 }
 
 // ---------------------------------------------------------------------------
-// Uygulama yaşam döngüsü
+// App lifecycle
 // ---------------------------------------------------------------------------
 
-// Aynı anda tek örnek: ikinci açılış mevcut pencereyi öne getirir.
+// Single instance: a second launch focuses the existing window.
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
@@ -665,8 +665,8 @@ if (!app.requestSingleInstanceLock()) {
         registerAppProtocol();
       }
 
-      // Windows/Linux'ta menü arayüzdeki başlık çubuğunda; yerel menü çubuğu kaldırılır.
-      // macOS'ta varsayılan (sistem) menü kalır.
+      // On Windows/Linux the menu lives in the UI title bar; the native menu bar is removed.
+      // macOS keeps the default (system) menu.
       if (usesCustomTitleBar) {
         Menu.setApplicationMenu(null);
       }
@@ -694,7 +694,7 @@ if (!app.requestSingleInstanceLock()) {
   });
 }
 
-// Çıkışta servis düzgünce kapatılana kadar beklenir, sonra uygulama kapanır.
+// On quit, wait for the service to shut down gracefully, then exit.
 let serviceStopped = false;
 
 app.on('before-quit', (event) => {
@@ -711,7 +711,7 @@ app.on('before-quit', (event) => {
     });
 });
 
-// Terminalde Ctrl+C (geliştirme) ya da sistemden kapatma: aynı düzgün çıkış.
+// Ctrl+C in the terminal (development) or a system shutdown: same graceful exit.
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
   process.on(signal, () => app.quit());
 }

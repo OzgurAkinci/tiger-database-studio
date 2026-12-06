@@ -50,7 +50,7 @@ export class CollectionsService {
     const database = this.databaseService.getDatabase();
     const id = randomUUID();
 
-    // Yeni koleksiyon listenin sonuna eklenir.
+    // New collections are appended to the end of the list.
     const { next } = database
       .prepare('SELECT COALESCE(MAX(sort_order) + 1, 0) AS next FROM connection_collections')
       .get() as { next: number };
@@ -98,7 +98,7 @@ export class CollectionsService {
     return this.findOne(id);
   }
 
-  /** Koleksiyonu siler; içindeki bağlantılar silinmez, gruplanmamışa döner. */
+  /** Deletes a collection; its connections are kept and become ungrouped. */
   remove(id: string): void {
     this.findOne(id);
 

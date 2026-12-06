@@ -4,8 +4,8 @@ import { createHash } from 'node:crypto';
 import { ConnectionProfile } from '../connections/connections.service';
 
 /**
- * Bağlantı ayarlarından ve şifreden bir parmak izi üretir.
- * Ayarlar ya da şifre değiştiğinde parmak izi değişir ve havuz yeniden kurulur.
+ * Builds a fingerprint from the connection settings and password.
+ * When either changes, the fingerprint changes and the pool is recreated.
  */
 export function connectionFingerprint(
   connection: ConnectionProfile,
@@ -34,8 +34,8 @@ interface PoolEntry<TPool> {
 }
 
 /**
- * Bağlantı başına tek bir havuz tutar. Havuz oluşturma asenkron olduğundan
- * aynı anda gelen istekler aynı Promise'i paylaşır.
+ * Keeps one pool per connection. Pool creation is asynchronous, so concurrent
+ * requests share the same Promise.
  */
 export class PoolRegistry<TPool> {
   private readonly entries = new Map<string, PoolEntry<TPool>>();
@@ -66,7 +66,7 @@ export class PoolRegistry<TPool> {
 
     this.entries.set(connection.id, entry);
 
-    // Havuz kurulamadıysa kaydı sil ki bir sonraki istek tekrar denesin.
+    // If the pool could not be created, drop the entry so the next request retries.
     pool.catch(() => {
       if (this.entries.get(connection.id) === entry) {
         this.entries.delete(connection.id);
@@ -87,7 +87,7 @@ export class PoolRegistry<TPool> {
     await this.closeEntry(entry);
   }
 
-  /** Anahtarı koşulu sağlayan tüm havuzları kapatır. */
+  /** Closes every pool whose key matches the predicate. */
   async releaseWhere(matches: (key: string) => boolean): Promise<void> {
     const entries = [...this.entries].filter(([key]) => matches(key));
 
@@ -106,7 +106,7 @@ export class PoolRegistry<TPool> {
     try {
       await this.closePool(await entry.pool);
     } catch {
-      // Kurulamamış ya da zaten kapanmış havuz; yok say.
+      // Pool never created or already closed; ignore.
     }
   }
 }
