@@ -118,6 +118,36 @@ export function useRowEditing({
 
   const cancelEdit = () => update((current) => ({ ...current, editing: null }));
 
+  /** Bekleyen değişikliklere bir hücre değeri yazar (aynıysa değişikliği kaldırır). */
+  const withValue = (
+    current: PendingChanges,
+    rowIndex: number,
+    column: string,
+    value: string | null,
+  ): PendingChanges => {
+    const next = { ...current };
+
+    if (rowIndex >= base) {
+      const inserts = [...current.inserts];
+      inserts[rowIndex - base] = { ...inserts[rowIndex - base], [column]: value };
+      next.inserts = inserts;
+    } else {
+      const rowEdits = { ...(current.edits[rowIndex] ?? {}) };
+
+      if (sameValue(rows[rowIndex]?.[column], value)) {
+        delete rowEdits[column];
+      } else {
+        rowEdits[column] = value;
+      }
+
+      const edits = { ...current.edits };
+      if (Object.keys(rowEdits).length > 0) edits[rowIndex] = rowEdits;
+      else delete edits[rowIndex];
+      next.edits = edits;
+    }
+    return next;
+  };
+
   /** Düzenlenen hücreye değeri yazar; `moveNext` ile sağdaki hücreye geçer. */
   const commitEdit = (value: string | null, moveNext = false) =>
     update((current) => {
@@ -125,26 +155,7 @@ export function useRowEditing({
       if (!target) return current;
 
       const { rowIndex, column } = target;
-      const next = { ...current };
-
-      if (rowIndex >= base) {
-        const inserts = [...current.inserts];
-        inserts[rowIndex - base] = { ...inserts[rowIndex - base], [column]: value };
-        next.inserts = inserts;
-      } else {
-        const rowEdits = { ...(current.edits[rowIndex] ?? {}) };
-
-        if (sameValue(rows[rowIndex]?.[column], value)) {
-          delete rowEdits[column];
-        } else {
-          rowEdits[column] = value;
-        }
-
-        const edits = { ...current.edits };
-        if (Object.keys(rowEdits).length > 0) edits[rowIndex] = rowEdits;
-        else delete edits[rowIndex];
-        next.edits = edits;
-      }
+      const next = withValue(current, rowIndex, column, value);
 
       const columnIndex = columns.indexOf(column);
       next.editing =
@@ -153,6 +164,21 @@ export function useRowEditing({
           : null;
 
       return next;
+    });
+
+  /** Hücre düzenleyicisi açmadan değer yazar (ör. satır düzenleme paneli). */
+  const setCellValue = (rowIndex: number, column: string, value: string | null) => {
+    if (!canEditCell(rowIndex)) return;
+    update((current) => withValue(current, rowIndex, column, value));
+  };
+
+  /** Var olan bir satırın bekleyen düzenlemelerini geri alır. */
+  const revertRow = (rowIndex: number) =>
+    update((current) => {
+      if (!(rowIndex in current.edits)) return current;
+      const edits = { ...current.edits };
+      delete edits[rowIndex];
+      return { ...current, edits };
     });
 
   const toggleSelect = (rowIndex: number) =>
@@ -221,6 +247,10 @@ export function useRowEditing({
   return {
     displayRows,
     pendingCount,
+    /** Düzenlenmiş (silinmemiş) var olan satırların indeksleri. */
+    editedRows: Object.keys(pending.edits)
+      .map(Number)
+      .filter((index) => !pending.deletions.includes(index)),
     selectedCount: pending.selected.length,
     editingCell: pending.editing,
     getRowState,
@@ -229,6 +259,9 @@ export function useRowEditing({
     startEdit,
     cancelEdit,
     commitEdit,
+    setCellValue,
+    revertRow,
+    canEditCell,
     toggleSelect,
     deleteSelected,
     addRow,

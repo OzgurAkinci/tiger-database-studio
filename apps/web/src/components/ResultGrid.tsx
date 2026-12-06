@@ -8,6 +8,7 @@ import {
   Copy,
   ExternalLink,
   Key,
+  Pencil,
   ScrollText,
   Search,
   X,
@@ -35,6 +36,14 @@ import { matchesShortcut, shortcutFor } from '../lib/shortcuts';
 import ContextMenu from './ContextMenu';
 
 export type RowState = 'new' | 'deleted' | 'selected' | null;
+
+export interface RowPanelControls {
+  close: () => void;
+  /** true: çift tık / Enter ile açıldı, odaklanan kolonun alanına klavye geçsin. */
+  focusField: boolean;
+  /** Alan odaklandıktan sonra çağrılır. */
+  onFieldFocused: () => void;
+}
 
 interface ResultGridProps {
   columns: string[];
@@ -80,6 +89,15 @@ interface ResultGridProps {
   onCellLink?: (rowIndex: number, column: string) => void;
   /** Sağ tık menüsüne eklenecek satıra özel öğeler. */
   rowMenu?: (rowIndex: number, column: string) => MenuEntry[];
+
+  // --- Satır paneli (sorgu sonucunu düzenleme) ---
+  /**
+   * Verilirse çift tık / Enter sağda bu paneli açar (detay paneli yerine);
+   * panel odaklanan satırı izler. F2 yine `onCellDoubleClick` ile hücreyi düzenler.
+   */
+  rowPanel?: (rowIndex: number, column: string, panel: RowPanelControls) => ReactNode;
+  /** Durum çubuğundaki satır paneli düğmesinin etiketi. */
+  rowPanelLabel?: string;
 }
 
 interface Pos {
@@ -196,6 +214,8 @@ export default function ResultGrid({
   cellLink,
   onCellLink,
   rowMenu,
+  rowPanel,
+  rowPanelLabel = 'Row',
 }: ResultGridProps) {
   const keyColumns = new Set(primaryKey);
   const settings = useAppSettings();
@@ -214,6 +234,10 @@ export default function ResultGrid({
   const [anchor, setAnchor] = useState<Pos | null>(null);
   const [focus, setFocus] = useState<Pos | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
+  const [rowPanelOpen, setRowPanelOpen] = useState(false);
+  /** Çift tık / Enter: panel odaklanan kolonun alanına klavyeyi geçirsin. */
+  const [panelFocus, setPanelFocus] = useState(false);
+  const panelOpen = rowPanel ? rowPanelOpen : false;
   const [copied, setCopied] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [search, setSearch] = useState('');
@@ -371,9 +395,18 @@ export default function ResultGrid({
     setFocus(pos);
   };
 
-  const editOrDetail = (row: number, col: number) => {
-    if (onCellDoubleClick) onCellDoubleClick(sourceIndex(row), columns[col]);
+  const editOrDetail = (row: number, col: number, inline = false) => {
+    if (rowPanel && !inline) {
+      setDetailOpen(false);
+      setRowPanelOpen(true);
+      setPanelFocus(true);
+    } else if (onCellDoubleClick) onCellDoubleClick(sourceIndex(row), columns[col]);
     else setDetailOpen(true);
+  };
+
+  const closeRowPanel = () => {
+    setRowPanelOpen(false);
+    scrollRef.current?.focus({ preventScroll: true });
   };
 
   const focusSearch = () => {
@@ -406,6 +439,7 @@ export default function ResultGrid({
     }
     if (key === 'Escape') {
       if (detailOpen) setDetailOpen(false);
+      else if (panelOpen) setRowPanelOpen(false);
       else {
         setAnchor(null);
         setFocus(null);
@@ -414,7 +448,7 @@ export default function ResultGrid({
     }
     if ((key === 'Enter' || key === 'F2') && f) {
       event.preventDefault();
-      editOrDetail(f.row, f.col);
+      editOrDetail(f.row, f.col, key === 'F2');
       return;
     }
 
@@ -524,7 +558,15 @@ export default function ResultGrid({
       { label: 'Copy Selection As', submenu: copyFormatsMenu(false), onSelect: () => undefined },
       { label: 'Copy Rows As (all columns)', submenu: copyFormatsMenu(true), onSelect: () => undefined },
       { separator: true },
-      { label: 'Show Value', shortcut: 'Enter', disabled: !f, onSelect: () => setDetailOpen(true) },
+      {
+        label: 'Show Value',
+        shortcut: rowPanel ? undefined : 'Enter',
+        disabled: !f,
+        onSelect: () => {
+          setRowPanelOpen(false);
+          setDetailOpen(true);
+        },
+      },
       ...(searchable && f
         ? ([
             {
@@ -808,6 +850,15 @@ export default function ResultGrid({
           {children}
         </div>
 
+        {panelOpen && !detailCell && f && rowPanel && (
+          <RowPanelHost
+            render={rowPanel}
+            rowIndex={sourceIndex(f.row)}
+            column={columns[f.col]}
+            controls={{ close: closeRowPanel, focusField: panelFocus, onFieldFocused: () => setPanelFocus(false) }}
+          />
+        )}
+
         {detailCell && (
           <CellDetailPanel
             column={columns[detailCell.pos.col]}
@@ -823,7 +874,7 @@ export default function ResultGrid({
 
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems()} onClose={() => setMenu(null)} />}
 
-      {(stats || detailOpen || copied) && (
+      {(stats || detailOpen || panelOpen || copied) && (
         <div className="flex h-7 shrink-0 items-center gap-4 border-t border-(--c-292d36) bg-(--c-14171d) px-3 text-[11px] text-gray-500 tabular-nums">
           {stats?.tooMany ? (
             <span>{stats.cells.toLocaleString()} cells selected</span>
@@ -875,9 +926,26 @@ export default function ResultGrid({
                 Copy
               </button>
             )}
+            {rowPanel && (
+              <button
+                type="button"
+                onClick={() => {
+                  setDetailOpen(false);
+                  setRowPanelOpen((open) => !open);
+                }}
+                title="Edit the selected row in a side panel (double-click a cell or press Enter; F2 edits in place)"
+                className={`flex items-center gap-1 hover:text-white ${panelOpen ? 'text-blue-400' : ''}`}
+              >
+                <Pencil size={11} />
+                {rowPanelLabel}
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => setDetailOpen((open) => !open)}
+              onClick={() => {
+                setRowPanelOpen(false);
+                setDetailOpen((open) => !open);
+              }}
               title="Show the selected cell's full value (double-click a cell or press Enter)"
               className={`flex items-center gap-1 hover:text-white ${detailOpen ? 'text-blue-400' : ''}`}
             >
@@ -889,6 +957,21 @@ export default function ResultGrid({
       )}
     </div>
   );
+}
+
+/** Satır panelini çizer (çağıranın verdiği içerik). */
+function RowPanelHost({
+  render,
+  rowIndex,
+  column,
+  controls,
+}: {
+  render: NonNullable<ResultGridProps['rowPanel']>;
+  rowIndex: number;
+  column: string;
+  controls: RowPanelControls;
+}) {
+  return render(rowIndex, column, controls);
 }
 
 const COPY_LABELS: Record<CopyFormat, string> = {

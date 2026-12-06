@@ -1,0 +1,424 @@
+import { useEffect, useMemo, useState } from 'react';
+import { AlertTriangle, Loader2, Save } from '../icons';
+import type {
+  CompletionMetadata,
+  ConnectionProfile,
+  DatabaseColumn,
+  RowChange,
+} from '@tukaka/contracts';
+
+import { connectionsApi } from '../api/connections';
+import { errorMessage } from '../api/client';
+import { useAppSettings } from '../hooks/useSettings';
+import { useRowEditing } from '../hooks/useRowEditing';
+import { databases } from '../lib/databases';
+import { connectionSafety } from '../lib/environments';
+import { mapEditableResult, parseSelectList, parseTableName, type EditCheck } from '../lib/resultEditing';
+import CellEditor from './CellEditor';
+import Modal, { primaryButtonClass, secondaryButtonClass } from './Modal';
+import ResultGrid, { type RowPanelControls } from './ResultGrid';
+import RowEditorPanel, { type RowField } from './RowEditorPanel';
+
+type Row = Record<string, unknown>;
+
+interface EditableQueryResultProps {
+  columns: string[];
+  rows: Row[];
+  /** Sonucu üreten SQL (tablo ve SELECT listesi buradan çıkarılır). */
+  sql: string | null;
+  /** guessTableName çıktısı; birleştirme / alt sorguda null. */
+  tableName: string | null;
+  connection: ConnectionProfile | undefined;
+  /** Sekmede seçili şema (nitelenmemiş tablo adları için). */
+  schema: string | null;
+  completion: CompletionMetadata | null;
+  /** Düzenleme şu an kapalıysa nedeni (sorgu çalışıyor, açık transaction…). */
+  blockedReason: string | null;
+  searchTarget: HTMLElement | null;
+  /** Kaydedilen satırlar sonuca yazılır. */
+  onRowsChange: (rows: Row[]) => void;
+}
+
+/** Bu sayıya kadar kaydedilen satır veritabanından yeniden okunur. */
+const MAX_REFRESH_ROWS = 20;
+
+// Satır dizisi → sürüm: yeni sonuç gelince bekleyen değişiklikler sıfırlanır.
+const versions = new WeakMap<object, string>();
+let nextVersion = 0;
+const versionOf = (rows: Row[]) => {
+  let version = versions.get(rows);
+  if (!version) {
+    version = `r${++nextVersion}`;
+    versions.set(rows, version);
+  }
+  return version;
+};
+
+interface Target {
+  schema: string;
+  table: string;
+}
+
+/** Tablonun şemasını bulur: SQL'de yazılan, sekmedeki, varsayılan ya da tek eşleşen. */
+function resolveTarget(
+  tableName: string | null,
+  schema: string | null,
+  completion: CompletionMetadata | null,
+): Target | null {
+  const parsed = tableName ? parseTableName(tableName) : null;
+  if (!parsed) return null;
+  if (parsed.schema) return { schema: parsed.schema, table: parsed.table };
+
+  const schemas = completion?.schemas ?? {};
+  const has = (name: string | null | undefined) =>
+    name && schemas[name] && Object.keys(schemas[name]).some((table) => table.toLowerCase() === parsed.table.toLowerCase());
+  for (const candidate of [schema, completion?.defaultSchema]) {
+    if (has(candidate)) return { schema: candidate!, table: parsed.table };
+  }
+  const matches = Object.keys(schemas).filter((name) => has(name));
+  if (matches.length === 1) return { schema: matches[0], table: parsed.table };
+  const fallback = schema ?? completion?.defaultSchema;
+  return fallback ? { schema: fallback, table: parsed.table } : null;
+}
+
+/** Tablodaki gerçek adı kullanır (ör. sorguda `Users`, tabloda `users`). */
+function canonicalTable(target: Target, completion: CompletionMetadata | null): Target {
+  const tables = Object.keys(completion?.schemas?.[target.schema] ?? {});
+  const exact = tables.find((name) => name === target.table);
+  if (exact) return target;
+  const loose = tables.filter((name) => name.toLowerCase() === target.table.toLowerCase());
+  return loose.length === 1 ? { ...target, table: loose[0] } : target;
+}
+
+/**
+ * Sorgu sonucu ızgarası; sonuç tek bir tablodan geliyor ve birincil anahtarı
+ * içeriyorsa hücreler yerinde ya da sağdaki satır panelinden düzenlenir.
+ * Kaydetme SQL göstermeden, tek bir transaction'da yapılır.
+ */
+export default function EditableQueryResult({
+  columns,
+  rows,
+  sql,
+  tableName,
+  connection,
+  schema,
+  completion,
+  blockedReason,
+  searchTarget,
+  onRowsChange,
+}: EditableQueryResultProps) {
+  const settings = useAppSettings();
+  const safety = connectionSafety(connection);
+  const connectionId = connection?.id ?? null;
+
+  const target = useMemo(() => {
+    const resolved = resolveTarget(tableName, schema, completion);
+    return resolved ? canonicalTable(resolved, completion) : null;
+  }, [tableName, schema, completion]);
+  const select = useMemo(() => (sql ? parseSelectList(sql) : null), [sql]);
+
+  // Bağlantı düzeyinde düzenleme kapalı mı? (Kolonları hiç okumaya gerek yok.)
+  const connectionReason = !connection
+    ? null
+    : safety.readOnly
+      ? 'the connection is read-only'
+      : !databases[connection.type].supports.rowEditing
+        ? `${databases[connection.type].label} results cannot be edited here`
+        : null;
+
+  // Tablonun kolonları (birincil anahtar, tipler).
+  const columnsKey = target && connectionId && !connectionReason ? `${connectionId}|${target.schema}|${target.table}` : null;
+  const [tableColumns, setTableColumns] = useState<{ key: string; columns: DatabaseColumn[] | null; error?: string } | null>(null);
+  useEffect(() => {
+    if (!columnsKey || !target || !connectionId) return;
+    let cancelled = false;
+    connectionsApi
+      .getColumns(connectionId, target.schema, target.table)
+      .then((response) => {
+        if (!cancelled) setTableColumns({ key: columnsKey, columns: response.columns });
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setTableColumns({ key: columnsKey, columns: null, error: errorMessage(error, 'columns could not be read') });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+    // target, columnsKey ile birlikte değişir.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [columnsKey]);
+  const loaded = tableColumns && tableColumns.key === columnsKey ? tableColumns : null;
+
+  const check: EditCheck | null = useMemo(() => {
+    if (!target || !select) return null;
+    if (!loaded) return null;
+    if (!loaded.columns) return { ok: false, reason: loaded.error ?? 'columns could not be read' };
+    if (loaded.columns.length === 0) return { ok: false, reason: `table ${target.schema}.${target.table} was not found` };
+    return mapEditableResult(columns, loaded.columns, select);
+  }, [target, select, loaded, columns]);
+
+  const editable = check?.ok ? check.result : null;
+  /** Panel salt okunur açılırsa gösterilen neden. */
+  const readOnlyReason =
+    connectionReason ?? blockedReason ?? (check && !check.ok ? check.reason : null);
+  const canEdit = Boolean(editable) && !readOnlyReason;
+
+  const version = useMemo(() => versionOf(rows), [rows]);
+  const editing = useRowEditing({
+    version,
+    rows,
+    columns,
+    primaryKey: editable?.keyColumns ?? [],
+    canUpdate: canEdit,
+    canInsert: false,
+  });
+
+  const isWritable = (column: string) =>
+    Boolean(editable?.writable.has(column)) && !editable!.keyColumns.includes(column);
+
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<{ version: string; message: string } | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const error = saveError?.version === version ? saveError.message : null;
+
+  const production = safety.environment === 'production';
+  const mustConfirm =
+    settings.confirmDataChanges === 'always' || (settings.confirmDataChanges === 'production' && production);
+
+  /** Sonuç kolon adlarını tablo kolon adlarına çevirir. */
+  const toTableNames = (values: Record<string, unknown>) =>
+    Object.fromEntries(
+      Object.entries(values).map(([column, value]) => [editable!.columnInfo.get(column)?.name ?? column, value]),
+    );
+
+  const save = async () => {
+    if (!editable || !target || !connectionId || saving) return;
+    const changes: RowChange[] = editing.buildChanges().flatMap((change) =>
+      change.type === 'update' ? [{ ...change, key: toTableNames(change.key), values: toTableNames(change.values) }] : [],
+    );
+    if (changes.length === 0) return;
+
+    setSaving(true);
+    setSaveError(null);
+    setConfirming(false);
+    const editedRows = editing.editedRows;
+    const updated = editing.displayRows.slice(0, rows.length);
+    try {
+      await connectionsApi.applyChanges(connectionId, target.schema, target.table, { changes });
+
+      // Veritabanının son hali (tetikleyiciler, tip dönüşümleri) okunur.
+      if (editedRows.length <= MAX_REFRESH_ROWS) {
+        await Promise.all(
+          editedRows.map(async (index) => {
+            try {
+              const response = await connectionsApi.getTableData(connectionId, target.schema, target.table, {
+                limit: 2,
+                includeTotal: false,
+                filters: editable.keyColumns.map((column) => ({
+                  column: editable.columnInfo.get(column)!.name,
+                  operator: 'eq' as const,
+                  value: String(rows[index][column]),
+                })),
+              });
+              const fresh = response.rows.length === 1 ? response.rows[0] : null;
+              if (!fresh) return;
+              const merged = { ...updated[index] };
+              for (const [column, info] of editable.writable) {
+                if (info.name in fresh) merged[column] = fresh[info.name];
+              }
+              updated[index] = merged;
+            } catch {
+              // Okunamazsa girilen değerler gösterilir.
+            }
+          }),
+        );
+      }
+      onRowsChange(updated);
+    } catch (applyError) {
+      setSaveError({ version, message: errorMessage(applyError, 'Changes could not be saved.') });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const requestSave = () => {
+    if (editing.pendingCount === 0) return;
+    if (mustConfirm) setConfirming(true);
+    else void save();
+  };
+
+  const tableLabel = target ? `${target.schema}.${target.table}` : '';
+  const showPanel = Boolean(target && select && (editable || (check && !check.ok) || connectionReason));
+
+  const fields = (): RowField[] =>
+    columns.map((column) => {
+      const info = editable?.columnInfo.get(column) ?? (check?.ok ? undefined : loaded?.columns?.find((item) => item.name === column));
+      const isKey = Boolean(editable?.keyColumns.includes(column) ?? info?.isPrimaryKey);
+      return {
+        column,
+        info,
+        isKey,
+        readOnly: isKey
+          ? 'primary key: identifies the row'
+          : !editable
+            ? 'not editable'
+            : editable.writable.has(column)
+              ? null
+              : info
+                ? 'computed or renamed in the query'
+                : `not a column of ${tableLabel}`,
+      };
+    });
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      {canEdit && editing.pendingCount > 0 && (
+        <div className="flex h-8 shrink-0 items-center gap-3 border-b border-amber-500/30 bg-amber-500/5 px-3 text-[11px]">
+          <span className="text-amber-300">
+            {editing.pendingCount} unsaved row{editing.pendingCount === 1 ? '' : 's'} in {tableLabel}
+          </span>
+          {error && (
+            <span className="flex min-w-0 items-center gap-1 truncate text-red-400" title={error}>
+              <AlertTriangle size={11} className="shrink-0" />
+              {error}
+            </span>
+          )}
+          <span className="flex-1" />
+          <button
+            type="button"
+            onClick={editing.discard}
+            disabled={saving}
+            className="rounded px-2 py-0.5 text-gray-400 hover:bg-(--c-292e39) hover:text-white disabled:opacity-40"
+          >
+            Discard
+          </button>
+          <button
+            type="button"
+            onClick={requestSave}
+            disabled={saving}
+            className="flex items-center gap-1.5 rounded bg-blue-600 px-2.5 py-0.5 font-medium text-white hover:bg-blue-500 disabled:opacity-40"
+          >
+            {saving ? <Loader2 size={11} className="animate-spin" /> : <Save size={11} />}
+            Save
+          </button>
+        </div>
+      )}
+
+      <div className="min-h-0 flex-1">
+        <ResultGrid
+          columns={columns}
+          rows={canEdit ? editing.displayRows : rows}
+          searchable
+          searchTarget={searchTarget}
+          tableName={tableName}
+          databaseType={connection?.type ?? null}
+          {...(editable && { primaryKey: editable.keyColumns })}
+          {...(canEdit && {
+            isCellChanged: editing.isCellChanged,
+            editingCell: editing.editingCell,
+            onCellDoubleClick: (rowIndex: number, column: string) => {
+              if (isWritable(column)) editing.startEdit(rowIndex, column);
+            },
+            renderEditor: (rowIndex: number, column: string) => (
+              <CellEditor
+                key={`${rowIndex}:${column}`}
+                value={editing.displayRows[rowIndex]?.[column] ?? null}
+                onCommit={editing.commitEdit}
+                onCancel={editing.cancelEdit}
+              />
+            ),
+          })}
+          {...(showPanel && {
+            rowPanelLabel: canEdit ? 'Edit row' : 'Row',
+            rowPanel: (rowIndex: number, column: string, panel: RowPanelControls) => (
+              <RowEditorPanel
+                key={version}
+                rowNumber={rowIndex + 1}
+                tableLabel={tableLabel}
+                fields={fields()}
+                original={rows[rowIndex] ?? {}}
+                current={(canEdit ? editing.displayRows : rows)[rowIndex] ?? {}}
+                focusColumn={column}
+                focusField={panel.focusField}
+                onFieldFocused={panel.onFieldFocused}
+                isChanged={(name) => canEdit && editing.isCellChanged(rowIndex, name)}
+                onChange={(name, value) => {
+                  if (isWritable(name)) editing.setCellValue(rowIndex, name, value);
+                }}
+                pendingCount={canEdit ? editing.pendingCount : 0}
+                rowChanged={canEdit && editing.editedRows.includes(rowIndex)}
+                onRevertRow={() => editing.revertRow(rowIndex)}
+                onDiscard={editing.discard}
+                onSave={requestSave}
+                saving={saving}
+                error={error}
+                readOnlyReason={canEdit ? null : readOnlyReason}
+                onClose={panel.close}
+              />
+            ),
+          })}
+        />
+      </div>
+
+      {confirming && (
+        <Modal
+          title="Save changes?"
+          subtitle={`${editing.pendingCount} row${editing.pendingCount === 1 ? '' : 's'} in ${tableLabel}${
+            production ? ' · production' : ''
+          }`}
+          icon={<Save size={16} />}
+          onClose={() => setConfirming(false)}
+          footer={
+            <>
+              <button type="button" onClick={() => setConfirming(false)} className={secondaryButtonClass}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                autoFocus
+                onClick={() => void save()}
+                className={
+                  production
+                    ? primaryButtonClass.replace('bg-blue-600', 'bg-red-600').replace('hover:bg-blue-500', 'hover:bg-red-500')
+                    : primaryButtonClass
+                }
+              >
+                Save changes
+              </button>
+            </>
+          }
+        >
+          <div className="space-y-2 px-5 py-4 text-xs text-gray-300">
+            {editing.editedRows.slice(0, 8).map((index) => (
+              <div key={index} className="rounded border border-(--c-2b303b) px-2 py-1.5">
+                <div className="mb-1 text-[10px] text-gray-500">
+                  Row {index + 1} ·{' '}
+                  {editable?.keyColumns.map((column) => `${column} = ${String(rows[index][column])}`).join(', ')}
+                </div>
+                {columns
+                  .filter((column) => editing.isCellChanged(index, column))
+                  .map((column) => (
+                    <div key={column} className="flex gap-2 font-mono text-[11px]">
+                      <span className="text-gray-400">{column}:</span>
+                      <span className="truncate text-gray-500 line-through">{display(rows[index][column])}</span>
+                      <span className="truncate text-amber-300">{display(editing.displayRows[index][column])}</span>
+                    </div>
+                  ))}
+              </div>
+            ))}
+            {editing.editedRows.length > 8 && (
+              <div className="text-gray-500">…and {editing.editedRows.length - 8} more rows.</div>
+            )}
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+function display(value: unknown): string {
+  if (value === null || value === undefined) return 'NULL';
+  const text = typeof value === 'object' ? JSON.stringify(value) : String(value);
+  return text.length > 80 ? `${text.slice(0, 80)}…` : text;
+}

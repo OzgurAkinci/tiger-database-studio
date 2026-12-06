@@ -169,6 +169,19 @@ veritabanı istemcisi (macOS ve Windows).
   etkilenir: kopyalama, dışa aktarma ve düzenleme ham değeri kullanır, hücrenin üstüne gelince ham değer
   görünür. PostgreSQL `date` / `timestamp` ve SQL Server `date` / `datetime` / `datetime2` / `time`
   değerleri artık saat dilimine çevrilmeden okunur (önceden `date` bir önceki güne kayıyordu).
+- **Sorgu sonucunu düzenleme:** SQL editöründe çalışan bir SELECT tek bir tablodan geliyorsa ve
+  birincil anahtar kolonlarını içeriyorsa sonuç yerinde düzenlenir; UPDATE yazmak gerekmez. Bir hücreye
+  çift tıklayınca (ya da Enter) sağda satır paneli açılır: her kolon için tipine uygun alan (boolean için
+  true / false / NULL, uzun metin ve JSON için çok satırlı kutu), NULL düğmesi, değişen alanlarda "Undo".
+  Panel ızgarada seçilen satırı izler. F2 hücreyi yerinde düzenler. Değişiklikler sarı işaretlenir ve
+  "N unsaved rows" çubuğundan ya da panelden **Save** (Ctrl+Enter) ile tek transaction'da kaydedilir;
+  kaydedilen satırlar veritabanından yeniden okunur. Ayarlardaki "Confirm data changes" açıksa (varsayılan:
+  production bağlantılarında) kayıttan önce eski → yeni değerler gösterilir, SQL gösterilmez.
+  Birincil anahtar, ifadeyle hesaplanan ya da yeniden adlandırılan kolonlar (`upper(x) AS y`) salt
+  okunurdur. JOIN / UNION / alt sorgu sonuçları, çok ifadeli betikler, salt okunur bağlantılar,
+  ClickHouse ve manual commit modunda bekleyen yazma varken düzenleme kapalıdır; panel nedenini gösterir
+  (ör. "include the primary key (id) in the SELECT list"). Sorgu yeniden çalıştırılınca kaydedilmemiş
+  değişiklikler bırakılır.
 - **Bellek göstergesi:** durum çubuğundaki "RAM" uygulamanın anlık bellek kullanımını 2 saniyede
   bir gösterir (2 GB'ı aşınca sarıya döner); tıklayınca süreç süreç dağılım (arayüz, ana süreç, GPU,
   local service, Java köprüsü), son 2 dakikanın grafiği ve en yüksek değer açılır. Değerler

@@ -28,6 +28,7 @@ import { lineAndColumn } from '../lib/errorLocation';
 import { DEFAULT_LAYOUT, setLayout, useLayoutSizes } from '../lib/layout';
 import { guessTableName } from '../lib/resultFormats';
 import type { TableReference } from '../lib/tableReference';
+import EditableQueryResult from './EditableQueryResult';
 import ExplainPlanView from './ExplainPlanView';
 import ExportAllDialog from './ExportAllDialog';
 import ExportMenu from './ExportMenu';
@@ -546,15 +547,37 @@ export default function QueryTabView({
                   </div>
                 )}
                 <div className="min-h-0 flex-1">
-                  <ResultGrid
-                    key={activeSet ?? 'single'}
-                    columns={shown.columns}
-                    rows={shown.rows}
-                    searchable
-                    searchTarget={searchSlot}
-                    tableName={resultTable}
-                    databaseType={connection?.type ?? null}
-                  />
+                  {resultSets ? (
+                    <ResultGrid
+                      key={activeSet ?? 'single'}
+                      columns={shown.columns}
+                      rows={shown.rows}
+                      searchable
+                      searchTarget={searchSlot}
+                      tableName={resultTable}
+                      databaseType={connection?.type ?? null}
+                    />
+                  ) : (
+                    // Tek tablodan gelen sonuç yerinde düzenlenebilir (SQL yazmadan).
+                    <EditableQueryResult
+                      columns={shown.columns}
+                      rows={shown.rows}
+                      sql={tab.lastRunSql}
+                      tableName={resultTable}
+                      connection={connection}
+                      schema={tab.schema}
+                      completion={completion?.connectionId === tab.connectionId ? completion : null}
+                      blockedReason={
+                        tab.running
+                          ? 'a query is running'
+                          : pending
+                            ? 'commit or roll back the open transaction first'
+                            : null
+                      }
+                      searchTarget={searchSlot}
+                      onRowsChange={(rows) => result && onChange({ result: { ...result, rows } })}
+                    />
+                  )}
                 </div>
               </div>
             ) : result && !tab.error ? (
