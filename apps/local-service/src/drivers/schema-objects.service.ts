@@ -18,6 +18,7 @@ import type {
   SchemaSnapshotResponse,
   SchemaSnapshotTable,
   TableDetailsResponse,
+  TableRelationsResponse,
 } from '@tukaka/contracts';
 
 import { QueryHistoryService } from '../queries/query-history.service';
@@ -100,6 +101,28 @@ export class SchemaObjectsService {
         indexes,
         foreignKeys,
         ddl,
+      };
+    });
+  }
+
+  /**
+   * Tablonun yabancı anahtarları: bağlandığı tablolar ve (aynı şemadan) ona
+   * bağlanan tablolar.
+   */
+  async getTableRelations(
+    connectionId: string,
+    schema: string,
+    table: string,
+  ): Promise<TableRelationsResponse> {
+    const { connection, password, driver } = await this.contextService.resolve(connectionId);
+
+    return this.upstream('Table relations', async () => {
+      const all = await driver.getForeignKeys(connection, password, schema);
+      return {
+        outgoing: all.filter((key) => key.table === table),
+        incoming: all
+          .filter((key) => key.referencedSchema === schema && key.referencedTable === table)
+          .map((key) => ({ ...key, schema })),
       };
     });
   }

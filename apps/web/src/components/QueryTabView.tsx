@@ -29,6 +29,7 @@ import { DEFAULT_LAYOUT, setLayout, useLayoutSizes } from '../lib/layout';
 import { guessTableName } from '../lib/resultFormats';
 import type { TableReference } from '../lib/tableReference';
 import ExplainPlanView from './ExplainPlanView';
+import ExportAllDialog from './ExportAllDialog';
 import ExportMenu from './ExportMenu';
 import ResizeHandle from './ResizeHandle';
 import ResultGrid from './ResultGrid';
@@ -135,6 +136,7 @@ export default function QueryTabView({
   };
   const [hasSelection, setHasSelection] = useState(false);
   const [searchSlot, setSearchSlot] = useState<HTMLDivElement | null>(null);
+  const [exportAll, setExportAll] = useState<string | null>(null);
   const handleCursorChange = useCallback(
     (position: CursorPosition) => {
       setHasSelection(Boolean(position.selected));
@@ -472,6 +474,13 @@ export default function QueryTabView({
               disabled={!shown || shown.columns.length === 0}
               tableName={resultTable}
               databaseType={connection?.type ?? null}
+              {...(!resultSets &&
+                tab.lastRunSql &&
+                tab.connectionId &&
+                shown &&
+                shown.columns.length > 0 && {
+                  onExportAll: () => setExportAll(tab.lastRunSql),
+                })}
             />
           </div>
         </div>
@@ -691,6 +700,18 @@ export default function QueryTabView({
             {shown?.truncated && (
               <span className="text-amber-400">
                 Limited to first {shown.rowCount} rows
+                {!resultSets && tab.lastRunSql && tab.connectionId && (
+                  <>
+                    {' · '}
+                    <button
+                      type="button"
+                      onClick={() => setExportAll(tab.lastRunSql)}
+                      className="underline decoration-dotted hover:text-amber-300"
+                    >
+                      export all rows
+                    </button>
+                  </>
+                )}
               </span>
             )}
             {result && <span>{result.durationMs} ms</span>}
@@ -717,6 +738,16 @@ export default function QueryTabView({
         </div>
       </section>
       </div>
+      {exportAll && tab.connectionId && (
+        <ExportAllDialog
+          connectionId={tab.connectionId}
+          source={{ sql: exportAll, schema: tab.schema }}
+          fileBaseName={tab.title.replace(/\.sql$/, '') || 'result'}
+          tableName={resultTable}
+          databaseType={connection?.type ?? null}
+          onClose={() => setExportAll(null)}
+        />
+      )}
     </div>
   );
 }

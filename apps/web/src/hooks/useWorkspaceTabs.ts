@@ -5,6 +5,7 @@ import type {
   ExecuteQueryResponse,
   ExplainResponse,
   SavedQuery,
+  TableFilter,
 } from '@tukaka/contracts';
 
 import { ApiError, errorMessage } from '../api/client';
@@ -83,6 +84,8 @@ export interface TableTab {
   table: string;
   tableType: 'table' | 'view';
   view: 'structure' | 'data' | 'ddl';
+  /** Yabancı anahtarla açılan sekmelerin başlangıç filtresi. */
+  filters?: TableFilter[];
 }
 
 export interface ErTab {
@@ -125,7 +128,7 @@ type PersistedTab =
     > & { schema?: string | null; manualCommit?: boolean; txSessionId?: string | null }
   | Pick<
       TableTab,
-      'kind' | 'id' | 'connectionId' | 'schema' | 'table' | 'tableType' | 'view'
+      'kind' | 'id' | 'connectionId' | 'schema' | 'table' | 'tableType' | 'view' | 'filters'
     >
   | ErTab
   | CompareTab
@@ -245,6 +248,7 @@ function persist(tabs: WorkspaceTab[], activeTabId: string | null) {
             table: tab.table,
             tableType: tab.tableType,
             view: tab.view,
+            ...(tab.filters?.length ? { filters: tab.filters } : {}),
           },
     ),
   };
@@ -413,13 +417,18 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
       table: string,
       tableType: 'table' | 'view',
       view?: TableTab['view'],
+      filters?: TableFilter[],
     ) => {
+      // Filtreli açılışta (FK gezinmesi) aynı filtreyle açık sekme yeniden
+      // kullanılır; yoksa yeni sekme açılır ki kullanıcının asıl sekmesi bozulmasın.
+      const filterKey = JSON.stringify(filters?.length ? filters : []);
       const existing = tabsRef.current.find(
         (tab) =>
           tab.kind === 'table' &&
           tab.connectionId === connectionId &&
           tab.schema === schema &&
-          tab.table === table,
+          tab.table === table &&
+          JSON.stringify(tab.filters?.length ? tab.filters : []) === filterKey,
       );
 
       if (existing) {
@@ -441,6 +450,7 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
         table,
         tableType,
         view: view ?? 'data',
+        ...(filters?.length ? { filters } : {}),
       };
 
       setTabs((previous) => [...previous, tab]);

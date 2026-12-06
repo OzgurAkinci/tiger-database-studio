@@ -4,6 +4,7 @@ import type {
   ConnectionProfile,
   DatabaseColumn,
   TableDetailsResponse,
+  TableFilter,
 } from '@tukaka/contracts';
 
 import { errorMessage } from '../api/client';
@@ -26,6 +27,8 @@ interface TableTabViewProps {
   onViewChange: (view: TableTab['view']) => void;
   /** Verilen SQL'i yeni bir sorgu sekmesinde açar. */
   onQueryTable: (sql: string) => void;
+  /** Yabancı anahtarla bağlı kayıtları filtreli bir tablo sekmesinde açar. */
+  onOpenRelated?: (schema: string, table: string, filters: TableFilter[]) => void;
 }
 
 export default function TableTabView({
@@ -34,6 +37,7 @@ export default function TableTabView({
   defaultPageSize,
   onViewChange,
   onQueryTable,
+  onOpenRelated,
 }: TableTabViewProps) {
   const [reloadToken, setReloadToken] = useState(0);
   const [loaded, setLoaded] = useState<{
@@ -304,6 +308,8 @@ export default function TableTabView({
               defaultPageSize={defaultPageSize}
               canEdit={canEdit && !loading}
               databaseType={type ?? null}
+              {...(tab.filters && { initialFilters: tab.filters })}
+              {...(onOpenRelated && { onOpenRelated })}
             />
           </div>
         )}

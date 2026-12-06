@@ -1028,6 +1028,9 @@ function App() {
                     defaultPageSize={settings.pageSize}
                     onViewChange={(view) => workspace.updateTab(tab.id, { view })}
                     onQueryTable={(sql) => newQueryTab(tab.connectionId, sql)}
+                    onOpenRelated={(schema, table, filters) =>
+                      workspace.openTableTab(tab.connectionId, schema, table, 'table', 'data', filters)
+                    }
                   />
                 )}
               </div>

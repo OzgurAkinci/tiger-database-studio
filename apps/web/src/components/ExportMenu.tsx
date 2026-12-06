@@ -13,6 +13,9 @@ interface ExportMenuProps {
   /** SQL INSERT export: table name. */
   tableName?: string | null;
   databaseType?: DatabaseType | null;
+  /** Satır sınırı olmadan tümünü dosyaya yazar (büyük dışa aktarma). */
+  onExportAll?: () => void;
+  exportAllLabel?: string;
 }
 
 export default function ExportMenu({
@@ -22,6 +25,8 @@ export default function ExportMenu({
   disabled,
   tableName,
   databaseType,
+  onExportAll,
+  exportAllLabel = 'Export all rows…',
 }: ExportMenuProps) {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -49,7 +54,7 @@ export default function ExportMenu({
       <button
         type="button"
         title="Export"
-        disabled={disabled}
+        disabled={disabled && !onExportAll}
         onClick={() => setOpen((value) => !value)}
         className="flex items-center gap-1 hover:text-white disabled:opacity-40 disabled:hover:text-inherit"
       >
@@ -57,7 +62,7 @@ export default function ExportMenu({
       </button>
 
       {open && (
-        <div className="absolute right-0 top-full z-30 mt-2 w-44 overflow-hidden rounded-md border border-(--c-343a46) bg-(--c-1c2029) py-1 shadow-xl">
+        <div className="absolute right-0 top-full z-30 mt-2 w-52 overflow-hidden rounded-md border border-(--c-343a46) bg-(--c-1c2029) py-1 shadow-xl">
           <div className="px-3 py-1.5 text-[10px] uppercase tracking-wider text-gray-500">
             Export {rows.length} rows
           </div>
@@ -65,12 +70,29 @@ export default function ExportMenu({
             <button
               key={format}
               type="button"
+              disabled={disabled}
               onClick={() => exportAs(format)}
-              className="block w-full px-3 py-2 text-left text-xs text-gray-300 hover:bg-(--c-292e39)"
+              className="block w-full px-3 py-2 text-left text-xs text-gray-300 hover:bg-(--c-292e39) disabled:opacity-40 disabled:hover:bg-transparent"
             >
               {label}
             </button>
           ))}
+          {onExportAll && (
+            <>
+              <div className="my-1 border-t border-(--c-343a46)" />
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  onExportAll();
+                }}
+                title="No row limit: rows are read page by page and streamed to the file"
+                className="block w-full px-3 py-2 text-left text-xs text-blue-300 hover:bg-(--c-292e39)"
+              >
+                {exportAllLabel}
+              </button>
+            </>
+          )}
         </div>
       )}
     </div>

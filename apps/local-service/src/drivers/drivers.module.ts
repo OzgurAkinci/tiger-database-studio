@@ -19,6 +19,7 @@ import { SchemaObjectsService } from './schema-objects.service';
 import { SshController } from './ssh.controller';
 import { SshTunnelService } from './ssh-tunnel.service';
 import { TableDataService } from './table-data/table-data.service';
+import { TableTransferService } from './table-data/table-transfer.service';
 import { TransactionSessionsService } from './transaction-sessions.service';
 
 @Module({
@@ -36,6 +37,7 @@ import { TransactionSessionsService } from './transaction-sessions.service';
     SchemaObjectsService,
     SshTunnelService,
     TableDataService,
+    TableTransferService,
     TransactionSessionsService,
   ],
   exports: [

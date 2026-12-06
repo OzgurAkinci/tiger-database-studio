@@ -137,6 +137,11 @@ export interface SqlDialect {
    * (ILIKE olmayan veritabanlarında, ör. Oracle: UPPER(:1)).
    */
   likeParameter?: (placeholder: string) => string;
+  /**
+   * Çok satırlı INSERT biçimi: `values` = VALUES (..), (..) (varsayılan);
+   * `union` = SELECT .. FROM DUAL UNION ALL .. (Oracle).
+   */
+  multiRowInsert?: 'values' | 'union';
   /** Sayfalama: LIMIT/OFFSET ya da OFFSET/FETCH. */
   paginate: (limit: number, offset: number, hasOrderBy: boolean) => string;
 }

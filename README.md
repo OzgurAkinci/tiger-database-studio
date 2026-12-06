@@ -142,6 +142,25 @@ veritabanı istemcisi (macOS ve Windows).
   oturum sonlandırılır), Oracle (`V$SESSION`, `V$SQL`, `V$TRANSACTION` okuma; iptal/sonlandırma için
   ALTER SYSTEM; sorgu iptali 18c+), ClickHouse (yalnızca çalışan sorgular ve iptal). SQLite ve IBM i
   desteklenmez.
+- **Yabancı anahtarla gezinme:** Data Viewer'da yabancı anahtar hücrelerinde küçük bir bağlantı
+  simgesi çıkar; simgeye (ya da Ctrl/⌘ + tık) tıklayınca bağlı kayıt, filtreli yeni bir sekmede açılır
+  (ör. `customers · id = 2`). Satıra sağ tık → "Referencing Rows" bu satıra bağlı kayıtları (ör. müşterinin
+  siparişleri), "Referenced Rows" satırın işaret ettiği kayıtları listeler. Bileşik anahtarlar desteklenir;
+  değeri NULL olan anahtarlarda bağlantı gösterilmez. Aynı filtreyle açık sekme varsa ona geçilir.
+- **CSV / Excel'den içe aktarma:** Data Viewer'da "Import…" (düzenlenebilir tablolarda). CSV, TSV ve
+  Excel (.xlsx, sayfa seçilerek) okunur; ayraç, kodlama (UTF-8, UTF-16, Windows-1254) ve ondalık virgül
+  kendiliğinden bulunur. Kolonlar adla eşlenir (büyük/küçük harf, boşluk ve Türkçe harf farkı gözetmeden),
+  elle değiştirilebilir; zorunlu kolon eşlenmeden yükleme başlamaz. Önizleme değerleri hedef tipe çevrilmiş
+  halde gösterir ve tipe uymayanları (ör. sayı kolonunda "abc") önceden işaretler. Satırlar 2.000'lik
+  parçalar halinde çok satırlı, parametreli INSERT'lerle gönderilir. "All or nothing" seçiliyse tüm
+  yükleme tek transaction'dır; hata ya da iptalde hiçbir satır kalmaz. "Commit every batch" her parçayı
+  ayrı commit eder (ClickHouse'ta tek seçenek). En fazla 200 MB dosya; eski .xls desteklenmez.
+- **Büyük dışa aktarma:** Data Viewer'da dışa aktarma menüsü → "Export entire table…", sorgu sonucunda
+  "Export all rows…" (ya da durum çubuğundaki "export all rows"). Satır sınırı olmadan, 5.000'lik sayfalar
+  halinde okunup seçilen dosyaya parça parça yazılır; bellekte tüm sonuç tutulmaz. Tablolar birincil
+  anahtara göre (keyset) sayfalanır; anahtarsız tablolar ve sorgular OFFSET ile okunur (uyarı verilir;
+  sorgularda sabit sıra için ORDER BY ekleyin). Yalnızca tek bir SELECT dışa aktarılabilir. Biçimler: CSV,
+  JSON, SQL INSERT. İptal edilirse yarım dosya silinir.
 - **Bellek göstergesi:** durum çubuğundaki "RAM" uygulamanın anlık bellek kullanımını 2 saniyede
   bir gösterir (2 GB'ı aşınca sarıya döner); tıklayınca süreç süreç dağılım (arayüz, ana süreç, GPU,
   local service, Java köprüsü), son 2 dakikanın grafiği ve en yüksek değer açılır. Değerler

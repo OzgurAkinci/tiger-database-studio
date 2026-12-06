@@ -1,10 +1,15 @@
 import type {
   ActivityAction,
   ActivitySnapshot,
+  TableRelationsResponse,
   ApiMessage,
   ApplyChangesPayload,
   ApplyChangesResponse,
   ErDiagramResponse,
+  ExportPageRequest,
+  ExportPageResponse,
+  ImportRowsRequest,
+  ImportRowsResponse,
   SchemaSnapshotResponse,
   ExplainResponse,
   RoutineDefinitionResponse,
@@ -89,6 +94,11 @@ export const connectionsApi = {
       { method: 'POST', ...jsonBody(payload) },
     ),
 
+  getTableRelations: (id: string, schema: string, table: string) =>
+    request<TableRelationsResponse>(
+      `/connections/${id}/schemas/${enc(schema)}/tables/${enc(table)}/relations`,
+    ),
+
   getTableDetails: (id: string, schema: string, table: string) =>
     request<TableDetailsResponse>(
       `/connections/${id}/schemas/${enc(schema)}/tables/${enc(table)}/details`,
@@ -104,6 +114,21 @@ export const connectionsApi = {
       `/connections/${id}/schemas/${enc(schema)}/tables/${enc(table)}/changes`,
       { method: 'POST', ...jsonBody(payload) },
     ),
+
+  /** CSV / Excel içe aktarma: bir parça satırı tabloya ekler. */
+  importRows: (id: string, schema: string, table: string, payload: ImportRowsRequest, signal?: AbortSignal) =>
+    request<ImportRowsResponse>(
+      `/connections/${id}/schemas/${enc(schema)}/tables/${enc(table)}/import`,
+      { method: 'POST', ...jsonBody(payload), ...(signal && { signal }) },
+    ),
+
+  /** Büyük dışa aktarma: tablonun ya da tek bir SELECT'in bir sayfası. */
+  exportPage: (id: string, payload: ExportPageRequest, signal?: AbortSignal) =>
+    request<ExportPageResponse>(`/connections/${id}/export-page`, {
+      method: 'POST',
+      ...jsonBody(payload),
+      ...(signal && { signal }),
+    }),
 
   getRoutines: (id: string, schema: string) =>
     request<RoutinesResponse>(`/connections/${id}/schemas/${enc(schema)}/routines`),

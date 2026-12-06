@@ -2,6 +2,7 @@ import { Activity, ArrowLeftRight, FileCode2, Loader2, Network, Plus, Table2, X 
 
 import { hasPendingTransaction, isDirty, type WorkspaceTab } from '../hooks/useWorkspaceTabs';
 import type { ConnectionSafety } from '../lib/environments';
+import { filterSummary } from '../lib/foreignKeys';
 
 interface TabsBarProps {
   tabs: WorkspaceTab[];
@@ -21,6 +22,10 @@ function tabLabel(tab: WorkspaceTab) {
     return tab.source?.schema && tab.target?.schema
       ? `${tab.source.schema} ⇄ ${tab.target.schema}`
       : 'Compare Schemas';
+  }
+  if (tab.filters?.length) {
+    const summary = filterSummary(tab.filters);
+    return `${tab.table} · ${summary.length > 24 ? `${summary.slice(0, 23)}…` : summary}`;
   }
   return tab.table;
 }
@@ -42,7 +47,7 @@ export default function TabsBar({
           const envColor = safety?.info?.color;
           const baseTitle =
             tab.kind === 'table'
-              ? `${tab.schema}.${tab.table}`
+              ? `${tab.schema}.${tab.table}${tab.filters?.length ? ` where ${filterSummary(tab.filters)}` : ''}`
               : tab.kind === 'er'
                 ? `ER diagram: ${tab.schema}`
                 : tab.kind === 'compare'

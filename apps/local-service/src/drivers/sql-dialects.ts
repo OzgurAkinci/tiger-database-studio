@@ -100,6 +100,7 @@ export const oracleDialect: SqlDialect = {
   // Oracle'da DEFAULT VALUES yok; bir kolonu DEFAULT ile vermek gerekir.
   insertDefaultValues: (tableRef, firstColumn) =>
     `INSERT INTO ${tableRef} (${firstColumn}) VALUES (DEFAULT)`,
+  multiRowInsert: 'union',
   // 12c+: ORDER BY gerektirmeyen OFFSET/FETCH.
   paginate: (limit, offset) => ` OFFSET ${offset} ROWS FETCH NEXT ${limit} ROWS ONLY`,
 };

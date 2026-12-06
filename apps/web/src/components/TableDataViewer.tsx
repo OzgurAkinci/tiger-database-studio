@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -12,6 +12,7 @@ import {
   Save,
   Trash2,
   Undo2,
+  Upload,
   X,
 } from '../icons';
 import type {
@@ -20,14 +21,19 @@ import type {
   FilterOperator,
   TableDataResponse,
   TableFilter,
+  TableRelationsResponse,
   TableSort,
 } from '@tukaka/contracts';
 
 import { errorMessage } from '../api/client';
 import { connectionsApi } from '../api/connections';
 import { useRowEditing } from '../hooks/useRowEditing';
+import { filterSummary, keysByColumn, referencedFilters, referencingFilters } from '../lib/foreignKeys';
+import type { MenuEntry } from '../lib/menu';
 import CellEditor from './CellEditor';
+import ExportAllDialog from './ExportAllDialog';
 import ExportMenu from './ExportMenu';
+import ImportDialog from './ImportDialog';
 import ResultGrid from './ResultGrid';
 import ReviewChangesDialog from './ReviewChangesDialog';
 
@@ -41,6 +47,10 @@ interface TableDataViewerProps {
   canEdit: boolean;
   /** For "copy as INSERT" identifier quoting. */
   databaseType?: DatabaseType | null;
+  /** Sekme açılırken uygulanan filtreler (ör. yabancı anahtardan gelinince). */
+  initialFilters?: TableFilter[];
+  /** Yabancı anahtarla bağlı kayıtları filtreli bir sekmede açar. */
+  onOpenRelated?: (schema: string, table: string, filters: TableFilter[]) => void;
 }
 
 const operators: Array<[FilterOperator, string]> = [
@@ -78,13 +88,35 @@ export default function TableDataViewer({
   defaultPageSize,
   canEdit,
   databaseType = null,
+  initialFilters,
+  onOpenRelated,
 }: TableDataViewerProps) {
   const [pageSize, setPageSize] = useState(defaultPageSize);
   const [offset, setOffset] = useState(0);
   const [sort, setSort] = useState<TableSort | null>(null);
-  const [filters, setFilters] = useState<TableFilter[]>([]);
-  const [draftFilters, setDraftFilters] = useState<DraftFilter[]>([]);
-  const [showFilters, setShowFilters] = useState(false);
+  const [filters, setFilters] = useState<TableFilter[]>(() => initialFilters ?? []);
+  const [draftFilters, setDraftFilters] = useState<DraftFilter[]>(() =>
+    (initialFilters ?? []).map((filter, index) => ({ ...filter, key: -(index + 1) })),
+  );
+  const [showFilters, setShowFilters] = useState(() => Boolean(initialFilters?.length));
+
+  // Yabancı anahtar ilişkileri (bağlı kayıtlara gitmek için).
+  const [relations, setRelations] = useState<TableRelationsResponse | null>(null);
+  useEffect(() => {
+    if (!onOpenRelated) return;
+    let cancelled = false;
+    connectionsApi.getTableRelations(connectionId, schema, table).then(
+      (response) => {
+        if (!cancelled) setRelations(response);
+      },
+      // İlişkiler alınamazsa gezinme olmadan devam edilir.
+      () => undefined,
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [connectionId, schema, table, onOpenRelated]);
+  const keyOfColumn = useMemo(() => keysByColumn(relations?.outgoing ?? []), [relations]);
 
   const [reloadToken, setReloadToken] = useState(0);
   // Son tamamlanan isteğin sonucu; yükleme sırasında eski veri gösterilmeye devam eder.
@@ -158,6 +190,7 @@ export default function TableDataViewer({
   });
 
   const [review, setReview] = useState<string[] | null>(null);
+  const [transfer, setTransfer] = useState<'import' | 'export' | null>(null);
   const [applying, setApplying] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
 
@@ -254,6 +287,66 @@ export default function TableDataViewer({
 
   const total = data?.totalCount ?? null;
   const rows = data?.rows ?? [];
+  const gridRows = canEdit ? editing.displayRows : rows;
+
+  // --- Yabancı anahtarla gezinme ------------------------------------------
+  const cellLink = (rowIndex: number, column: string): string | null => {
+    const key = keyOfColumn.get(column);
+    const row = gridRows[rowIndex];
+    if (!key || !row) return null;
+    const target = referencedFilters(key, row);
+    return target ? `Open ${key.referencedTable} where ${filterSummary(target)}` : null;
+  };
+
+  const openReferenced = (rowIndex: number, column: string) => {
+    const key = keyOfColumn.get(column);
+    const row = gridRows[rowIndex];
+    const target = key && row ? referencedFilters(key, row) : null;
+    if (key && target) onOpenRelated?.(key.referencedSchema, key.referencedTable, target);
+  };
+
+  const rowMenu = (rowIndex: number, column: string): MenuEntry[] => {
+    const row = gridRows[rowIndex];
+    if (!row || !relations || !onOpenRelated) return [];
+    const items: MenuEntry[] = [];
+
+    const outgoing = relations.outgoing
+      .map((key) => ({ key, target: referencedFilters(key, row) }))
+      .filter((item) => item.target !== null);
+    const cellKey = keyOfColumn.get(column);
+    const cellTarget = outgoing.find((item) => item.key === cellKey);
+    if (cellTarget) {
+      items.push({
+        label: `Open Referenced Row (${cellTarget.key.referencedTable})`,
+        onSelect: () => onOpenRelated(cellTarget.key.referencedSchema, cellTarget.key.referencedTable, cellTarget.target!),
+      });
+    }
+    if (outgoing.length > (cellTarget ? 1 : 0)) {
+      items.push({
+        label: 'Referenced Rows',
+        onSelect: () => undefined,
+        submenu: outgoing.map(({ key, target }) => ({
+          label: `${key.referencedTable} (${key.columns.join(', ')})`,
+          onSelect: () => onOpenRelated(key.referencedSchema, key.referencedTable, target!),
+        })),
+      });
+    }
+
+    const incoming = relations.incoming
+      .map((key) => ({ key, target: referencingFilters(key, row) }))
+      .filter((item) => item.target !== null);
+    if (incoming.length) {
+      items.push({
+        label: 'Referencing Rows',
+        onSelect: () => undefined,
+        submenu: incoming.map(({ key, target }) => ({
+          label: `${key.table} (${key.columns.join(', ')})`,
+          onSelect: () => onOpenRelated(key.schema, key.table, target!),
+        })),
+      });
+    }
+    return items;
+  };
   const page = Math.floor(offset / pageSize) + 1;
   const pageCount = total !== null ? Math.max(1, Math.ceil(total / pageSize)) : null;
   const canPrevious = offset > 0;
@@ -323,6 +416,8 @@ export default function TableDataViewer({
               disabled={rows.length === 0}
               tableName={`${schema}.${table}`}
               databaseType={databaseType}
+              onExportAll={() => setTransfer('export')}
+              exportAllLabel="Export entire table…"
             />
           </div>
         </div>
@@ -336,6 +431,21 @@ export default function TableDataViewer({
             >
               <Plus size={12} />
               Add row
+            </button>
+
+            <button
+              type="button"
+              disabled={editing.pendingCount > 0 || columns.length === 0}
+              onClick={() => setTransfer('import')}
+              title={
+                editing.pendingCount > 0
+                  ? 'Save or discard the pending changes first'
+                  : 'Import rows from a CSV, TSV or Excel file'
+              }
+              className="flex items-center gap-1 text-gray-400 hover:text-white disabled:opacity-40 disabled:hover:text-gray-400"
+            >
+              <Upload size={12} />
+              Import…
             </button>
 
             {canUpdate && (
@@ -498,7 +608,12 @@ export default function TableDataViewer({
           <>
             <ResultGrid
               columns={data.columns}
-              rows={canEdit ? editing.displayRows : rows}
+              rows={gridRows}
+              {...(onOpenRelated && {
+                cellLink,
+                onCellLink: openReferenced,
+                rowMenu,
+              })}
               startIndex={offset + 1}
               sort={sort}
               onSortChange={(next) =>
@@ -623,6 +738,26 @@ export default function TableDataViewer({
           </div>
         </div>
       </div>
+      {transfer === 'import' && (
+        <ImportDialog
+          connectionId={connectionId}
+          schema={schema}
+          table={table}
+          columns={columns}
+          databaseType={databaseType ?? null}
+          onClose={() => setTransfer(null)}
+          onImported={reloadData}
+        />
+      )}
+      {transfer === 'export' && (
+        <ExportAllDialog
+          connectionId={connectionId}
+          source={{ schema, table }}
+          fileBaseName={`${schema}.${table}`}
+          databaseType={databaseType ?? null}
+          onClose={() => setTransfer(null)}
+        />
+      )}
       {review && (
         <ReviewChangesDialog
           statements={review}

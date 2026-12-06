@@ -6,6 +6,7 @@ import {
   ArrowUpDown,
   Check,
   Copy,
+  ExternalLink,
   Key,
   ScrollText,
   Search,
@@ -70,6 +71,14 @@ interface ResultGridProps {
   /** Verilirse çift tık / Enter / F2 hücreyi düzenler; verilmezse detay panelini açar. */
   onCellDoubleClick?: (rowIndex: number, column: string) => void;
   onRowNumberClick?: (rowIndex: number, event: React.MouseEvent) => void;
+
+  // --- İlişkiler (yabancı anahtarla gezinme) ---
+  /** Hücre bağlı bir kayda gidiyorsa açıklaması (düğmenin ipucu), yoksa null. */
+  cellLink?: (rowIndex: number, column: string) => string | null;
+  /** Bağlı kaydı açar (hücredeki düğme ya da Ctrl+tık). */
+  onCellLink?: (rowIndex: number, column: string) => void;
+  /** Sağ tık menüsüne eklenecek satıra özel öğeler. */
+  rowMenu?: (rowIndex: number, column: string) => MenuEntry[];
 }
 
 interface Pos {
@@ -171,6 +180,9 @@ export default function ResultGrid({
   renderEditor,
   onCellDoubleClick,
   onRowNumberClick,
+  cellLink,
+  onCellLink,
+  rowMenu,
 }: ResultGridProps) {
   const keyColumns = new Set(primaryKey);
   const settings = useAppSettings();
@@ -485,7 +497,9 @@ export default function ResultGrid({
 
   const menuItems = (): MenuEntry[] => {
     const focusValue = f ? viewRows[f.row]?.[columns[f.col]] : undefined;
+    const extra = f && rowMenu ? rowMenu(sourceIndex(f.row), columns[f.col]) : [];
     return [
+      ...(extra.length ? [...extra, { separator: true } satisfies MenuEntry] : []),
       { label: 'Copy', shortcut: 'Ctrl+C', onSelect: () => void copyAs('tsv') },
       { label: 'Copy with Headers', shortcut: 'Ctrl+Shift+C', onSelect: () => void copyAs('tsvHeader') },
       { label: 'Copy Selection As', submenu: copyFormatsMenu(false), onSelect: () => undefined },
@@ -695,6 +709,7 @@ export default function ResultGrid({
                       const selected = !editing && inRange(rowIndex, colIndex);
                       const focused = !editing && f?.row === rowIndex && f.col === colIndex;
                       const width = widths[column];
+                      const link = editing || isDefault ? null : (cellLink?.(source, column) ?? null);
 
                       return (
                         <td
@@ -703,6 +718,12 @@ export default function ResultGrid({
                           style={width !== undefined ? { maxWidth: width } : undefined}
                           onMouseDown={(event) => {
                             if (event.button !== 0 || editing) return;
+                            // Ctrl/Cmd+tık: bağlı kaydı aç.
+                            if (link && (event.ctrlKey || event.metaKey)) {
+                              event.preventDefault();
+                              onCellLink?.(source, column);
+                              return;
+                            }
                             select({ row: rowIndex, col: colIndex }, event.shiftKey);
                             dragging.current = !event.shiftKey;
                             scrollRef.current?.focus({ preventScroll: true });
@@ -729,6 +750,26 @@ export default function ResultGrid({
                             renderEditor(source, column)
                           ) : isDefault ? (
                             <span className="text-gray-600 italic">DEFAULT</span>
+                          ) : link ? (
+                            <span className="flex min-w-0 items-center gap-1">
+                              <span className="min-w-0 flex-1 truncate">
+                                <Cell value={value} nullText={nullText} needle={highlightColumn(column)} />
+                              </span>
+                              <button
+                                type="button"
+                                tabIndex={-1}
+                                title={`${link} (Ctrl+click)`}
+                                aria-label={link}
+                                onMouseDown={(event) => event.stopPropagation()}
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  onCellLink?.(source, column);
+                                }}
+                                className="shrink-0 rounded p-0.5 text-sky-500/70 hover:bg-sky-500/15 hover:text-sky-300"
+                              >
+                                <ExternalLink size={11} />
+                              </button>
+                            </span>
                           ) : (
                             <Cell value={value} nullText={nullText} needle={highlightColumn(column)} />
                           )}

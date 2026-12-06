@@ -22,6 +22,8 @@ import { ConnectionQueryService } from './connection-query.service';
 import { DatabaseExplorerService } from './database-explorer.service';
 import { TableDataDto } from './dto/table-data.dto';
 import { TableDataService } from './table-data/table-data.service';
+import { TableTransferService } from './table-data/table-transfer.service';
+import { ExportPageDto, ImportRowsDto } from './dto/table-transfer.dto';
 import {
   ApplyChangesDto,
   ExplainDto,
@@ -42,6 +44,7 @@ export class ConnectionTestController {
     private readonly sessions: TransactionSessionsService,
     private readonly scriptRunner: ScriptRunnerService,
     private readonly activity: ActivityService,
+    private readonly transfer: TableTransferService,
   ) {}
 
   /** Activity Monitor: veritabanındaki oturumlar, sorgular ve kilit beklemeleri. */
@@ -193,6 +196,15 @@ export class ConnectionTestController {
     return this.databaseExplorerService.getCompletion(id);
   }
 
+  @Get(':id/schemas/:schema/tables/:table/relations')
+  getTableRelations(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('schema') schema: string,
+    @Param('table') table: string,
+  ) {
+    return this.schemaObjects.getTableRelations(id, schema, table);
+  }
+
   @Get(':id/schemas/:schema/tables/:table/details')
   getTableDetails(
     @Param('id', ParseUUIDPipe) id: string,
@@ -210,6 +222,23 @@ export class ConnectionTestController {
     @Body() dto: ApplyChangesDto,
   ) {
     return this.schemaObjects.applyChanges(id, schema, table, dto);
+  }
+
+  /** CSV / Excel içe aktarma: bir parça satırı tabloya ekler. */
+  @Post(':id/schemas/:schema/tables/:table/import')
+  importRows(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('schema') schema: string,
+    @Param('table') table: string,
+    @Body() dto: ImportRowsDto,
+  ) {
+    return this.transfer.importRows(id, schema, table, dto);
+  }
+
+  /** Büyük dışa aktarma: tablonun ya da sorgunun bir sayfası. */
+  @Post(':id/export-page')
+  exportPage(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ExportPageDto) {
+    return this.transfer.exportPage(id, dto);
   }
 
   @Get(':id/schemas/:schema/routines')

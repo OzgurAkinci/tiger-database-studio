@@ -534,6 +534,14 @@ export interface DatabaseForeignKey {
   referencedColumns: string[];
 }
 
+/** Tablonun yabancı anahtar ilişkileri (Data Viewer'da gezinme için). */
+export interface TableRelationsResponse {
+  /** Bu tablonun başka tablolara bağlandığı anahtarlar. */
+  outgoing: DatabaseForeignKey[];
+  /** Bu tabloya bağlanan anahtarlar (aynı şemadaki tablolardan); `table` bağlanan tablodur. */
+  incoming: Array<DatabaseForeignKey & { schema: string }>;
+}
+
 export interface TableDetailsResponse {
   success: boolean;
   connectionId: string;
@@ -710,3 +718,51 @@ export interface ActivitySnapshot {
 }
 
 export type ActivityAction = 'cancel' | 'terminate';
+
+// ---------------------------------------------------------------------------
+// Tabloya veri aktarma (CSV / Excel) ve büyük dışa aktarma
+// ---------------------------------------------------------------------------
+
+export type ImportValue = string | number | boolean | null;
+
+export interface ImportRowsRequest {
+  /** Hedef tablo kolonları; her satır bu sırada değer taşır. */
+  columns: string[];
+  rows: ImportValue[][];
+  /**
+   * Verilirse satırlar bu Manual transaction oturumunda eklenir (hepsi ya da
+   * hiçbiri); commit/rollback çağıranın işidir. Verilmezse her istek kendi
+   * transaction'ında commit edilir.
+   */
+  sessionId?: string;
+}
+
+export interface ImportRowsResponse {
+  success: boolean;
+  inserted: number;
+  durationMs: number;
+}
+
+/** Dışa aktarmanın bir sayfası: tablo (anahtar sıralı) ya da tek bir SELECT. */
+export interface ExportPageRequest {
+  schema?: string;
+  table?: string;
+  sql?: string;
+  /** Tablo: son okunan satırın birincil anahtar değerleri (keyset sayfalama). */
+  after?: ImportValue[];
+  /** Birincil anahtarsız tablo ya da sorgu: atlanacak satır sayısı. */
+  offset?: number;
+  limit: number;
+}
+
+export interface ExportPageResponse {
+  columns: string[];
+  rows: Array<Record<string, unknown>>;
+  /** Sonraki sayfa için; null ise bitti. */
+  next: { after?: ImportValue[]; offset?: number } | null;
+  /**
+   * Satırlar birincil anahtara göre mi okunuyor? false ise sayfalama OFFSET
+   * ile yapılır; okuma sırasında değişen tabloda tekrar/eksik satır olabilir.
+   */
+  keyset: boolean;
+}
