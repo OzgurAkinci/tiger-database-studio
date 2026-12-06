@@ -9,6 +9,8 @@ export type CommandId =
   | 'explainQuery'
   | 'formatSql'
   | 'saveQuery'
+  | 'openFile'
+  | 'saveFileAs'
   | 'newQuery'
   | 'closeTab'
   | 'newConnection'
@@ -30,6 +32,8 @@ export const COMMANDS: CommandDefinition[] = [
   { id: 'explainQuery', label: 'Explain query plan', group: 'Editor', shortcut: 'Ctrl+Shift+Enter' },
   { id: 'formatSql', label: 'Format SQL', group: 'Editor', shortcut: 'Shift+Alt+F' },
   { id: 'saveQuery', label: 'Save query', group: 'Editor', shortcut: 'Ctrl+S' },
+  { id: 'saveFileAs', label: 'Save SQL to file', group: 'Editor', shortcut: 'Ctrl+Shift+S' },
+  { id: 'openFile', label: 'Open SQL file', group: 'Application', shortcut: 'Ctrl+O' },
   { id: 'newQuery', label: 'New query tab', group: 'Application', shortcut: 'Ctrl+T' },
   { id: 'closeTab', label: 'Close tab', group: 'Application', shortcut: 'Ctrl+W' },
   { id: 'newConnection', label: 'New connection', group: 'Application', shortcut: 'Ctrl+Shift+N' },

@@ -55,6 +55,14 @@ import { SettingsContext, useApplyAppearance, useSettings } from './hooks/useSet
 import { databases } from './lib/databases';
 import { DEFAULT_LAYOUT, setLayout, useLayoutSizes } from './lib/layout';
 import { shortcutFor, type CommandId } from './lib/shortcuts';
+import {
+  hasFiles,
+  pickSqlFile,
+  readSqlFile,
+  saveSqlFile,
+  sqlFileName,
+  type SqlFile,
+} from './lib/sqlFile';
 import type { ParameterValue, QueryParameter } from './lib/queryParameters';
 import { connectionSafety } from './lib/environments';
 import { formatShortcut, useMenuShortcuts, type MenuDefinition } from './lib/menu';
@@ -321,6 +329,68 @@ function App() {
     [workspace, activeConnectionId],
   );
 
+  // ---------------------------------------------------------------------------
+  // SQL dosyaları
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Dosyayı editöre alır: etkin sorgu sekmesi boşsa ona, değilse yeni bir
+   * sekmeye (adı dosya adı olur).
+   */
+  const openSqlFile = async (file?: File | null) => {
+    const picked = file ?? (await pickSqlFile());
+    if (!picked) return;
+
+    let loaded: SqlFile;
+    try {
+      loaded = await readSqlFile(picked);
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : 'The file could not be opened.');
+      return;
+    }
+
+    const notice = loaded.encoding.startsWith('UTF-8')
+      ? null
+      : `${loaded.name} was read as ${loaded.encoding}.`;
+    const current = activeTab?.kind === 'query' ? activeTab : null;
+    if (current && !current.sql.trim() && !current.savedQueryId && !current.running) {
+      workspace.updateQueryTab(current.id, { sql: loaded.text, title: loaded.name, notice });
+    } else {
+      const id = workspace.openQueryTab({
+        connectionId: current?.connectionId ?? activeConnectionId,
+        schema: current?.connectionId ? current.schema : null,
+        sql: loaded.text,
+        title: loaded.name,
+      });
+      if (notice) workspace.updateQueryTab(id, { notice });
+    }
+  };
+
+  const saveSqlFileAs = (tab: QueryTab) => void saveSqlFile(sqlFileName(tab.title), tab.sql);
+
+  // Pencereye bırakılan dosyalar (editörün dışına) yeni sekmede açılır.
+  const openSqlFileRef = useRef(openSqlFile);
+  useEffect(() => {
+    openSqlFileRef.current = openSqlFile;
+  });
+  useEffect(() => {
+    const onDragOver = (event: DragEvent) => {
+      if (hasFiles(event)) event.preventDefault();
+    };
+    const onDrop = (event: DragEvent) => {
+      if (!hasFiles(event) || event.defaultPrevented) return;
+      event.preventDefault();
+      const file = event.dataTransfer?.files[0];
+      if (file) void openSqlFileRef.current(file);
+    };
+    window.addEventListener('dragover', onDragOver);
+    window.addEventListener('drop', onDrop);
+    return () => {
+      window.removeEventListener('dragover', onDragOver);
+      window.removeEventListener('drop', onDrop);
+    };
+  }, []);
+
   /**
    * Sorgu editöründe Ctrl/Cmd+tıklanan tablo adını, gezginde tıklanmış gibi
    * tablo sekmesinde açar. Bulunamazsa editörde gösterilecek mesajı döner.
@@ -486,6 +556,22 @@ function App() {
           {
             label: 'Drivers…',
             onSelect: () => setDriversDialog({}),
+          },
+          { separator: true },
+          {
+            label: 'Open SQL File…',
+            shortcut: key('openFile'),
+            global: true,
+            onSelect: () => void openSqlFile(),
+          },
+          {
+            label: 'Save SQL to File…',
+            shortcut: key('saveFileAs'),
+            global: true,
+            disabled: activeTab?.kind !== 'query',
+            onSelect: () => {
+              if (activeTab?.kind === 'query') saveSqlFileAs(activeTab);
+            },
           },
           { separator: true },
           {
