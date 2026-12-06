@@ -1,6 +1,6 @@
 
 import { Logger } from '@nestjs/common';
-import { Client, Pool } from 'pg';
+import { Client, Pool, types as pgTypes } from 'pg';
 import type {
   PoolConfig,
   PoolClient,
@@ -68,6 +68,21 @@ export function postgresSearchPath(schema: string): string {
 
 /** Havuzun kurulduğu ayarlar (iptal için ayrı bağlantı açmakta kullanılır). */
 const poolConfigs = new WeakMap<Pool, PoolConfig>();
+
+/**
+ * Saat dilimi olmayan tarih tipleri veritabanındaki metin olarak okunur:
+ * node-pg bunları yerel saatte `Date`'e çevirir ve `date` değeri UTC'de bir
+ * önceki güne kayar (2000-01-02 → 2000-01-01T22:00:00Z). Gösterim biçimi
+ * arayüzde ayarlanır.
+ */
+const DATE_OID = 1082;
+const TIMESTAMP_OID = 1114;
+const TEXT_DATE_TYPES = {
+  getTypeParser: ((oid: number, format?: 'text' | 'binary') =>
+    oid === DATE_OID || oid === TIMESTAMP_OID
+      ? (value: string) => value
+      : pgTypes.getTypeParser(oid, format)) as typeof pgTypes.getTypeParser,
+};
 
 /** Çalışan sorguyu havuzun dışından, kısa ömürlü bir bağlantıyla iptal eder. */
 async function cancelBackend(pool: Pool, backendPid: number): Promise<void> {
@@ -175,6 +190,7 @@ export class PostgreSqlDriver implements DatabaseDriver {
         idleTimeoutMillis: 60_000,
         connectionTimeoutMillis: 10_000,
         application_name: 'TUKAKA Database Studio',
+        types: TEXT_DATE_TYPES,
       };
       const pool = new Pool(config);
       poolConfigs.set(pool, config);

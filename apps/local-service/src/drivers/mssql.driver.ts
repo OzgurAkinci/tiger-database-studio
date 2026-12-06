@@ -60,6 +60,44 @@ export function recordsetColumns(recordset: IRecordSet<Row> | undefined): string
     .map((column) => column.name);
 }
 
+const pad = (value: number, length = 2) => String(value).padStart(length, '0');
+
+/**
+ * Saat dilimi olmayan tarih tipleri (date, datetime, datetime2, smalldatetime,
+ * time) veritabanındaki değer olarak metne çevrilir. Sürücü bunları UTC
+ * kabul edip `Date` döndürür; arayüz yerel saate çevirince saat kayardı.
+ * datetimeoffset bir zaman anı olduğu için `Date` olarak kalır. Biçim, SQL
+ * Server'ın dil ayarından bağımsız ISO 8601'dir (geri yazmada da güvenli).
+ */
+export function naiveDateText(value: Date, kind: 'date' | 'datetime' | 'time'): string {
+  const date = `${value.getUTCFullYear()}-${pad(value.getUTCMonth() + 1)}-${pad(value.getUTCDate())}`;
+  const ms = value.getUTCMilliseconds();
+  const time = `${pad(value.getUTCHours())}:${pad(value.getUTCMinutes())}:${pad(value.getUTCSeconds())}${
+    ms ? `.${pad(ms, 3)}` : ''
+  }`;
+  return kind === 'date' ? date : kind === 'time' ? time : `${date}T${time}`;
+}
+
+export function naiveDates(recordset: IRecordSet<Row> | undefined): void {
+  if (!recordset?.columns) return;
+  const kinds = new Map<string, 'date' | 'datetime' | 'time'>();
+  for (const column of Object.values(recordset.columns)) {
+    const type = column.type as unknown;
+    if (type === sql.Date) kinds.set(column.name, 'date');
+    else if (type === sql.Time) kinds.set(column.name, 'time');
+    else if (type === sql.DateTime || type === sql.DateTime2 || type === sql.SmallDateTime) {
+      kinds.set(column.name, 'datetime');
+    }
+  }
+  if (kinds.size === 0) return;
+  for (const row of recordset) {
+    for (const [name, kind] of kinds) {
+      const value = row[name];
+      if (value instanceof Date) row[name] = naiveDateText(value, kind);
+    }
+  }
+}
+
 interface ShowplanRow {
   NodeId: number;
   Parent: number;
@@ -277,6 +315,7 @@ export class MssqlDriver implements DatabaseDriver {
 
       const durationMs = Math.round(performance.now() - startedAt);
       const recordsets = (result.recordsets ?? []) as IRecordSet<Row>[];
+      recordsets.forEach(naiveDates);
       const last = [...recordsets].reverse().find((set) => recordsetColumns(set).length > 0);
       const allRows = last ? [...last] : [];
       const rows = allRows.slice(0, options.maxRows);

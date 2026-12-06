@@ -22,6 +22,7 @@ import {
   toTsv,
   type CellDetail,
 } from '../lib/cellValue';
+import { dateFormatter } from '../lib/dateFormat';
 import { formatCellValue } from '../lib/format';
 import type { MenuEntry } from '../lib/menu';
 import {
@@ -123,7 +124,19 @@ function Highlighted({ text, needle }: { text: string; needle: string }) {
   return <>{parts}</>;
 }
 
-function Cell({ value, nullText, needle }: { value: unknown; nullText: string; needle: string }) {
+type Display = (value: unknown) => string;
+
+function Cell({
+  value,
+  nullText,
+  needle,
+  display,
+}: {
+  value: unknown;
+  nullText: string;
+  needle: string;
+  display: Display;
+}) {
   if (value === null || value === undefined) {
     return (
       <span className="text-gray-600 italic">
@@ -140,13 +153,13 @@ function Cell({ value, nullText, needle }: { value: unknown; nullText: string; n
     );
   }
 
-  const text = formatCellValue(value);
+  const text = display(value);
   return needle ? <Highlighted text={text} needle={needle} /> : <>{text}</>;
 }
 
 /** Aramada karşılaştırılan metin (tabloda görünenle aynı). */
-function searchText(value: unknown, nullText: string): string {
-  return value === null || value === undefined ? nullText : formatCellValue(value);
+function searchText(value: unknown, nullText: string, display: Display): string {
+  return value === null || value === undefined ? nullText : display(value);
 }
 
 const rowStateClass: Record<Exclude<RowState, null>, string> = {
@@ -186,7 +199,13 @@ export default function ResultGrid({
 }: ResultGridProps) {
   const keyColumns = new Set(primaryKey);
   const settings = useAppSettings();
-  const { nullText } = settings.results;
+  const { nullText, dates } = settings.results;
+  // Tarihler ayardaki biçimle gösterilir (yalnızca gösterim; kopyalama ve
+  // dışa aktarma ham değeri kullanır). Fare üstünde ham değer görünür.
+  const display = useMemo<Display>(() => {
+    const formatDate = dateFormatter(dates);
+    return (value) => formatDate(value) ?? formatCellValue(value);
+  }, [dates]);
   const scrollRef = useRef<HTMLDivElement>(null);
   const tableRef = useRef<HTMLTableElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -223,12 +242,12 @@ export default function ResultGrid({
     const searched = searchColumn && columns.includes(searchColumn) ? [searchColumn] : columns;
     const indexes: number[] = [];
     rows.forEach((row, index) => {
-      if (searched.some((column) => searchText(row[column], nullText).toLowerCase().includes(needle))) {
+      if (searched.some((column) => searchText(row[column], nullText, display).toLowerCase().includes(needle))) {
         indexes.push(index);
       }
     });
     return indexes;
-  }, [needle, searchColumn, columns, rows, nullText]);
+  }, [needle, searchColumn, columns, rows, nullText, display]);
   const viewRows = useMemo(
     () => (visible ? visible.map((index) => rows[index]) : rows),
     [visible, rows],
@@ -510,7 +529,7 @@ export default function ResultGrid({
         ? ([
             {
               label: 'Filter by This Value',
-              onSelect: () => changeSearch(searchText(focusValue, nullText), columns[f.col]),
+              onSelect: () => changeSearch(searchText(focusValue, nullText, display), columns[f.col]),
             },
           ] satisfies MenuEntry[])
         : []),
@@ -753,7 +772,7 @@ export default function ResultGrid({
                           ) : link ? (
                             <span className="flex min-w-0 items-center gap-1">
                               <span className="min-w-0 flex-1 truncate">
-                                <Cell value={value} nullText={nullText} needle={highlightColumn(column)} />
+                                <Cell value={value} nullText={nullText} needle={highlightColumn(column)} display={display} />
                               </span>
                               <button
                                 type="button"
@@ -771,7 +790,7 @@ export default function ResultGrid({
                               </button>
                             </span>
                           ) : (
-                            <Cell value={value} nullText={nullText} needle={highlightColumn(column)} />
+                            <Cell value={value} nullText={nullText} needle={highlightColumn(column)} display={display} />
                           )}
                         </td>
                       );

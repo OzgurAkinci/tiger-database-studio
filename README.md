@@ -161,6 +161,14 @@ veritabanı istemcisi (macOS ve Windows).
   anahtara göre (keyset) sayfalanır; anahtarsız tablolar ve sorgular OFFSET ile okunur (uyarı verilir;
   sorgularda sabit sıra için ORDER BY ekleyin). Yalnızca tek bir SELECT dışa aktarılabilir. Biçimler: CSV,
   JSON, SQL INSERT. İptal edilirse yarım dosya silinir.
+- **Tarih gösterimi:** Ayarlar → Results → Dates and times. Hazır biçimler (ISO, milisaniyeli ISO, Türkçe
+  `06.05.2024`, Avrupa, ABD, uzun ay adlı, veritabanının döndürdüğü gibi) ya da "Custom…" ile ayrı tarih ve
+  tarih-saat deseni (`dd.MM.yyyy HH:mm:ss`, `d MMMM yyyy EEEE`, `'metin'`, isteğe bağlı `[.SSS]` …); ayar
+  ekranında canlı önizleme vardır. Saat dilimi taşıyan değerler (timestamptz, datetimeoffset) yerel saatte
+  ya da UTC'de gösterilir; saat dilimsiz tarihler veritabanındaki gibi kalır. Yalnızca sonuç tabloları
+  etkilenir: kopyalama, dışa aktarma ve düzenleme ham değeri kullanır, hücrenin üstüne gelince ham değer
+  görünür. PostgreSQL `date` / `timestamp` ve SQL Server `date` / `datetime` / `datetime2` / `time`
+  değerleri artık saat dilimine çevrilmeden okunur (önceden `date` bir önceki güne kayıyordu).
 - **Bellek göstergesi:** durum çubuğundaki "RAM" uygulamanın anlık bellek kullanımını 2 saniyede
   bir gösterir (2 GB'ı aşınca sarıya döner); tıklayınca süreç süreç dağılım (arayüz, ana süreç, GPU,
   local service, Java köprüsü), son 2 dakikanın grafiği ve en yüksek değer açılır. Değerler

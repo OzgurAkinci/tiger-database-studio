@@ -1,3 +1,4 @@
+import { DEFAULT_DATE_DISPLAY, normalizeDateDisplay, type DateDisplaySettings } from './dateFormat.ts';
 import { normalizeShortcutOverrides, type ShortcutOverrides } from './shortcuts.ts';
 import { DEFAULT_SNIPPETS, normalizeSnippets, type Snippet } from './snippets.ts';
 import type { ThemePreference } from './theme.ts';
@@ -30,6 +31,8 @@ export interface ResultSettings {
   density: RowDensity;
   /** NULL hücrelerde gösterilecek metin. */
   nullText: string;
+  /** Tarih ve saatlerin gösterim biçimi. */
+  dates: DateDisplaySettings;
 }
 
 export type LetterCase = 'upper' | 'lower' | 'preserve';
@@ -112,6 +115,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     fontSize: 12,
     density: 'normal',
     nullText: 'NULL',
+    dates: DEFAULT_DATE_DISPLAY,
   },
   format: {
     keywordCase: 'upper',
@@ -208,6 +212,7 @@ export function normalizeSettings(raw: unknown): AppSettings {
       density: oneOf(results.density, ['compact', 'normal', 'comfortable'] as const, d.results.density),
       nullText:
         typeof results.nullText === 'string' ? results.nullText.slice(0, 20) : d.results.nullText,
+      dates: normalizeDateDisplay(results.dates),
     },
     format: {
       keywordCase: oneOf(format.keywordCase, CASES, d.format.keywordCase),

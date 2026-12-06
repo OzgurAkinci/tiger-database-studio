@@ -42,6 +42,13 @@ import {
   type RowDensity,
 } from '../lib/settings';
 import { formatSql } from '../lib/sqlFormat';
+import {
+  DATE_PRESETS,
+  dateFormatter,
+  type DateDisplaySettings,
+  type DatePreset,
+  type DateTimeZone,
+} from '../lib/dateFormat';
 import ShortcutsSettings from './ShortcutsSettings';
 import SnippetsSettings from './SnippetsSettings';
 import Modal, {
@@ -863,6 +870,11 @@ export default function SettingsDialog({ settings, onClose, onSave }: SettingsDi
                 </div>
               </div>
               <p className={hintClass}>The result grid font and size are set under Fonts.</p>
+
+              <DateSettings
+                value={draft.results.dates}
+                onChange={(patch) => setResults({ dates: { ...draft.results.dates, ...patch } })}
+              />
             </>
           )}
 
@@ -980,5 +992,117 @@ export default function SettingsDialog({ settings, onClose, onSave }: SettingsDi
         </form>
       </div>
     </Modal>
+  );
+}
+
+/** Örnek değerler: yalnızca tarih, saat dilimsiz tarih-saat ve zaman anı (timestamptz). */
+const DATE_SAMPLES: Array<[string, string]> = [
+  ['date', '2024-05-06'],
+  ['timestamp', '2024-05-06 14:30:05.120'],
+  ['timestamptz', '2024-05-06T11:30:05Z'],
+];
+
+function DateSettings({
+  value,
+  onChange,
+}: {
+  value: DateDisplaySettings;
+  onChange: (patch: Partial<DateDisplaySettings>) => void;
+}) {
+  const format = useMemo(() => dateFormatter(value), [value]);
+  const selectClass =
+    'w-full rounded-md border border-(--c-343a46) bg-(--c-171b24) px-3 py-2 text-sm text-(--c-d5d8df) outline-none focus:border-blue-500';
+
+  return (
+    <div className="space-y-3 border-t border-(--c-2b303b) pt-4">
+      <h4 className="text-xs font-semibold text-(--c-d1d5db)">Dates and times</h4>
+      <div className="grid grid-cols-2 gap-4">
+        <div>
+          <label className={labelClass} htmlFor="setting-date-preset">
+            Display format
+          </label>
+          <select
+            id="setting-date-preset"
+            value={value.preset}
+            onChange={(event) => onChange({ preset: event.target.value as DatePreset })}
+            className={selectClass}
+          >
+            {DATE_PRESETS.map((item) => (
+              <option key={item.preset} value={item.preset}>
+                {item.label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <span className={labelClass}>Values with a time zone</span>
+          <Segmented<DateTimeZone>
+            label="Time zone"
+            value={value.timeZone}
+            onChange={(timeZone) => onChange({ timeZone })}
+            options={[
+              ['local', 'Local time'],
+              ['utc', 'UTC'],
+            ]}
+          />
+        </div>
+      </div>
+
+      {value.preset === 'custom' && (
+        <>
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className={labelClass} htmlFor="setting-date-custom">
+                Date
+              </label>
+              <input
+                id="setting-date-custom"
+                value={value.customDate}
+                maxLength={80}
+                placeholder="dd.MM.yyyy"
+                onChange={(event) => onChange({ customDate: event.target.value })}
+                className={`${inputClass} font-mono`}
+              />
+            </div>
+            <div>
+              <label className={labelClass} htmlFor="setting-datetime-custom">
+                Date and time
+              </label>
+              <input
+                id="setting-datetime-custom"
+                value={value.customDateTime}
+                maxLength={80}
+                placeholder="dd.MM.yyyy HH:mm:ss"
+                onChange={(event) => onChange({ customDateTime: event.target.value })}
+                className={`${inputClass} font-mono`}
+              />
+            </div>
+          </div>
+          <p className={hintClass}>
+            <span className="font-mono">yyyy yy</span> year · <span className="font-mono">MMMM MMM MM M</span> month ·{' '}
+            <span className="font-mono">dd d</span> day · <span className="font-mono">EEEE EEE</span> weekday ·{' '}
+            <span className="font-mono">HH H</span> 24-hour · <span className="font-mono">hh h</span> 12-hour ·{' '}
+            <span className="font-mono">a</span> AM/PM · <span className="font-mono">mm</span> minutes ·{' '}
+            <span className="font-mono">ss</span> seconds · <span className="font-mono">SSS</span> milliseconds ·{' '}
+            <span className="font-mono">XXX</span> UTC offset · <span className="font-mono">'text'</span> literal ·{' '}
+            <span className="font-mono">[.SSS]</span> only when not zero
+          </p>
+        </>
+      )}
+
+      <div className="rounded-md border border-(--c-2b303b) bg-(--c-171b24) px-3 py-2 text-xs">
+        {DATE_SAMPLES.map(([type, sample]) => (
+          <div key={type} className="flex gap-3 py-0.5">
+            <span className="w-24 shrink-0 text-(--c-737d8d)">{type}</span>
+            <span className="font-mono text-(--c-d5d8df)">{format(sample) ?? sample}</span>
+          </div>
+        ))}
+      </div>
+      <p className={hintClass}>
+        Only the result grids change: copying, exporting and editing keep the database value, and hovering a cell shows
+        it. Time zone conversion applies to values that carry one (e.g. PostgreSQL timestamptz, SQL Server
+        datetimeoffset); dates without a time zone are shown as stored.
+      </p>
+    </div>
   );
 }
