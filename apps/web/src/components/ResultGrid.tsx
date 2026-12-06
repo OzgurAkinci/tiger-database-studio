@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { ArrowDown, ArrowUp, ArrowUpDown, Key } from '../icons';
 import type { TableSort } from '@tukaka/contracts';
 
+import { useAppSettings } from '../hooks/useSettings';
 import { formatCellValue } from '../lib/format';
 
 export type RowState = 'new' | 'deleted' | 'selected' | null;
@@ -37,9 +38,9 @@ function nextSort(
   return null;
 }
 
-function Cell({ value }: { value: unknown }) {
+function Cell({ value, nullText }: { value: unknown; nullText: string }) {
   if (value === null || value === undefined) {
-    return <span className="text-gray-600 italic">NULL</span>;
+    return <span className="text-gray-600 italic">{nullText}</span>;
   }
 
   if (typeof value === 'boolean') {
@@ -75,12 +76,16 @@ export default function ResultGrid({
   onRowNumberClick,
 }: ResultGridProps) {
   const keyColumns = new Set(primaryKey);
+  const { nullText } = useAppSettings().results;
 
   return (
-    <table className="w-full border-collapse text-left">
+    <table
+      className="w-full border-collapse text-left"
+      style={{ fontFamily: 'var(--app-font-grid)', fontSize: 'var(--app-grid-font-size, 12px)' }}
+    >
       <thead className="sticky top-0 z-10 bg-(--c-1b1f28)">
         <tr>
-          <th className="w-12 px-3 py-3 border-b border-r border-(--c-303541) text-[10px] font-semibold text-gray-600 text-right">
+          <th className="w-12 px-3 py-3 border-b border-r border-(--c-303541) text-[0.85em] font-semibold text-gray-600 text-right">
             #
           </th>
 
@@ -98,7 +103,7 @@ export default function ResultGrid({
             return (
               <th
                 key={column}
-                className="px-4 py-0 border-b border-r border-(--c-303541) text-[11px] font-semibold text-gray-400 whitespace-nowrap"
+                className="px-4 py-0 border-b border-r border-(--c-303541) text-[0.92em] font-semibold text-gray-400 whitespace-nowrap"
               >
                 {onSortChange ? (
                   <button
@@ -139,7 +144,7 @@ export default function ResultGrid({
               <td
                 onClick={(event) => onRowNumberClick?.(rowIndex, event)}
                 title={onRowNumberClick ? 'Select row (Shift/⌘ for multiple)' : undefined}
-                className={`px-3 py-2.5 border-b border-r border-(--c-292d36) text-[10px] text-right tabular-nums ${
+                className={`px-3 py-(--app-grid-pad-y) border-b border-r border-(--c-292d36) text-[0.85em] text-right tabular-nums ${
                   state === 'new' ? 'text-emerald-400' : 'text-gray-600'
                 } ${onRowNumberClick ? 'cursor-pointer select-none hover:text-white' : ''}`}
               >
@@ -162,8 +167,8 @@ export default function ResultGrid({
                         ? undefined
                         : formatCellValue(value)
                     }
-                    className={`max-w-[420px] truncate border-b border-r border-(--c-292d36) text-xs text-gray-300 whitespace-nowrap ${
-                      editing ? 'p-0' : 'px-4 py-2.5'
+                    className={`max-w-[420px] truncate border-b border-r border-(--c-292d36) text-gray-300 whitespace-nowrap ${
+                      editing ? 'p-0' : 'px-4 py-(--app-grid-pad-y)'
                     } ${changed ? 'bg-amber-500/15 text-amber-100' : ''}`}
                   >
                     {editing && renderEditor ? (
@@ -171,7 +176,7 @@ export default function ResultGrid({
                     ) : isDefault ? (
                       <span className="text-gray-600 italic">DEFAULT</span>
                     ) : (
-                      <Cell value={value} />
+                      <Cell value={value} nullText={nullText} />
                     )}
                   </td>
                 );

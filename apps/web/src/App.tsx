@@ -44,7 +44,7 @@ import { useCompletion } from './hooks/useCompletion';
 import { useConnections } from './hooks/useConnections';
 import { useDrivers } from './hooks/useDrivers';
 import { useExplorer } from './hooks/useExplorer';
-import { useSettings } from './hooks/useSettings';
+import { SettingsContext, useApplyAppearance, useSettings } from './hooks/useSettings';
 import { formatShortcut, useMenuShortcuts, type MenuDefinition } from './lib/menu';
 import { resolveTableReference, type TableReference } from './lib/tableReference';
 import { ThemeContext, useResolvedTheme } from './lib/theme';
@@ -76,10 +76,13 @@ const windowCommand = (command: DesktopWindowCommand) =>
 function App() {
   const { settings, updateSettings } = useSettings();
   const theme = useResolvedTheme(settings.theme);
+  useApplyAppearance(settings);
   const connections = useConnections();
   const jdbcDrivers = useDrivers();
   const explorer = useExplorer();
-  const workspace = useWorkspaceTabs(settings);
+  const workspace = useWorkspaceTabs(settings, {
+    databaseTypeOf: (id) => connections.connections.find((item) => item.id === id)?.type ?? null,
+  });
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [search, setSearch] = useState('');
@@ -493,6 +496,7 @@ function App() {
   );
 
   return (
+    <SettingsContext.Provider value={settings}>
     <ThemeContext.Provider value={theme}>
     <div className="h-screen flex flex-col bg-(--c-111318) text-(--c-d5d8df) overflow-hidden">
       {/* Başlık çubuğu: masaüstünde pencere bu alandan sürüklenir. */}
@@ -944,6 +948,7 @@ function App() {
       )}
     </div>
     </ThemeContext.Provider>
+    </SettingsContext.Provider>
   );
 }
 

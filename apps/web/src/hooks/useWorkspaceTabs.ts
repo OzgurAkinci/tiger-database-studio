@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type {
+  DatabaseType,
   ExecuteQueryResponse,
   ExplainResponse,
   SavedQuery,
@@ -8,6 +9,7 @@ import type {
 import { errorMessage } from '../api/client';
 import { connectionsApi } from '../api/connections';
 import { queriesApi } from '../api/queries';
+import { findDangerousStatements } from '../lib/sqlSafety';
 import { readStorage, writeStorage } from '../lib/storage';
 import type { AppSettings } from './useSettings';
 
@@ -188,7 +190,32 @@ export function isDirty(tab: QueryTab): boolean {
 /**
  * Çalışma alanındaki sorgu ve tablo sekmelerini yönetir.
  */
-export function useWorkspaceTabs(settings: AppSettings) {
+interface WorkspaceOptions {
+  /** Bağlantının veritabanı tipi (riskli ifade denetiminde dizge kuralları için). */
+  databaseTypeOf?: (connectionId: string) => DatabaseType | null;
+}
+
+/** Riskli ifadeler için kullanıcı onayı (Settings → Query). */
+function confirmDangerous(sql: string, type: DatabaseType | null): boolean {
+  const risky = findDangerousStatements(sql, type);
+  if (risky.length === 0) return true;
+
+  const list = risky
+    .slice(0, 5)
+    .map((item) => `• ${item.reason}: ${item.preview}`)
+    .join('\n');
+  const more = risky.length > 5 ? `\n… and ${risky.length - 5} more` : '';
+  return window.confirm(
+    `This query may delete or change a lot of data:\n\n${list}${more}\n\nRun it anyway?`,
+  );
+}
+
+export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOptions = {}) {
+  const databaseTypeOf = useRef(options.databaseTypeOf);
+  useLayoutEffect(() => {
+    databaseTypeOf.current = options.databaseTypeOf;
+  });
+
   const [initial] = useState(restore);
   const [tabs, setTabs] = useState<WorkspaceTab[]>(initial.tabs);
   const [activeTabId, setActiveTabId] = useState<string | null>(
@@ -369,6 +396,19 @@ export function useWorkspaceTabs(settings: AppSettings) {
         return;
       }
 
+      if (
+        settings.confirmDangerousQueries &&
+        !confirmDangerous(sql, databaseTypeOf.current?.(tab.connectionId) ?? null)
+      ) {
+        updateQueryTab(tabId, {
+          error: null,
+          result: null,
+          notice: 'Query was not run.',
+          panel: 'messages',
+        });
+        return;
+      }
+
       const queryId = newId();
 
       updateQueryTab(tabId, {
@@ -403,7 +443,7 @@ export function useWorkspaceTabs(settings: AppSettings) {
         updateQueryTab(tabId, { running: false, queryId: null });
       }
     },
-    [settings.maxRows, settings.timeoutSeconds, updateQueryTab],
+    [settings.confirmDangerousQueries, settings.maxRows, settings.timeoutSeconds, updateQueryTab],
   );
 
   /** Sorgunun tahmini planını getirir (sorgu çalıştırılmaz). */

@@ -9,8 +9,8 @@ import {
   type DecorationSet,
   type ViewUpdate,
 } from '@codemirror/view';
-import { Compartment, EditorSelection, Prec, type EditorState } from '@codemirror/state';
-import { syntaxTree } from '@codemirror/language';
+import { Compartment, EditorSelection, EditorState, Prec } from '@codemirror/state';
+import { indentUnit, syntaxTree } from '@codemirror/language';
 import { toggleComment } from '@codemirror/commands';
 import {
   MariaSQL,
@@ -22,11 +22,13 @@ import {
   StandardSQL,
   sql,
 } from '@codemirror/lang-sql';
-import type { CompletionSource } from '@codemirror/autocomplete';
+import { autocompletion, type CompletionSource } from '@codemirror/autocomplete';
 import { oneDark } from '@codemirror/theme-one-dark';
 import type { CompletionMetadata, DatabaseType } from '@tukaka/contracts';
 
+import { useAppSettings } from '../hooks/useSettings';
 import type { MenuEntry } from '../lib/menu';
+import type { EditorSettings } from '../lib/settings';
 import {
   connectionMetadata,
   sqlCompletionSource,
@@ -100,12 +102,17 @@ const editorThemeSpec = {
     height: '100%',
     backgroundColor: 'var(--c-111318)',
     color: 'var(--c-d5d8df)',
-    fontSize: '13px',
+    fontSize: 'var(--app-editor-font-size, 13px)',
   },
   '.cm-scroller': {
     overflow: 'auto',
-    fontFamily: 'Menlo, Monaco, "Courier New", monospace',
-    lineHeight: '1.8',
+    fontFamily: 'var(--app-font-editor, monospace)',
+    lineHeight: 'var(--app-editor-line-height, 1.8)',
+    fontVariantLigatures: 'var(--app-editor-ligatures, none)',
+  },
+  // Öneri listesi ve ipuçları da editör fontuyla.
+  '.cm-tooltip.cm-tooltip-autocomplete > ul': {
+    fontFamily: 'var(--app-font-editor, monospace)',
   },
   '.cm-gutters': {
     backgroundColor: 'var(--c-111318)',
@@ -273,6 +280,22 @@ function transformSelection(view: EditorView, transform: (text: string) => strin
   );
 }
 
+/** Kullanıcının editör ayarları (Settings → Editor). */
+function optionsExtension(options: EditorSettings) {
+  return [
+    EditorState.tabSize.of(options.tabSize),
+    indentUnit.of(' '.repeat(options.tabSize)),
+    options.wordWrap ? EditorView.lineWrapping : [],
+    options.autocompleteOnTyping ? [] : autocompletion({ activateOnTyping: false }),
+    EditorView.theme({
+      ...(!options.lineNumbers && { '.cm-lineNumbers': { display: 'none' } }),
+      ...(!options.highlightActiveLine && {
+        '.cm-activeLine, .cm-activeLineGutter': { backgroundColor: 'transparent' },
+      }),
+    }),
+  ];
+}
+
 /** Koyu temada oneDark sözdizimi renkleri, açıkta CodeMirror varsayılanları. */
 function themeExtension(theme: ResolvedTheme) {
   const base = EditorView.theme(editorThemeSpec, { dark: theme === 'dark' });
@@ -382,7 +405,9 @@ export default function SqlEditor({
   const viewRef = useRef<EditorView | null>(null);
   const languageCompartment = useRef(new Compartment());
   const themeCompartment = useRef(new Compartment());
+  const optionsCompartment = useRef(new Compartment());
   const theme = useTheme();
+  const { editor: editorOptions, fonts } = useAppSettings();
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuEntry[] } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const databaseTypeRef = useRef(databaseType);
@@ -511,7 +536,7 @@ export default function SqlEditor({
           languageExtension(databaseType, objectCompletion.current),
         ),
         themeCompartment.current.of(themeExtension(theme)),
-        EditorView.lineWrapping,
+        optionsCompartment.current.of(optionsExtension(editorOptions)),
         EditorView.domEventHandlers({
           contextmenu: (event, view) => {
             event.preventDefault();
@@ -579,6 +604,20 @@ export default function SqlEditor({
       effects: themeCompartment.current.reconfigure(themeExtension(theme)),
     });
   }, [theme]);
+
+  // Editör ayarları ya da font değişince yeniden yapılandır (satırlar yeniden ölçülür).
+  useEffect(() => {
+    viewRef.current?.dispatch({
+      effects: optionsCompartment.current.reconfigure(optionsExtension(editorOptions)),
+    });
+  }, [editorOptions, fonts.editor]);
+
+  // Eklenen fontlar sonradan yüklenince satır yükseklikleri yeniden ölçülür.
+  useEffect(() => {
+    const remeasure = () => viewRef.current?.requestMeasure();
+    document.fonts.addEventListener('loadingdone', remeasure);
+    return () => document.fonts.removeEventListener('loadingdone', remeasure);
+  }, []);
 
   // React tarafından gelen değişiklikleri editöre uygula.
   useEffect(() => {
