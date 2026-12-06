@@ -1,6 +1,7 @@
 import { FileCode2, Loader2, Network, Plus, Table2, X } from '../icons';
 
 import { isDirty, type WorkspaceTab } from '../hooks/useWorkspaceTabs';
+import type { ConnectionSafety } from '../lib/environments';
 
 interface TabsBarProps {
   tabs: WorkspaceTab[];
@@ -8,6 +9,8 @@ interface TabsBarProps {
   onSelect: (id: string) => void;
   onClose: (id: string) => void;
   onNewQuery: () => void;
+  /** Sekmenin bağlantısının ortam etiketi ve salt okunur durumu. */
+  safetyOf?: (connectionId: string | null) => ConnectionSafety;
 }
 
 function tabLabel(tab: WorkspaceTab) {
@@ -22,12 +25,22 @@ export default function TabsBar({
   onSelect,
   onClose,
   onNewQuery,
+  safetyOf,
 }: TabsBarProps) {
   return (
     <div className="h-11 shrink-0 flex items-center border-b border-(--c-292d36) bg-(--c-171a21)">
       <div role="tablist" className="flex h-full min-w-0 overflow-x-auto">
         {tabs.map((tab) => {
           const active = tab.id === activeTabId;
+          const safety = safetyOf?.(tab.connectionId);
+          const envColor = safety?.info?.color;
+          const baseTitle =
+            tab.kind === 'table'
+              ? `${tab.schema}.${tab.table}`
+              : tab.kind === 'er'
+                ? `ER diagram: ${tab.schema}`
+                : tab.title;
+          const badges = [safety?.info?.label, safety?.readOnly ? 'read-only' : null].filter(Boolean);
 
           return (
             <div
@@ -46,18 +59,20 @@ export default function TabsBar({
                   onClose(tab.id);
                 }
               }}
-              title={
-                tab.kind === 'table'
-                  ? `${tab.schema}.${tab.table}`
-                  : tab.kind === 'er'
-                    ? `ER diagram: ${tab.schema}`
-                    : tab.title
-              }
+              title={badges.length ? `${baseTitle} (${badges.join(', ')})` : baseTitle}
               className={`group h-full shrink-0 px-4 flex items-center gap-2 border-r border-(--c-292d36) text-xs cursor-pointer select-none ${
                 active
                   ? 'bg-(--c-111318) text-white border-t-2 border-t-blue-500'
                   : 'text-gray-500 hover:text-gray-300'
-              }`}
+              } ${envColor && !active ? 'border-t-2' : ''}`}
+              style={
+                envColor
+                  ? {
+                      borderTopColor: envColor,
+                      ...(active && { background: `linear-gradient(${envColor}1f, transparent 70%), var(--c-111318)` }),
+                    }
+                  : undefined
+              }
             >
               {tab.kind === 'query' ? (
                 tab.running ? (
@@ -78,6 +93,15 @@ export default function TabsBar({
               )}
 
               <span className="max-w-[180px] truncate">{tabLabel(tab)}</span>
+
+              {safety?.info && (
+                <span
+                  className="rounded px-1 text-[9px] font-semibold leading-4 tracking-wide"
+                  style={{ color: safety.info.color, background: `${safety.info.color}26` }}
+                >
+                  {safety.info.short}
+                </span>
+              )}
 
               {tab.kind === 'query' && isDirty(tab) && (
                 <span className="h-1.5 w-1.5 rounded-full bg-amber-400" title="Unsaved changes" />

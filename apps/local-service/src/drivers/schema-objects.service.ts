@@ -30,6 +30,7 @@ import {
   buildRowChangeStatements,
   RowChangeError,
 } from './table-data/row-changes';
+import { assertReadOnlySql, assertWritable } from './read-only';
 
 /** ER diyagramında gösterilecek en fazla tablo. */
 const MAX_ER_TABLES = 150;
@@ -115,6 +116,9 @@ export class SchemaObjectsService {
     const { connection, password, driver } =
       await this.contextService.resolve(connectionId);
 
+    // EXPLAIN ANALYZE gibi biçimler ifadeyi gerçekten çalıştırabilir.
+    assertReadOnlySql(connection, dto.sql);
+
     try {
       const plan = await driver.explain(connection, password, dto.sql, dto.schema);
 
@@ -198,6 +202,8 @@ export class SchemaObjectsService {
   ): Promise<ApplyChangesResponse> {
     const { connection, password, driver } =
       await this.contextService.resolve(connectionId);
+
+    if (!dto.dryRun) assertWritable(connection);
 
     const changes = dto.changes.map((change): RowChange => {
       const values = change.values ?? {};

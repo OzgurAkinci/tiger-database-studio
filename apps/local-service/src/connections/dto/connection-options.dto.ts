@@ -50,4 +50,12 @@ export class ConnectionOptionsDto {
   @ValidateNested()
   @Type(() => SshTunnelDto)
   ssh?: SshTunnelDto;
+
+  @IsOptional()
+  @IsIn(['development', 'test', 'staging', 'production'])
+  environment?: 'development' | 'test' | 'staging' | 'production' | null;
+
+  @IsOptional()
+  @IsBoolean()
+  readOnly?: boolean;
 }

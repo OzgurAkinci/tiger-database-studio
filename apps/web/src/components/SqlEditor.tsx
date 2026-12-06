@@ -28,7 +28,7 @@ import type { CompletionMetadata, DatabaseType } from '@tukaka/contracts';
 
 import { useAppSettings } from '../hooks/useSettings';
 import type { MenuEntry } from '../lib/menu';
-import type { EditorSettings } from '../lib/settings';
+import type { EditorSettings, FormatSettings } from '../lib/settings';
 import {
   connectionMetadata,
   sqlCompletionSource,
@@ -239,7 +239,11 @@ const selectedText = (view: EditorView) => {
  * Seçili SQL'i (seçim yoksa tüm editörü) biçimlendirir. Geri alınabilir tek
  * bir değişiklik olarak uygulanır. Ayrıştırılamazsa hata fırlatır.
  */
-function formatInEditor(view: EditorView, databaseType: DatabaseType | null | undefined) {
+function formatInEditor(
+  view: EditorView,
+  databaseType: DatabaseType | null | undefined,
+  options: FormatSettings,
+) {
   const { state } = view;
   const selection = state.selection.main;
   const from = selection.empty ? 0 : selection.from;
@@ -251,7 +255,8 @@ function formatInEditor(view: EditorView, databaseType: DatabaseType | null | un
   // Seçimin baş/son boşlukları korunur; yalnızca içerik biçimlenir.
   const leading = text.match(/^\s*/)?.[0] ?? '';
   const trailing = text.match(/\s*$/)?.[0] ?? '';
-  const formatted = leading + formatSql(text.trim(), databaseType) + trailing;
+  const formatted =
+    leading + formatSql(text.trim(), databaseType, options, view.state.tabSize) + trailing;
 
   if (formatted === text) return;
 
@@ -407,14 +412,16 @@ export default function SqlEditor({
   const themeCompartment = useRef(new Compartment());
   const optionsCompartment = useRef(new Compartment());
   const theme = useTheme();
-  const { editor: editorOptions, fonts } = useAppSettings();
+  const { editor: editorOptions, fonts, format: formatOptions } = useAppSettings();
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuEntry[] } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const databaseTypeRef = useRef(databaseType);
+  const formatOptionsRef = useRef(formatOptions);
 
   useLayoutEffect(() => {
     databaseTypeRef.current = databaseType;
-  }, [databaseType]);
+    formatOptionsRef.current = formatOptions;
+  }, [databaseType, formatOptions]);
 
   // Tamamlama kaynağı tek sefer oluşur, güncel bağlamı bu ref'ten okur.
   const completionEnv = useRef<SqlCompletionEnv>({
@@ -444,7 +451,7 @@ export default function SqlEditor({
 
   const runFormat = useCallback((view: EditorView) => {
     try {
-      formatInEditor(view, databaseTypeRef.current);
+      formatInEditor(view, databaseTypeRef.current, formatOptionsRef.current);
     } catch (error) {
       setNotice(
         `Could not format SQL: ${error instanceof Error ? error.message.split('\n')[0] : 'parse error'}`,

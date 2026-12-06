@@ -6,6 +6,7 @@ import {
   FilePlus2,
   FolderTree,
   Loader2,
+  Lock,
   Network,
   Pencil,
   Plus,
@@ -24,6 +25,7 @@ import type {
 import type { ConnectionTestStatus } from '../hooks/useConnections';
 import { schemaKey, type ExplorerState } from '../hooks/useExplorer';
 import { databases } from '../lib/databases';
+import { connectionSafety } from '../lib/environments';
 import { CONNECTION_DRAG_TYPE } from '../lib/dragTypes';
 import type { MenuEntry } from '../lib/menu';
 import ContextMenu from './ContextMenu';
@@ -162,6 +164,7 @@ export default function DatabaseExplorer({
         const schemas = explorer.schemas[connection.id];
         const schemasLoading = explorer.loading[connection.id];
         const schemasError = explorer.errors[connection.id];
+        const safety = connectionSafety(connection);
 
         return (
           <div key={connection.id} className="mb-1">
@@ -202,8 +205,22 @@ export default function DatabaseExplorer({
                 <Database size={15} className={databases[connection.type]?.color ?? 'text-gray-400'} />
 
                 <div className="flex-1 min-w-0">
-                  <span className="block text-xs text-gray-300 truncate">
-                    {connection.name}
+                  <span className="flex items-center gap-1.5 text-xs text-gray-300">
+                    <span className="truncate">{connection.name}</span>
+                    {safety.info && (
+                      <span
+                        className="shrink-0 rounded px-1 text-[9px] font-semibold leading-4 tracking-wide"
+                        style={{ color: safety.info.color, background: `${safety.info.color}26` }}
+                        title={`${safety.info.label} environment`}
+                      >
+                        {safety.info.short}
+                      </span>
+                    )}
+                    {safety.readOnly && (
+                      <span title="Read-only connection" className="shrink-0 text-(--c-858d9b)">
+                        <Lock size={11} />
+                      </span>
+                    )}
                   </span>
 
                   {status?.message && (

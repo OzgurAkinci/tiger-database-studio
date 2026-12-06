@@ -10,6 +10,7 @@ import { errorMessage } from '../api/client';
 import { connectionsApi } from '../api/connections';
 import { queriesApi } from '../api/queries';
 import { findDangerousStatements } from '../lib/sqlSafety';
+import { ENVIRONMENTS, type EnvironmentInfo } from '../lib/environments';
 import { readStorage, writeStorage } from '../lib/storage';
 import type { AppSettings } from './useSettings';
 
@@ -193,10 +194,16 @@ export function isDirty(tab: QueryTab): boolean {
 interface WorkspaceOptions {
   /** Bağlantının veritabanı tipi (riskli ifade denetiminde dizge kuralları için). */
   databaseTypeOf?: (connectionId: string) => DatabaseType | null;
+  /** Bağlantının ortam etiketi; production'da riskli ifade onayı her zaman sorulur. */
+  environmentOf?: (connectionId: string) => EnvironmentInfo | null;
 }
 
-/** Riskli ifadeler için kullanıcı onayı (Settings → Query). */
-function confirmDangerous(sql: string, type: DatabaseType | null): boolean {
+/** Riskli ifadeler için kullanıcı onayı (Settings → Execution). */
+function confirmDangerous(
+  sql: string,
+  type: DatabaseType | null,
+  environment: EnvironmentInfo | null,
+): boolean {
   const risky = findDangerousStatements(sql, type);
   if (risky.length === 0) return true;
 
@@ -205,15 +212,18 @@ function confirmDangerous(sql: string, type: DatabaseType | null): boolean {
     .map((item) => `• ${item.reason}: ${item.preview}`)
     .join('\n');
   const more = risky.length > 5 ? `\n… and ${risky.length - 5} more` : '';
+  const where = environment ? ` on a ${environment.label.toUpperCase()} connection` : '';
   return window.confirm(
-    `This query may delete or change a lot of data:\n\n${list}${more}\n\nRun it anyway?`,
+    `This query may delete or change a lot of data${where}:\n\n${list}${more}\n\nRun it anyway?`,
   );
 }
 
 export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOptions = {}) {
   const databaseTypeOf = useRef(options.databaseTypeOf);
+  const environmentOf = useRef(options.environmentOf);
   useLayoutEffect(() => {
     databaseTypeOf.current = options.databaseTypeOf;
+    environmentOf.current = options.environmentOf;
   });
 
   const [initial] = useState(restore);
@@ -396,9 +406,11 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
         return;
       }
 
+      const environment = environmentOf.current?.(tab.connectionId) ?? null;
+      const production = environment === ENVIRONMENTS.production;
       if (
-        settings.confirmDangerousQueries &&
-        !confirmDangerous(sql, databaseTypeOf.current?.(tab.connectionId) ?? null)
+        (settings.confirmDangerousQueries || production) &&
+        !confirmDangerous(sql, databaseTypeOf.current?.(tab.connectionId) ?? null, environment)
       ) {
         updateQueryTab(tabId, {
           error: null,

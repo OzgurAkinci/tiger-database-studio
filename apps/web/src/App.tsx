@@ -45,6 +45,7 @@ import { useConnections } from './hooks/useConnections';
 import { useDrivers } from './hooks/useDrivers';
 import { useExplorer } from './hooks/useExplorer';
 import { SettingsContext, useApplyAppearance, useSettings } from './hooks/useSettings';
+import { connectionSafety } from './lib/environments';
 import { formatShortcut, useMenuShortcuts, type MenuDefinition } from './lib/menu';
 import { resolveTableReference, type TableReference } from './lib/tableReference';
 import { ThemeContext, useResolvedTheme } from './lib/theme';
@@ -82,6 +83,8 @@ function App() {
   const explorer = useExplorer();
   const workspace = useWorkspaceTabs(settings, {
     databaseTypeOf: (id) => connections.connections.find((item) => item.id === id)?.type ?? null,
+    environmentOf: (id) =>
+      connectionSafety(connections.connections.find((item) => item.id === id)).info,
   });
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -725,6 +728,7 @@ function App() {
             onSelect={workspace.setActiveTabId}
             onClose={closeTab}
             onNewQuery={() => newQueryTab()}
+            safetyOf={(id) => connectionSafety(connections.connections.find((item) => item.id === id))}
           />
 
           {/* Sekmeler bağlı kalır; editör geçmişi ve viewer durumu korunur. */}

@@ -30,6 +30,27 @@ export interface ResultSettings {
   nullText: string;
 }
 
+export type LetterCase = 'upper' | 'lower' | 'preserve';
+
+/** SQL biçimlendirme (Shift+Alt+F) seçenekleri; girinti editörün sekme genişliğini izler. */
+export interface FormatSettings {
+  keywordCase: LetterCase;
+  functionCase: LetterCase;
+  dataTypeCase: LetterCase;
+  /** `standard` ya da anahtar kelimeleri sütun gibi hizalayan tablo biçimleri. */
+  indentStyle: 'standard' | 'tabularLeft' | 'tabularRight';
+  /** AND/OR satırın başında mı sonunda mı. */
+  logicalOperatorNewline: 'before' | 'after';
+  /** Parantez içi ifadeler bu genişliğe sığıyorsa tek satırda kalır. */
+  expressionWidth: number;
+  /** İfadeler arası boş satır. */
+  linesBetweenQueries: number;
+  /** Operatörlerin çevresinde boşluk bırakma (`a=b`). */
+  denseOperators: boolean;
+  /** `;` ayrı satırda. */
+  newlineBeforeSemicolon: boolean;
+}
+
 export interface AppSettings {
   /** SQL editöründen çalışan sorgularda döndürülecek en fazla satır. */
   maxRows: number;
@@ -43,6 +64,7 @@ export interface AppSettings {
   fonts: Record<FontRole, string>;
   editor: EditorSettings;
   results: ResultSettings;
+  format: FormatSettings;
   /** WHERE'siz UPDATE/DELETE, DROP ve TRUNCATE öncesi onay iste. */
   confirmDangerousQueries: boolean;
 }
@@ -68,6 +90,17 @@ export const DEFAULT_SETTINGS: AppSettings = {
     density: 'normal',
     nullText: 'NULL',
   },
+  format: {
+    keywordCase: 'upper',
+    functionCase: 'upper',
+    dataTypeCase: 'upper',
+    indentStyle: 'standard',
+    logicalOperatorNewline: 'before',
+    expressionWidth: 50,
+    linesBetweenQueries: 1,
+    denseOperators: false,
+    newlineBeforeSemicolon: false,
+  },
   confirmDangerousQueries: true,
 };
 
@@ -78,7 +111,11 @@ export const LIMITS = {
   editorFontSize: [9, 32],
   lineHeight: [1, 3],
   resultFontSize: [9, 24],
+  expressionWidth: [20, 200],
+  linesBetweenQueries: [0, 5],
 } as const;
+
+const CASES = ['upper', 'lower', 'preserve'] as const;
 
 const TAB_SIZES = [2, 4, 8];
 
@@ -113,6 +150,7 @@ export function normalizeSettings(raw: unknown): AppSettings {
   const fonts = isObject(source.fonts) ? source.fonts : {};
   const editor = isObject(source.editor) ? source.editor : {};
   const results = isObject(source.results) ? source.results : {};
+  const format = isObject(source.format) ? source.format : {};
 
   return {
     maxRows: number(source.maxRows, d.maxRows, LIMITS.maxRows),
@@ -140,6 +178,29 @@ export function normalizeSettings(raw: unknown): AppSettings {
       density: oneOf(results.density, ['compact', 'normal', 'comfortable'] as const, d.results.density),
       nullText:
         typeof results.nullText === 'string' ? results.nullText.slice(0, 20) : d.results.nullText,
+    },
+    format: {
+      keywordCase: oneOf(format.keywordCase, CASES, d.format.keywordCase),
+      functionCase: oneOf(format.functionCase, CASES, d.format.functionCase),
+      dataTypeCase: oneOf(format.dataTypeCase, CASES, d.format.dataTypeCase),
+      indentStyle: oneOf(
+        format.indentStyle,
+        ['standard', 'tabularLeft', 'tabularRight'] as const,
+        d.format.indentStyle,
+      ),
+      logicalOperatorNewline: oneOf(
+        format.logicalOperatorNewline,
+        ['before', 'after'] as const,
+        d.format.logicalOperatorNewline,
+      ),
+      expressionWidth: number(format.expressionWidth, d.format.expressionWidth, LIMITS.expressionWidth),
+      linesBetweenQueries: number(
+        format.linesBetweenQueries,
+        d.format.linesBetweenQueries,
+        LIMITS.linesBetweenQueries,
+      ),
+      denseOperators: bool(format.denseOperators, d.format.denseOperators),
+      newlineBeforeSemicolon: bool(format.newlineBeforeSemicolon, d.format.newlineBeforeSemicolon),
     },
     confirmDangerousQueries: bool(source.confirmDangerousQueries, d.confirmDangerousQueries),
   };

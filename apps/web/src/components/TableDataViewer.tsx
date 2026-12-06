@@ -518,12 +518,13 @@ export default function TableDataViewer({
                   />
                 ),
               })}
-            />
-            {rows.length === 0 && editing.displayRows.length === 0 && (
-              <div className="py-10 text-center text-xs text-gray-500">
-                {filters.length > 0 ? 'No rows match the filters.' : 'Table is empty.'}
-              </div>
-            )}
+            >
+              {rows.length === 0 && editing.displayRows.length === 0 && (
+                <div className="py-10 text-center text-xs text-gray-500">
+                  {filters.length > 0 ? 'No rows match the filters.' : 'Table is empty.'}
+                </div>
+              )}
+            </ResultGrid>
           </>
         ) : (
           <div className="flex h-40 items-center justify-center gap-2 text-xs text-gray-500">

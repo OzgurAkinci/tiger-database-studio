@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   AlertTriangle,
+  FileCode2,
   Loader2,
   Pencil,
   Search,
@@ -35,8 +36,10 @@ import {
   normalizeSettings,
   TAB_SIZE_OPTIONS,
   type FontRole,
+  type LetterCase,
   type RowDensity,
 } from '../lib/settings';
+import { formatSql } from '../lib/sqlFormat';
 import Modal, {
   inputClass,
   labelClass,
@@ -50,12 +53,13 @@ interface SettingsDialogProps {
   onSave: (settings: AppSettings) => void;
 }
 
-type Section = 'appearance' | 'fonts' | 'editor' | 'results' | 'query';
+type Section = 'appearance' | 'fonts' | 'editor' | 'format' | 'results' | 'query';
 
 const SECTIONS: Array<{ id: Section; label: string; icon: ReactNode }> = [
   { id: 'appearance', label: 'Appearance', icon: <Settings2 size={15} /> },
   { id: 'fonts', label: 'Fonts', icon: <Pencil size={15} /> },
   { id: 'editor', label: 'Query editor', icon: <Terminal size={15} /> },
+  { id: 'format', label: 'Formatting', icon: <FileCode2 size={15} /> },
   { id: 'results', label: 'Results', icon: <Table2 size={15} /> },
   { id: 'query', label: 'Execution', icon: <ShieldCheck size={15} /> },
 ];
@@ -67,6 +71,15 @@ const SAMPLES: Record<'sans' | 'mono', string> = {
   sans: 'Müşteri siparişleri — Quick brown fox 0123456789',
   mono: "SELECT c.id, c.name FROM customers c WHERE c.city <> 'İzmir'; -- != => 0O 1lI",
 };
+
+const FORMAT_SAMPLE =
+  "select c.id, c.name, count(o.id) as orders, cast(sum(o.total) as decimal(12,2)) total from customers c left join orders o on o.customer_id=c.id and o.status<>'cancelled' where c.city in ('İzmir','Ankara') or c.vip=true group by c.id, c.name having count(o.id)>3 order by total desc; update customers set vip=true where id=42;";
+
+const CASE_OPTIONS: Array<[LetterCase, string]> = [
+  ['upper', 'UPPER'],
+  ['lower', 'lower'],
+  ['preserve', 'As typed'],
+];
 
 // ---------------------------------------------------------------------------
 // Küçük bileşenler
@@ -437,6 +450,15 @@ export default function SettingsDialog({ settings, onClose, onSave }: SettingsDi
     setDraft((previous) => ({ ...previous, editor: { ...previous.editor, ...patch } }));
   const setResults = (patch: Partial<AppSettings['results']>) =>
     setDraft((previous) => ({ ...previous, results: { ...previous.results, ...patch } }));
+  const setFormat = (patch: Partial<AppSettings['format']>) =>
+    setDraft((previous) => ({ ...previous, format: { ...previous.format, ...patch } }));
+  const formatPreview = useMemo(() => {
+    try {
+      return formatSql(FORMAT_SAMPLE, null, draft.format, draft.editor.tabSize);
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
+  }, [draft.format, draft.editor.tabSize]);
   const setFont = (role: FontRole, family: string) =>
     setDraft((previous) => ({ ...previous, fonts: { ...previous.fonts, [role]: family } }));
 
@@ -652,6 +674,126 @@ export default function SettingsDialog({ settings, onClose, onSave }: SettingsDi
                   checked={draft.editor.ligatures}
                   onChange={(ligatures) => setEditor({ ligatures })}
                 />
+              </div>
+            </>
+          )}
+
+          {section === 'format' && (
+            <>
+              <div>
+                <h3 className={sectionTitleClass}>Formatting</h3>
+                <p className={hintClass}>
+                  Used by Format Document / Format Selection (Shift+Alt+F or the editor's right-click menu).
+                  Indentation follows the editor tab size ({draft.editor.tabSize} spaces).
+                </p>
+              </div>
+
+              <div className="grid grid-cols-3 gap-4">
+                {(
+                  [
+                    ['keywordCase', 'Keywords'],
+                    ['functionCase', 'Functions'],
+                    ['dataTypeCase', 'Data types'],
+                  ] as const
+                ).map(([key, label]) => (
+                  <div key={key}>
+                    <span className={labelClass}>{label}</span>
+                    <select
+                      aria-label={label}
+                      value={draft.format[key]}
+                      onChange={(event) => setFormat({ [key]: event.target.value as LetterCase })}
+                      className={inputClass}
+                    >
+                      {CASE_OPTIONS.map(([value, text]) => (
+                        <option key={value} value={value}>
+                          {text}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ))}
+              </div>
+
+              <div>
+                <span className={labelClass}>Layout</span>
+                <Segmented
+                  label="Layout"
+                  value={draft.format.indentStyle}
+                  onChange={(indentStyle) => setFormat({ indentStyle })}
+                  options={[
+                    ['standard', 'Standard'],
+                    ['tabularLeft', 'Aligned left'],
+                    ['tabularRight', 'Aligned right'],
+                  ]}
+                />
+              </div>
+
+              <div className="grid grid-cols-3 gap-4">
+                <div>
+                  <span className={labelClass}>AND / OR</span>
+                  <Segmented
+                    label="AND / OR position"
+                    value={draft.format.logicalOperatorNewline}
+                    onChange={(logicalOperatorNewline) => setFormat({ logicalOperatorNewline })}
+                    options={[
+                      ['before', 'Line start'],
+                      ['after', 'Line end'],
+                    ]}
+                  />
+                </div>
+                <div>
+                  <label className={labelClass} htmlFor="setting-expression-width">
+                    Inline up to
+                  </label>
+                  <NumberField
+                    id="setting-expression-width"
+                    value={draft.format.expressionWidth}
+                    onChange={(expressionWidth) => setFormat({ expressionWidth })}
+                    min={LIMITS.expressionWidth[0]}
+                    max={LIMITS.expressionWidth[1]}
+                    suffix="chars"
+                  />
+                </div>
+                <div>
+                  <label className={labelClass} htmlFor="setting-lines-between">
+                    Blank lines between statements
+                  </label>
+                  <NumberField
+                    id="setting-lines-between"
+                    value={draft.format.linesBetweenQueries}
+                    onChange={(linesBetweenQueries) => setFormat({ linesBetweenQueries })}
+                    min={LIMITS.linesBetweenQueries[0]}
+                    max={LIMITS.linesBetweenQueries[1]}
+                  />
+                </div>
+              </div>
+
+              <div className="divide-y divide-(--c-252a33)">
+                <Toggle
+                  label="Dense operators"
+                  hint="Write a=b instead of a = b."
+                  checked={draft.format.denseOperators}
+                  onChange={(denseOperators) => setFormat({ denseOperators })}
+                />
+                <Toggle
+                  label="Semicolon on its own line"
+                  checked={draft.format.newlineBeforeSemicolon}
+                  onChange={(newlineBeforeSemicolon) => setFormat({ newlineBeforeSemicolon })}
+                />
+              </div>
+
+              <div>
+                <span className={labelClass}>Preview</span>
+                <pre
+                  className="max-h-64 overflow-auto rounded-md border border-(--c-343a46) bg-(--c-111318) p-3 text-(--c-d5d8df)"
+                  style={{
+                    fontFamily: fontStack(draft.fonts.editor, 'editor'),
+                    fontSize: Math.min(draft.editor.fontSize, 14),
+                    tabSize: draft.editor.tabSize,
+                  }}
+                >
+                  {formatPreview}
+                </pre>
               </div>
             </>
           )}

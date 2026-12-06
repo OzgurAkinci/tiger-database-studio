@@ -6,6 +6,7 @@ import { QueryHistoryService } from '../queries/query-history.service';
 import { ConnectionContextService } from './connection-context.service';
 import { DEFAULT_QUERY_OPTIONS, QueryOptions } from './database-driver.interface';
 import { ExecuteQueryDto } from './dto/execute-query.dto';
+import { assertReadOnlySql } from './read-only';
 import { RunningQueriesService } from './running-queries.service';
 
 @Injectable()
@@ -24,6 +25,8 @@ export class ConnectionQueryService {
   ): Promise<ExecuteQueryResponse> {
     const { connection, password, driver } =
       await this.contextService.resolve(connectionId);
+
+    assertReadOnlySql(connection, dto.sql);
 
     const handle = dto.queryId
       ? this.runningQueries.start(

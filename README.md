@@ -16,6 +16,12 @@ veritabanı istemcisi (macOS ve Windows).
 
 - **Bağlantılar:** SSL modları, SSH tüneli (şifre ya da özel anahtar; sunucu anahtarı ilk
   bağlantıda sabitlenir), şifreler sistem anahtar zincirinde. SQLite için dosya seçici.
+  Ortam etiketi (Development / Test / Staging / Production): sekmeler, bağlantı ağacı ve durum
+  çubuğu ortamın rengini alır; Production'da riskli ifade onayı ayardan bağımsız her zaman sorulur.
+  **Salt okunur bağlantı:** yalnızca SELECT, WITH, VALUES, SHOW, DESCRIBE, EXPLAIN ve atamasız PRAGMA
+  çalışır; INSERT/UPDATE/DELETE/MERGE (CTE ya da `EXPLAIN ANALYZE` içinde olsa da), `SELECT … INTO`,
+  `FOR UPDATE`, DDL ve prosedür çağrıları local service tarafından reddedilir, Data Viewer'da düzenleme
+  kapanır. SELECT içinden çağrılan yan etkili fonksiyonlar (ör. `nextval`) metinden anlaşılamaz.
 - **SQL editörü:** sekmeler, bağlantıya göre sözdizimi, bağlama duyarlı otomatik tamamlama (`şema.` → tablolar, `alias.` → kolonlar,
   SELECT/WHERE/ON içinde FROM tablolarının kolonları, CTE ve alt sorgu kolonları, INSERT kolon
   listesi; gerektiğinde lehçeye uygun tırnaklama),
@@ -27,8 +33,15 @@ veritabanı istemcisi (macOS ve Windows).
   (kurulu herhangi bir font ya da uygulamaya eklenen TTF/OTF/WOFF/WOFF2 dosyaları — dosyalar
   uygulamada saklanır, bilgisayara kurulu olmaları gerekmez) ve boyut; editörde satır yüksekliği,
   sekme genişliği, satır kaydırma, satır numaraları, bağlaçlar ve yazarken otomatik tamamlama;
-  sonuçlarda satır yoğunluğu ve NULL gösterimi; WHERE'siz UPDATE/DELETE, DROP, TRUNCATE ve
-  ALTER … DROP öncesi onay.
+  sonuçlarda satır yoğunluğu ve NULL gösterimi; SQL biçimlendirme (Shift+Alt+F) için anahtar
+  kelime/fonksiyon/veri tipi harf büyüklüğü, hizalı düzen, AND/OR konumu, satır genişliği ve canlı
+  önizleme; WHERE'siz UPDATE/DELETE, DROP, TRUNCATE ve ALTER … DROP öncesi onay.
+- **Sonuç tablosu:** fareyle sürükleyerek ya da Shift+ok tuşlarıyla hücre aralığı seçimi, Ctrl+A,
+  Ctrl+C (sekmeyle ayrılmış, Excel'e yapıştırılabilir; Ctrl+Shift+C başlıklarla). Seçim özeti:
+  hücre, dolu, farklı değer sayısı; sayısal hücrelerde toplam, ortalama, min ve max. Değer paneli
+  (çift tık ya da Enter; Data Viewer'da çift tık/Enter/F2 düzenler, panel "Value" düğmesiyle açılır):
+  JSON ve XML girintili, uzun metin satır kaydırmalı, ikili veri hex dökümüyle (PNG/JPEG/GIF/BMP/WEBP
+  resimler önizlenir). İkili veriler tabloda ve dışa aktarmada `0x…` olarak gösterilir.
 - **Data Viewer:** sayfalama, sıralama, filtreler; satır ekleme/düzenleme/silme. Değişiklikler
   SQL önizlemesiyle onaylanır ve tek transaction içinde uygulanır; birincil anahtarla
   güncellenen/silinen her satır tam olarak 1 satırı etkilemelidir, aksi halde hepsi geri alınır.

@@ -33,7 +33,13 @@ export interface SshTunnelConfig {
 /** Bağlantıya özgü ek ayarlar (`options_json`). */
 export interface ConnectionOptions {
   ssh?: SshTunnelConfig;
+  /** Ortam etiketi: sekme ve durum çubuğu bu renge boyanır. */
+  environment?: ConnectionEnvironment | null;
+  /** true ise yalnızca okuma ifadeleri çalışır; veri değiştirme reddedilir. */
+  readOnly?: boolean;
 }
+
+export type ConnectionEnvironment = 'development' | 'test' | 'staging' | 'production';
 
 export type SslMode =
   | 'disable'

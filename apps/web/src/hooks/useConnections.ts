@@ -12,16 +12,20 @@ import { connectionsApi } from '../api/connections';
 import type { ConnectionConfig } from '../components/ConnectionDialog';
 import { databases } from '../lib/databases';
 
-/** Bağlantı ayarlarından API alanlarını üretir (sunucu tabanlı tipler için). */
+/** Bağlantı ayarlarından API alanlarını üretir. */
 function serverFields(config: ConnectionConfig) {
-  if (!databases[config.type].server) return {};
+  const options = {
+    environment: config.environment ?? null,
+    readOnly: config.readOnly ?? false,
+  };
+  if (!databases[config.type].server) return { options };
 
   return {
     host: config.host,
     port: config.port,
     username: config.username,
     sslMode: config.sslMode,
-    options: { ssh: config.ssh },
+    options: { ...options, ssh: config.ssh },
   };
 }
 

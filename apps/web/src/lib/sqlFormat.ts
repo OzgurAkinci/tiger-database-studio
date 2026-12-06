@@ -1,6 +1,8 @@
 import { format, type SqlLanguage } from 'sql-formatter';
 import type { DatabaseType } from '@tukaka/contracts';
 
+import { DEFAULT_SETTINGS, type FormatSettings } from './settings.ts';
+
 /** Bağlantı tipinin sql-formatter karşılığı. */
 const languages: Record<DatabaseType, SqlLanguage> = {
   postgresql: 'postgresql',
@@ -14,18 +16,17 @@ const languages: Record<DatabaseType, SqlLanguage> = {
 };
 
 /**
- * SQL'i biçimlendirir: anahtar kelimeler büyük harf, 2 boşluk girinti.
- * Diyalekt metni ayrıştıramazsa standart SQL ile yeniden denenir; o da
- * başarısız olursa hata fırlatılır.
+ * SQL'i kullanıcının biçimlendirme ayarlarıyla (Settings → Formatting)
+ * biçimlendirir. Diyalekt metni ayrıştıramazsa standart SQL ile yeniden
+ * denenir; o da başarısız olursa hata fırlatılır.
  */
-export function formatSql(text: string, databaseType?: DatabaseType | null): string {
-  const options = {
-    keywordCase: 'upper',
-    dataTypeCase: 'upper',
-    functionCase: 'upper',
-    tabWidth: 2,
-    linesBetweenQueries: 1,
-  } as const;
+export function formatSql(
+  text: string,
+  databaseType?: DatabaseType | null,
+  settings: FormatSettings = DEFAULT_SETTINGS.format,
+  tabWidth = 2,
+): string {
+  const options = { ...settings, tabWidth };
 
   const language = databaseType ? languages[databaseType] : 'sql';
 

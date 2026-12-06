@@ -46,6 +46,7 @@ export const History = createIcon(data.History, 'History');
 export const Info = createIcon(data.Info, 'Info');
 export const Key = createIcon(data.Key, 'Key');
 export const Loader2 = createIcon(data.Loader2, 'Loader2');
+export const Lock = createIcon(data.Lock, 'Lock');
 export const Maximize2 = createIcon(data.Maximize2, 'Maximize2');
 export const Network = createIcon(data.Network, 'Network');
 export const PanelLeftClose = createIcon(data.PanelLeftClose, 'PanelLeftClose');

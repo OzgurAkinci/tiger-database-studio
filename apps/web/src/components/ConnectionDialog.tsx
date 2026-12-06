@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight, Cpu, Database, FilePlus2, FolderOpen, X } fr
 
 import type {
   ConnectionCollection,
+  ConnectionEnvironment,
   ConnectionOptions,
   DatabaseType,
   JdbcDriver,
@@ -13,6 +14,7 @@ import type {
 import { errorMessage } from '../api/client';
 import { connectionsApi } from '../api/connections';
 import { databaseGroups, databases, databaseTypes, type DatabaseGroup } from '../lib/databases';
+import { ENVIRONMENT_ORDER, ENVIRONMENTS } from '../lib/environments';
 
 export type { DatabaseType, SslMode };
 
@@ -45,6 +47,10 @@ export interface ConnectionConfig {
   collectionId?: string | null;
   /** JDBC sürücüsü (Drivers); null yerleşik sürücü demektir. */
   driverId?: string | null;
+  /** Ortam etiketi (Production, Test…); null etiketsiz. */
+  environment?: ConnectionEnvironment | null;
+  /** Yalnızca okuma ifadelerine izin ver. */
+  readOnly?: boolean;
 }
 
 interface ConnectionDialogProps {
@@ -98,7 +104,8 @@ export default function ConnectionDialog({
 }: ConnectionDialogProps) {
   const isEditMode = Boolean(initialConfig);
   const initialType = initialConfig?.type ?? 'postgresql';
-  const initialSsh = parseOptions(initialConfig?.options_json).ssh;
+  const initialOptions = parseOptions(initialConfig?.options_json);
+  const initialSsh = initialOptions.ssh;
 
   const [type, setType] = useState<DatabaseType>(initialType);
   const [name, setName] = useState(initialConfig?.name ?? `Local ${databases[initialType].label}`);
@@ -116,6 +123,12 @@ export default function ConnectionDialog({
   );
   const [sslMode, setSslMode] = useState<SslMode>(toSslMode(initialConfig?.ssl_mode));
   const [driverId, setDriverId] = useState<string | null>(initialConfig?.driver_id ?? null);
+  const [environment, setEnvironment] = useState<ConnectionEnvironment | null>(
+    initialOptions.environment && initialOptions.environment in ENVIRONMENTS
+      ? initialOptions.environment
+      : null,
+  );
+  const [readOnly, setReadOnly] = useState(initialOptions.readOnly === true);
 
   const [sshOpen, setSshOpen] = useState(Boolean(initialSsh?.enabled));
   const [ssh, setSsh] = useState<SshTunnelConfig>(
@@ -187,6 +200,8 @@ export default function ConnectionDialog({
       database,
       collectionId,
       driverId,
+      environment,
+      readOnly,
       ...(info.server && {
         host,
         port: Number(port),
@@ -310,6 +325,64 @@ export default function ConnectionDialog({
                 placeholder="My Database"
                 className={inputClass}
               />
+            </div>
+
+            <div>
+              <span className={labelClass}>Environment</span>
+              <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Environment">
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={environment === null}
+                  onClick={() => setEnvironment(null)}
+                  className={`rounded-md border px-2.5 py-1 text-xs transition ${
+                    environment === null
+                      ? 'border-(--c-737d8d) bg-(--c-252b36) text-(--c-e5e7eb)'
+                      : 'border-(--c-343a46) text-(--c-858d9b) hover:bg-(--c-252b36)'
+                  }`}
+                >
+                  None
+                </button>
+                {ENVIRONMENT_ORDER.map((key) => {
+                  const env = ENVIRONMENTS[key];
+                  const active = environment === key;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => {
+                        setEnvironment(key);
+                        // Production için salt okunur önerilir (yeni bağlantıda varsayılan).
+                        if (key === 'production' && !isEditMode) setReadOnly(true);
+                      }}
+                      className={`flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs transition ${
+                        active ? 'text-(--c-e5e7eb)' : 'border-(--c-343a46) text-(--c-858d9b) hover:bg-(--c-252b36)'
+                      }`}
+                      style={active ? { borderColor: env.color, background: `${env.color}22` } : undefined}
+                    >
+                      <span className="h-2 w-2 rounded-full" style={{ background: env.color }} />
+                      {env.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <label className="mt-2.5 flex cursor-pointer items-start gap-2 text-xs text-(--c-d1d5db)">
+                <input
+                  type="checkbox"
+                  checked={readOnly}
+                  onChange={(event) => setReadOnly(event.target.checked)}
+                  className="mt-0.5 accent-blue-500"
+                />
+                <span>
+                  Read-only connection
+                  <span className="block text-[11px] text-(--c-737d8d)">
+                    Only SELECT, WITH, SHOW, DESCRIBE and EXPLAIN run; INSERT, UPDATE, DELETE, DDL and
+                    procedure calls are refused, and table data cannot be edited.
+                  </span>
+                </span>
+              </label>
             </div>
 
             {collections.length > 0 && (

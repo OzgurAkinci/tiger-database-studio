@@ -30,6 +30,21 @@ export function parseOptions(json: string | null | undefined): ConnectionOptions
     }
 }
 
+/**
+ * Güncellemede gönderilen seçenekleri mevcutların üzerine yazar; gönderilmeyen
+ * alanlar korunur. `environment: null` etiketi kaldırır.
+ */
+export function mergeOptions(
+    current: ConnectionOptions,
+    patch: ConnectionOptions,
+): ConnectionOptions {
+    const merged: ConnectionOptions = { ...current };
+    if (patch.ssh !== undefined) merged.ssh = patch.ssh;
+    if (patch.environment !== undefined) merged.environment = patch.environment ?? null;
+    if (patch.readOnly !== undefined) merged.readOnly = patch.readOnly === true;
+    return merged;
+}
+
 @Injectable()
 export class ConnectionsService {
     constructor(
@@ -153,7 +168,7 @@ export class ConnectionsService {
             ssl_mode: dto.sslMode ?? current.ssl_mode,
             options_json:
                 dto.options !== undefined
-                    ? JSON.stringify({ ...parseOptions(current.options_json), ssh: dto.options.ssh })
+                    ? JSON.stringify(mergeOptions(parseOptions(current.options_json), dto.options))
                     : current.options_json,
             collection_id:
                 dto.collectionId !== undefined ? dto.collectionId : current.collection_id,

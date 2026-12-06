@@ -5,6 +5,7 @@ import {
   Eraser,
   GitBranch,
   Loader2,
+  Lock,
   Play,
   RefreshCw,
   Save,
@@ -20,6 +21,7 @@ import type {
 
 import { isDirty, type QueryTab } from '../hooks/useWorkspaceTabs';
 import { databases } from '../lib/databases';
+import { connectionSafety } from '../lib/environments';
 import type { TableReference } from '../lib/tableReference';
 import ExplainPlanView from './ExplainPlanView';
 import ExportMenu from './ExportMenu';
@@ -61,6 +63,7 @@ export default function QueryTabView({
 }: QueryTabViewProps) {
   const connection = connections.find((item) => item.id === tab.connectionId);
   const result = tab.result;
+  const safety = connectionSafety(connection);
 
   // Otomatik tamamlama nitelenmemiş adları önce seçili şemada arar.
   const defaultSchemas = useMemo(() => [tab.schema], [tab.schema]);
@@ -91,6 +94,11 @@ export default function QueryTabView({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
+      {/* Ortam şeridi: hangi ortamda çalışıldığı her an görünsün. */}
+      {safety.info && (
+        <div className="h-[3px] shrink-0" style={{ background: safety.info.color }} aria-hidden />
+      )}
+
       {/* Connection toolbar */}
       <div className="h-12 shrink-0 flex items-center justify-between px-4 border-b border-(--c-292d36) bg-(--c-14171d)">
         <div className="flex items-center gap-2">
@@ -135,6 +143,26 @@ export default function QueryTabView({
             </select>
           )}
 
+          {safety.info && (
+            <span
+              className="shrink-0 whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-semibold tracking-wide"
+              style={{ color: safety.info.color, background: `${safety.info.color}26` }}
+              title={`${safety.info.label} environment`}
+            >
+              {safety.info.label.toUpperCase()}
+            </span>
+          )}
+
+          {safety.readOnly && (
+            <span
+              className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded border border-(--c-303541) px-1.5 py-0.5 text-[10px] text-(--c-9ca3af)"
+              title="Read-only connection: only queries that read data can run"
+            >
+              <Lock size={10} />
+              Read-only
+            </span>
+          )}
+
           {tab.connectionId && !connection && (
             <span className="text-[11px] text-amber-400">
               Connection no longer exists
@@ -143,7 +171,7 @@ export default function QueryTabView({
         </div>
 
         <div className="flex items-center gap-2">
-          <span className="hidden lg:inline text-[10px] text-gray-600 mr-1">
+          <span className="hidden xl:inline whitespace-nowrap text-[10px] text-gray-600 mr-1">
             ⌘/Ctrl + Enter to run · selection runs alone
           </span>
 
@@ -398,7 +426,15 @@ export default function QueryTabView({
             )}
             {result && <span>{result.durationMs} ms</span>}
           </div>
-          <span>{connection ? connection.type : 'SQL'}</span>
+          <span className="flex items-center gap-2">
+            {safety.info && (
+              <span className="font-semibold" style={{ color: safety.info.color }}>
+                {safety.info.label}
+              </span>
+            )}
+            {safety.readOnly && <span>read-only</span>}
+            <span>{connection ? connection.type : 'SQL'}</span>
+          </span>
         </div>
       </section>
     </div>

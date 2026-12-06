@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Check, Copy, FileCode2, ScrollText, Settings2, Table2 } from '../icons';
+import { Check, Copy, FileCode2, Lock, ScrollText, Settings2, Table2 } from '../icons';
 import type {
   ConnectionProfile,
   DatabaseColumn,
@@ -11,6 +11,7 @@ import { connectionsApi } from '../api/connections';
 import type { TableTab } from '../hooks/useWorkspaceTabs';
 import { databases, qualifiedName } from '../lib/databases';
 import { dropColumnSql } from '../lib/ddl';
+import { connectionSafety } from '../lib/environments';
 import ColumnDesigner from './ColumnDesigner';
 import TableDataViewer from './TableDataViewer';
 import TableStructure from './TableStructure';
@@ -104,8 +105,10 @@ export default function TableTabView({
   const type = connection?.type;
   const info = type ? databases[type] : undefined;
   const isTable = tab.tableType === 'table';
-  const canEdit = Boolean(info?.supports.rowEditing) && isTable;
-  const canAlter = Boolean(type) && isTable;
+  const safety = connectionSafety(connection);
+  // Salt okunur bağlantıda veri ve yapı değiştirilemez (servis de reddeder).
+  const canEdit = Boolean(info?.supports.rowEditing) && isTable && !safety.readOnly;
+  const canAlter = Boolean(type) && isTable && !safety.readOnly;
 
   const selectView = (view: TableTab['view']) => {
     if (view === 'data') setDataOpened(true);
@@ -138,6 +141,10 @@ export default function TableTabView({
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-(--c-111318)">
+      {safety.info && (
+        <div className="h-[3px] shrink-0" style={{ background: safety.info.color }} aria-hidden />
+      )}
+
       {/* Table header */}
       <div className="h-14 shrink-0 flex items-center justify-between px-5 border-b border-(--c-292d36) bg-(--c-171a21)">
         <div className="flex items-center gap-3 min-w-0">
@@ -151,6 +158,20 @@ export default function TableTabView({
               <span className="text-[9px] px-1.5 py-0.5 rounded bg-(--c-292e39) text-gray-400 uppercase">
                 {tab.tableType}
               </span>
+              {safety.info && (
+                <span
+                  className="rounded px-1.5 py-0.5 text-[9px] font-semibold tracking-wide"
+                  style={{ color: safety.info.color, background: `${safety.info.color}26` }}
+                >
+                  {safety.info.label.toUpperCase()}
+                </span>
+              )}
+              {safety.readOnly && (
+                <span className="flex items-center gap-1 text-[10px] text-gray-500" title="Read-only connection">
+                  <Lock size={10} />
+                  read-only
+                </span>
+              )}
             </div>
             <div className="text-[10px] text-gray-500 truncate">
               {tab.schema} · {connection?.name ?? 'Unknown connection'}

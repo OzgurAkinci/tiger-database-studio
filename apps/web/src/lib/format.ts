@@ -1,3 +1,13 @@
+/** Servisin JSON'a çevirdiği Node Buffer'ı: `{ type: 'Buffer', data: [...] }`. */
+export function isSerializedBuffer(value: unknown): value is { type: 'Buffer'; data: number[] } {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    (value as { type?: unknown }).type === 'Buffer' &&
+    Array.isArray((value as { data?: unknown }).data)
+  );
+}
+
 /**
  * Hücre değerini tabloda gösterilecek metne çevirir.
  */
@@ -8,6 +18,11 @@ export function formatCellValue(value: unknown): string {
 
   if (value instanceof Date) {
     return value.toLocaleString();
+  }
+
+  if (isSerializedBuffer(value)) {
+    // İkili veri (JSON'a çevrilmiş Buffer) onaltılık gösterilir.
+    return `0x${value.data.map((byte) => byte.toString(16).padStart(2, '0')).join('').toUpperCase()}`;
   }
 
   if (typeof value === 'object') {
