@@ -14,6 +14,7 @@ import { DatabaseExplorerService } from './database-explorer.service';
 import { DriverFactory } from './driver.factory';
 import { QueryCancelController } from './query-cancel.controller';
 import { RunningQueriesService } from './running-queries.service';
+import { ScriptRunnerService } from './script-runner.service';
 import { SchemaObjectsService } from './schema-objects.service';
 import { SshController } from './ssh.controller';
 import { SshTunnelService } from './ssh-tunnel.service';
@@ -30,6 +31,7 @@ import { TransactionSessionsService } from './transaction-sessions.service';
     ConnectionQueryService,
     DatabaseExplorerService,
     RunningQueriesService,
+    ScriptRunnerService,
     SchemaObjectsService,
     SshTunnelService,
     TableDataService,

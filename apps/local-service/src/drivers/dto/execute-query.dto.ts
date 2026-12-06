@@ -15,7 +15,8 @@ import {
 export class ExecuteQueryDto {
   @IsString()
   @IsNotEmpty()
-  @MaxLength(100000)
+  // 20 MB'lık betik dosyaları (bkz. web MAX_SQL_FILE_BYTES).
+  @MaxLength(25_000_000)
   sql!: string;
 
   @IsOptional()

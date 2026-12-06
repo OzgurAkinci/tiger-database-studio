@@ -99,6 +99,16 @@ veritabanı istemcisi (macOS ve Windows).
   bir sekmede (Result 1, Result 2…) gösterilir; arama, kopyalama ve dışa aktarma seçili sonuca
   uygulanır. Messages her ifadenin döndürdüğü/etkilediği satır sayısını listeler. SQL Server'da
   yalnızca satır döndüren sonuç kümeleri ayrı listelenir.
+- **İfade ifade çalıştırma:** Birden fazla ifade içeren betik tek bağlantıda ifade ifade çalışır;
+  her ifade editörün kenar çubuğunda işaretlenir (✓ başarılı, ✕ hata, ▸ çalışıyor, ↺ değişiklik
+  kayboldu). İşarete gelince sonuç, tıklayınca ifade seçilir; ifade düzenlenince işareti kalkar.
+  İfadeler istemcide lehçeye göre bölünür: `BEGIN … END` / `$$` gövdeleri, MySQL `DELIMITER`,
+  SQL Server `GO` ve Oracle `/` satırları desteklenir. Hata olunca durulur ya da devam edilir
+  (Settings → "When a statement in a script fails"). Auto commit modunda başarılı ifadeler kalıcı
+  olur; PostgreSQL ve SQLite'ta ardışık INSERT/UPDATE/DELETE'ler savepoint içinde gruplanarak
+  gönderilir (grup hata verirse geri alınıp tek tek çalıştırılır), böylece büyük veri dosyaları da
+  hızlı yüklenir. Betik kendi transaction'ını yönetiyorsa (BEGIN/COMMIT) tek parça çalışır. Cancel,
+  iptal desteklemeyen SQLite'ta da betiği sonraki ifadeden önce durdurur.
 - **Görselleştirme:** EXPLAIN plan ağacı (maliyet çubuklarıyla), ER diyagramı (SVG dışa aktarma).
 - **Tema:** koyu, açık ya da sistem.
 

@@ -17,6 +17,8 @@ import type {
   CreateConnectionPayload,
   ExecuteQueryPayload,
   ExecuteQueryResponse,
+  ExecuteScriptPayload,
+  ScriptEvent,
   SchemasResponse,
   TableDataPayload,
   TableDataResponse,
@@ -25,7 +27,7 @@ import type {
   UpdateConnectionPayload,
 } from '@tukaka/contracts';
 
-import { jsonBody, request } from './client';
+import { jsonBody, request, requestStream } from './client';
 
 const enc = encodeURIComponent;
 
@@ -139,6 +141,19 @@ export const connectionsApi = {
       method: 'POST',
       ...jsonBody(payload),
     }),
+
+  /** Betiği ifade ifade çalıştırır; ilerleme olay olay bildirilir. */
+  executeScript: (
+    id: string,
+    payload: ExecuteScriptPayload,
+    onEvent: (event: ScriptEvent) => void,
+    signal?: AbortSignal,
+  ) =>
+    requestStream<ScriptEvent>(
+      `/connections/${id}/script`,
+      { method: 'POST', ...jsonBody(payload), signal },
+      onEvent,
+    ),
 
   // --- Manual transaction oturumları ---
 

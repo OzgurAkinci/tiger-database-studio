@@ -54,6 +54,16 @@ export function escapeLike(value: string): string {
   return value.replace(/[!%_]/g, (character) => `!${character}`);
 }
 
+/** Geçmişte saklanan SQL'in üst sınırı; büyük betikler kırpılır. */
+export const MAX_HISTORY_SQL_LENGTH = 100_000;
+
+export function clipHistorySql(sql: string): string {
+  if (sql.length <= MAX_HISTORY_SQL_LENGTH) return sql;
+  const omitted = sql.length - MAX_HISTORY_SQL_LENGTH;
+  return `${sql.slice(0, MAX_HISTORY_SQL_LENGTH)}
+-- … ${omitted.toLocaleString('en-US')} more characters not kept in history`;
+}
+
 @Injectable()
 export class QueryHistoryService {
   constructor(private readonly databaseService: DatabaseService) {}
@@ -78,7 +88,7 @@ export class QueryHistoryService {
         .run({
           connectionId: input.connectionId,
           connectionName: input.connectionName,
-          sql: input.sql,
+          sql: clipHistorySql(input.sql),
           status: input.status,
           errorMessage: input.errorMessage ?? null,
           rowCount: input.rowCount ?? null,

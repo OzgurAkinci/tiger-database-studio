@@ -61,6 +61,8 @@ export type TransactionMode = 'auto' | 'manual' | 'production';
 
 /** UPDATE/DELETE öncesi etkilenecek satır sayısıyla onay. */
 export type ConfirmDataChanges = 'never' | 'production' | 'always';
+/** Betikte bir ifade hata verince: dur ya da sonrakilerle devam et. */
+export type ScriptErrorMode = 'stop' | 'continue';
 
 export interface AppSettings {
   /** SQL editöründen çalışan sorgularda döndürülecek en fazla satır. */
@@ -79,6 +81,7 @@ export interface AppSettings {
   /** WHERE'siz UPDATE/DELETE, DROP ve TRUNCATE öncesi onay iste. */
   confirmDangerousQueries: boolean;
   confirmDataChanges: ConfirmDataChanges;
+  scriptOnError: ScriptErrorMode;
   transactionMode: TransactionMode;
   /** :ad ve ? içeren sorgularda değerleri sor. */
   queryParameters: boolean;
@@ -121,6 +124,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   },
   confirmDangerousQueries: true,
   confirmDataChanges: 'production',
+  scriptOnError: 'stop',
   transactionMode: 'auto',
   queryParameters: true,
   snippets: DEFAULT_SNIPPETS,
@@ -231,6 +235,7 @@ export function normalizeSettings(raw: unknown): AppSettings {
       ['never', 'production', 'always'] as const,
       d.confirmDataChanges,
     ),
+    scriptOnError: oneOf(source.scriptOnError, ['stop', 'continue'] as const, d.scriptOnError),
     transactionMode: oneOf(
       source.transactionMode,
       ['auto', 'manual', 'production'] as const,

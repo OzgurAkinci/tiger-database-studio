@@ -1,6 +1,7 @@
 
 import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { AddressInfo } from 'node:net';
 
 import { AppModule } from './app.module';
@@ -19,7 +20,11 @@ const parentPort = (process as unknown as { parentPort?: ParentPort })
   .parentPort;
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+
+  // Editöre açılan SQL dosyaları 20 MB'a kadar olabilir; Express'in 100 KB
+  // varsayılanı bunları "request entity too large" ile reddeder.
+  app.useBodyParser('json', { limit: '32mb' });
 
   // Ctrl+C, Electron kapanışı ya da ebeveyn sürecin ölümü: tek kapanış yolu
   // (havuzlar, tüneller, Java köprüsü kapanır, port serbest kalır).

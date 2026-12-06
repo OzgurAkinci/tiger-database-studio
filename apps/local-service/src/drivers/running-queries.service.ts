@@ -76,15 +76,17 @@ export class RunningQueriesService {
       };
     }
 
+    // Betikler sonraki ifadeye geçmeden durur (sürücü iptal desteklemese de).
+    entry.cancelRequested = true;
+
     if (!entry.supportsCancel) {
       return {
         success: false,
         cancelled: false,
-        message: 'Queries on this database type cannot be cancelled.',
+        message:
+          'Queries on this database type cannot be interrupted; a script stops after the current statement.',
       };
     }
-
-    entry.cancelRequested = true;
 
     if (!entry.cancel) {
       return {

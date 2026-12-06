@@ -8,7 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "test": "node --test src/lib/settings.test.ts src/lib/cellValue.test.ts src/lib/queryParameters.test.ts src/lib/resultFormats.test.ts src/lib/sqlSafety.test.ts src/lib/schemaDiff.test.ts src/lib/sqlFile.test.ts src/lib/sql-completion/analyzer.test.ts src/lib/sql-completion/source.test.ts"
+    "test": "node --test src/lib/settings.test.ts src/lib/cellValue.test.ts src/lib/queryParameters.test.ts src/lib/resultFormats.test.ts src/lib/sqlSafety.test.ts src/lib/schemaDiff.test.ts src/lib/sqlFile.test.ts src/lib/sqlStatements.test.ts src/lib/scriptRun.test.ts src/lib/sql-completion/analyzer.test.ts src/lib/sql-completion/source.test.ts"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",

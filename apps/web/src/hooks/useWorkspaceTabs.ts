@@ -20,6 +20,8 @@ import {
 } from '../lib/queryParameters';
 import type { RunConfirmRequest } from '../components/RunConfirmDialog';
 import { reviewStatements, type StatementReview } from '../lib/sqlSafety';
+import { splitStatements } from '../lib/sqlStatements';
+import { ScriptProgress, type StatementMarks } from '../lib/scriptRun';
 import { ENVIRONMENTS, type EnvironmentInfo } from '../lib/environments';
 import { readStorage, writeStorage } from '../lib/storage';
 import type { AppSettings } from './useSettings';
@@ -54,6 +56,10 @@ export interface QueryTab {
   planError: string | null;
   /** Son hatanın editördeki konumu (veritabanı bildirdiyse). */
   errorRange: EditorErrorRange | null;
+  /** Son çalıştırmada ifadelerin durumu (editör kenar çubuğu). */
+  statementMarks: StatementMarks | null;
+  /** İfade ifade çalışan betiğin ilerlemesi. */
+  progress: { done: number; total: number; failed: number } | null;
   /** Manual commit: sorgular ayrılmış oturumda çalışır, commit edilene kadar kalıcı olmaz. */
   manualCommit: boolean;
   /** Manual modun servis tarafındaki oturum kimliği (ilk çalıştırmada oluşur). */
@@ -146,6 +152,8 @@ function createQueryTab(
     plan: null,
     planError: null,
     errorRange: null,
+    statementMarks: null,
+    progress: null,
     manualCommit: false,
     txSessionId: null,
     tx: null,
@@ -193,6 +201,14 @@ function restore(): { tabs: WorkspaceTab[]; activeTabId: string | null } {
   return { tabs, activeTabId };
 }
 
+/**
+ * localStorage'a yazılan SQL'in üst sınırı. Dosyadan açılmış dev betikler
+ * kotayı aşıp tüm çalışma alanının kaydını bozmasın; bunlar oturumlar
+ * arasında saklanmaz.
+ */
+const MAX_PERSISTED_SQL = 1_000_000;
+const persistableSql = (sql: string) => (sql.length > MAX_PERSISTED_SQL ? '' : sql);
+
 function persist(tabs: WorkspaceTab[], activeTabId: string | null) {
   const data: PersistedWorkspace = {
     activeTabId,
@@ -206,7 +222,7 @@ function persist(tabs: WorkspaceTab[], activeTabId: string | null) {
             title: tab.title,
             connectionId: tab.connectionId,
             schema: tab.schema,
-            sql: tab.sql,
+            sql: persistableSql(tab.sql),
             savedQueryId: tab.savedQueryId,
             savedSql: tab.savedSql,
             // Yeniden yüklemede açık oturuma yeniden bağlanmak için.
@@ -629,6 +645,20 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
       // Manual commit: oturum kimliği ilk çalıştırmada oluşur.
       const sessionId = tab.manualCommit ? (tab.txSessionId ?? newId()) : null;
 
+      // İfadeler: birden fazlaysa betik ifade ifade çalışır ve her biri
+      // editörün kenar çubuğunda işaretlenir.
+      const ranges = splitStatements(sql, databaseTypeOf.current?.(tab.connectionId) ?? null);
+      const canMark = fromEditor && queryTab(tabId)?.sql === editorText;
+      const toEditor = canMark ? (offset: number) => editorStart + prepared.toOriginal(offset) : null;
+      const singleMark = (status: 'running' | 'ok' | 'error', detail?: string): StatementMarks | null =>
+        toEditor && ranges.length === 1
+          ? {
+              epoch: queryId,
+              sql: editorText,
+              items: [{ from: toEditor(ranges[0].from), to: toEditor(ranges[0].to), status, detail }],
+            }
+          : null;
+
       updateQueryTab(tabId, {
         running: true,
         queryId,
@@ -636,8 +666,82 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
         error: null,
         notice: null,
         errorRange: null,
+        statementMarks: ranges.length > 1 ? { epoch: queryId, sql: editorText, items: [] } : singleMark('running'),
+        progress: ranges.length > 1 ? { done: 0, total: ranges.length, failed: 0 } : null,
         ...(sessionId && { txSessionId: sessionId }),
       });
+
+      if (ranges.length > 1) {
+        const connectionId = tab.connectionId;
+        const progress = new ScriptProgress(sql, ranges, toEditor);
+        const marksFor = (running: boolean): StatementMarks | null =>
+          toEditor ? { epoch: queryId, sql: editorText, items: progress.marks(running) } : null;
+
+        // Olaylar sık gelir: editör ve panel en fazla ~8 kez/sn güncellenir.
+        let timer: ReturnType<typeof setTimeout> | null = null;
+        const flush = () => {
+          timer = null;
+          updateQueryTab(tabId, {
+            statementMarks: marksFor(true),
+            progress: { done: progress.executed, total: progress.total, failed: progress.failed },
+          });
+        };
+
+        let failure: unknown = null;
+        try {
+          await connectionsApi.executeScript(
+            connectionId,
+            {
+              sql,
+              statements: ranges.flatMap((range) => [range.from, range.to]),
+              onError: settings.scriptOnError,
+              queryId,
+              ...(tab.schema ? { schema: tab.schema } : {}),
+              ...(sessionId ? { sessionId } : {}),
+              maxRows: settings.maxRows,
+              timeoutMs: settings.timeoutSeconds * 1000,
+            },
+            (event) => {
+              progress.apply(event);
+              timer ??= setTimeout(flush, 120);
+            },
+          );
+        } catch (error) {
+          failure = error;
+        } finally {
+          if (timer) clearTimeout(timer);
+        }
+
+        const result = progress.result(connectionId);
+        const errorText =
+          progress.errorText() ??
+          (failure ? errorMessage(failure, 'Script execution failed.') : null) ??
+          (progress.done ? null : 'The connection to the local service was lost.');
+        const range = progress.errorRange();
+        const current = queryTab(tabId);
+        const transaction = progress.done?.transaction;
+
+        updateQueryTab(tabId, {
+          running: false,
+          queryId: null,
+          result,
+          error: errorText,
+          notice: progress.summaryNotice(),
+          errorRange: range && current?.sql === editorText ? range : null,
+          statementMarks: marksFor(false),
+          progress: null,
+          panel: !errorText && result && result.columns.length > 0 ? 'results' : 'messages',
+          ...(transaction && { tx: transaction }),
+        });
+
+        if (sessionId && (errorText || !transaction)) {
+          void connectionsApi
+            .transactionState(connectionId, sessionId)
+            .then((tx) => updateQueryTab(tabId, { tx }))
+            .catch(() => undefined);
+        }
+        return;
+      }
 
       try {
         const result = await connectionsApi.executeQuery(tab.connectionId, {
@@ -653,6 +757,12 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
           result,
           error: null,
           panel: result.columns.length > 0 ? 'results' : 'messages',
+          statementMarks: singleMark(
+            'ok',
+            result.columns.length > 0
+              ? `${result.rowCount.toLocaleString()} row(s)${result.truncated ? '+' : ''} returned · ${result.durationMs} ms`
+              : `${result.rowCount.toLocaleString()} row(s) affected · ${result.durationMs} ms`,
+          ),
           ...(result.transaction && { tx: result.transaction }),
         });
       } catch (error) {
@@ -671,6 +781,7 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
           result: null,
           error: errorMessage(error, 'Query execution failed.'),
           errorRange,
+          statementMarks: singleMark('error', errorMessage(error, 'Query execution failed.').slice(0, 500)),
           panel: 'messages',
         });
 
@@ -689,6 +800,7 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
       prepareSql,
       settings.confirmDangerousQueries,
       settings.confirmDataChanges,
+      settings.scriptOnError,
       settings.maxRows,
       settings.timeoutSeconds,
       updateQueryTab,
@@ -756,7 +868,8 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
       try {
         const response = await queriesApi.cancel(tab.queryId);
 
-        if (!response.cancelled) {
+        // Betik, sürücü iptal desteklemese de sonraki ifadeden önce durur.
+        if (!response.cancelled && !tab.progress) {
           updateQueryTab(tabId, { notice: response.message });
         }
       } catch (error) {

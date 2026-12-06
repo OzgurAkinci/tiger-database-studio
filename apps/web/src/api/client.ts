@@ -78,6 +78,52 @@ export async function request<T>(
   return response.json() as Promise<T>;
 }
 
+/**
+ * NDJSON akışı döndüren uç nokta: her satır ayrıştırılıp `onEvent`'e verilir.
+ * Akış başlamadan gelen hata yanıtları `request` gibi ApiError olur.
+ */
+export async function requestStream<T>(
+  endpoint: string,
+  options: RequestInit,
+  onEvent: (event: T) => void,
+): Promise<void> {
+  const sessionToken = getSessionToken();
+
+  const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(sessionToken && {
+        Authorization: `Bearer ${sessionToken}`,
+      }),
+      ...options.headers,
+    },
+  });
+
+  if (!response.ok) {
+    throw await readError(response);
+  }
+  if (!response.body) return;
+
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += value;
+    let start = 0;
+    let newline = buffer.indexOf('\n');
+    while (newline !== -1) {
+      const line = buffer.slice(start, newline);
+      if (line.trim()) onEvent(JSON.parse(line) as T);
+      start = newline + 1;
+      newline = buffer.indexOf('\n', start);
+    }
+    buffer = buffer.slice(start);
+  }
+  if (buffer.trim()) onEvent(JSON.parse(buffer) as T);
+}
+
 export function jsonBody(payload: unknown): Pick<RequestInit, 'body'> {
   return { body: JSON.stringify(payload) };
 }

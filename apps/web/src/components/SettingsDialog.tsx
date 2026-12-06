@@ -928,6 +928,23 @@ export default function SettingsDialog({ settings, onClose, onSave }: SettingsDi
                 </p>
               </div>
 
+              <div>
+                <span className={labelClass}>When a statement in a script fails</span>
+                <Segmented
+                  label="When a statement in a script fails"
+                  value={draft.scriptOnError}
+                  onChange={(scriptOnError) => set({ scriptOnError })}
+                  options={[
+                    ['stop', 'Stop'],
+                    ['continue', 'Continue'],
+                  ]}
+                />
+                <p className={hintClass}>
+                  Scripts run statement by statement; each one is marked in the editor gutter. In Auto
+                  commit mode statements that already succeeded stay committed.
+                </p>
+              </div>
+
               <Toggle
                 label="Ask for query parameters"
                 hint="Queries with :name or ? placeholders open a dialog for the values (? is not used on PostgreSQL, where it is a JSON operator)."

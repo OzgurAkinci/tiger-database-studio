@@ -8,10 +8,14 @@ import {
   ParseUUIDPipe,
   Post,
   Query,
+  Res,
 } from '@nestjs/common';
+import type { ScriptEvent } from '@tukaka/contracts';
+import type { Response } from 'express';
 
 import { ConnectionTestService } from './connection-test.service';
 import { ExecuteQueryDto } from './dto/execute-query.dto';
+import { ExecuteScriptDto } from './dto/execute-script.dto';
 import { ConnectionQueryService } from './connection-query.service';
 import { DatabaseExplorerService } from './database-explorer.service';
 import { TableDataDto } from './dto/table-data.dto';
@@ -22,6 +26,7 @@ import {
   RoutineDefinitionDto,
 } from './dto/schema-objects.dto';
 import { SchemaObjectsService } from './schema-objects.service';
+import { ScriptRunnerService } from './script-runner.service';
 import { TransactionSessionsService } from './transaction-sessions.service';
 
 @Controller('connections')
@@ -33,6 +38,7 @@ export class ConnectionTestController {
     private readonly tableDataService: TableDataService,
     private readonly schemaObjects: SchemaObjectsService,
     private readonly sessions: TransactionSessionsService,
+    private readonly scriptRunner: ScriptRunnerService,
   ) {}
 
   @Get(':id/transactions/:sessionId')
@@ -76,6 +82,51 @@ export class ConnectionTestController {
     @Body() dto: ExecuteQueryDto,
   ) {
     return this.connectionQueryService.executeQuery(id, dto);
+  }
+
+  /**
+   * Betiği ifade ifade çalıştırır. Yanıt NDJSON akışıdır (her satır bir
+   * ScriptEvent); istemci bağlantıyı keserse betik durdurulur.
+   */
+  @Post(':id/script')
+  async executeScript(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ExecuteScriptDto,
+    @Res() res: Response,
+  ): Promise<void> {
+    // Bağlantı / doğrulama hataları akış başlamadan normal yanıt olarak döner.
+    const script = await this.scriptRunner.prepare(id, dto);
+
+    const abort = new AbortController();
+    res.on('close', () => {
+      if (!res.writableFinished) abort.abort();
+    });
+
+    res.status(200);
+    res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    res.flushHeaders();
+
+    const emit = (event: ScriptEvent): Promise<void> | void => {
+      if (res.destroyed || res.writableEnded) return;
+      if (res.write(`${JSON.stringify(event)}\n`)) return;
+      // Tampon doldu: istemci okuyana kadar bekle.
+      return new Promise<void>((resolve) => {
+        const done = () => {
+          res.off('drain', done);
+          res.off('close', done);
+          resolve();
+        };
+        res.on('drain', done);
+        res.on('close', done);
+      });
+    };
+
+    try {
+      await this.scriptRunner.run(script, emit, abort.signal);
+    } finally {
+      if (!res.writableEnded) res.end();
+    }
   }
 
   @Get(':id/schemas')

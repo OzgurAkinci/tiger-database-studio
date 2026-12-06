@@ -236,12 +236,12 @@ export class TransactionSessionsService implements OnModuleDestroy {
   }
 }
 
-function errorText(error: unknown): string {
+export function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
 /** Bağlantının koptuğunu gösteren hatalar: oturum artık kullanılamaz. */
-function isConnectionLost(error: unknown): boolean {
+export function isConnectionLost(error: unknown): boolean {
   const { code, fatal } = (error ?? {}) as { code?: unknown; fatal?: unknown };
   if (fatal === true) return true;
   if (typeof code === 'string' && ['ECONNRESET', 'EPIPE', 'ETIMEDOUT', 'ESOCKET', 'ECONNCLOSED'].includes(code)) {

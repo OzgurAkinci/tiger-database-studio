@@ -59,6 +59,9 @@ interface QueryTabViewProps {
   onRollback: () => void;
 }
 
+/** Mesajlar sekmesinde tek tek listelenen en fazla ifade sonucu (dev betikler). */
+const MAX_LISTED_SETS = 1000;
+
 export default function QueryTabView({
   tab,
   connections,
@@ -84,6 +87,11 @@ export default function QueryTabView({
 
   // Betikte birden fazla ifade varsa her okuma sonucu ayrı bir sekmede.
   const resultSets = result?.resultSets ?? null;
+  const runningText = tab.progress
+    ? `Running statement ${Math.min(tab.progress.done + 1, tab.progress.total).toLocaleString()} of ${tab.progress.total.toLocaleString()}…${
+        tab.progress.failed ? ` (${tab.progress.failed.toLocaleString()} failed)` : ''
+      }`
+    : 'Running query…';
   const readSets = useMemo(
     () => (resultSets ?? []).flatMap((set, index) => (set.columns.length > 0 ? [index] : [])),
     [resultSets],
@@ -145,7 +153,8 @@ export default function QueryTabView({
     [onExplain],
   );
 
-  const canCancel = connection ? databases[connection.type].supports.cancel : true;
+  // Betik ifade ifade çalışırken sürücü iptal desteklemese de ifadeler arasında durur.
+  const canCancel = (connection ? databases[connection.type].supports.cancel : true) || Boolean(tab.progress);
   const canExplain = connection ? databases[connection.type].supports.explain : true;
   // INSERT kopyası / dışa aktarma için sonucun geldiği tablo (basit sorgularda).
   const resultTable = useMemo(
@@ -386,6 +395,7 @@ export default function QueryTabView({
           onCursorChange={handleCursorChange}
           editorRef={editorRef}
           errorRange={tab.errorRange}
+          statementMarks={tab.statementMarks}
         />
       </section>
 
@@ -482,7 +492,7 @@ export default function QueryTabView({
             {tab.running && (
               <div className="absolute inset-0 z-20 flex items-center justify-center bg-(--c-151820)/70 text-xs text-gray-400">
                 <Loader2 size={16} className="mr-2 animate-spin" />
-                Running query…
+                {runningText}
               </div>
             )}
 
@@ -529,14 +539,14 @@ export default function QueryTabView({
                   />
                 </div>
               </div>
-            ) : result ? (
+            ) : result && !tab.error ? (
               <div className="p-6 text-center">
                 <CheckCircle2
                   size={24}
-                  className="mx-auto mb-2 text-emerald-500"
+                  className={`mx-auto mb-2 ${result.success ? 'text-emerald-500' : 'text-amber-400'}`}
                 />
                 <p className="text-sm text-gray-300">
-                  Query executed successfully.
+                  {result.success ? 'Query executed successfully.' : 'Stopped before the end of the script.'}
                 </p>
                 <p className="mt-1 text-xs text-gray-500">
                   {result.rowCount} row(s) affected.
@@ -562,61 +572,88 @@ export default function QueryTabView({
             {tab.running ? (
               <div className="flex items-center gap-2 text-gray-400">
                 <Loader2 size={13} className="animate-spin" />
-                Running query…
+                {runningText}
               </div>
-            ) : tab.error ? (
-              <div className="text-red-400 whitespace-pre-wrap">
-                <div className="mb-2 font-semibold">Query execution failed</div>
-                {tab.error}
-                {tab.errorRange && (
-                  <button
-                    type="button"
-                    onClick={() => editorRef.current?.reveal(tab.errorRange!.from, tab.errorRange!.to)}
-                    className="mt-3 block rounded border border-red-500/30 px-2 py-1 text-[11px] text-red-300 hover:bg-red-500/10"
-                  >
-                    {(() => {
-                      const { line, column } = lineAndColumn(tab.sql, tab.errorRange.from);
-                      return `Show in editor · line ${line}, column ${column}`;
-                    })()}
-                  </button>
-                )}
-              </div>
-            ) : result ? (
-              <div className="text-emerald-400">
-                <div className="mb-2 font-semibold">
-                  Query executed successfully
+            ) : tab.error || result ? (
+              <>
+                {tab.error && (
+                <div className="text-red-400 whitespace-pre-wrap">
+                  <div className="mb-2 font-semibold">Query execution failed</div>
+                  {tab.error}
+                  {tab.errorRange && (
+                    <button
+                      type="button"
+                      onClick={() => editorRef.current?.reveal(tab.errorRange!.from, tab.errorRange!.to)}
+                      className="mt-3 block rounded border border-red-500/30 px-2 py-1 text-[11px] text-red-300 hover:bg-red-500/10"
+                    >
+                      {(() => {
+                        const { line, column } = lineAndColumn(tab.sql, tab.errorRange.from);
+                        return `Show in editor · line ${line}, column ${column}`;
+                      })()}
+                    </button>
+                  )}
                 </div>
-                <div className="text-gray-400">Rows: {result.rowCount}</div>
-                <div className="text-gray-400">
-                  Duration: {result.durationMs} ms
-                </div>
-                {resultSets ? (
-                  <ol className="mt-2 space-y-0.5 text-gray-400">
-                    {resultSets.map((set, index) => (
-                      <li key={index}>
-                        {connection?.type === 'mssql' ? 'Result' : 'Statement'} {index + 1}:{' '}
-                        {set.columns.length > 0
-                          ? `${set.rowCount.toLocaleString()} row(s) returned${set.truncated ? ' (truncated)' : ''}`
-                          : `${set.rowCount.toLocaleString()} row(s) affected`}
-                      </li>
-                    ))}
-                  </ol>
-                ) : (
-                  result.statementCount !== null &&
-                  result.statementCount > 1 && (
-                    <div className="text-gray-400">
-                      Statements: {result.statementCount} (showing result of
-                      the last one)
-                    </div>
-                  )
                 )}
-                {result.truncated && (
-                  <div className="mt-2 text-amber-400">
-                    Result truncated to the first {result.rowCount} rows. Change
-                    the limit in Settings.
+                {result && (
+                <div
+                  className={
+                    tab.error ? 'mt-4 text-gray-300' : result.success ? 'text-emerald-400' : 'text-amber-400'
+                  }
+                >
+                  <div className="mb-2 font-semibold">
+                    {tab.error ? 'Executed statements' : result.success ? 'Query executed successfully' : 'Stopped'}
                   </div>
+                  <div className="text-gray-400">Rows: {result.rowCount}</div>
+                  <div className="text-gray-400">
+                    Duration: {result.durationMs} ms
+                  </div>
+                  {resultSets ? (
+                    <>
+                      {resultSets.length > MAX_LISTED_SETS && (
+                        <div className="text-gray-400">
+                          Statements: {resultSets.length.toLocaleString()} ·{' '}
+                          {resultSets
+                            .reduce((sum, set) => sum + (set.columns.length > 0 ? 0 : set.rowCount), 0)
+                            .toLocaleString()}{' '}
+                          row(s) affected in total
+                        </div>
+                      )}
+                      <ol className="mt-2 space-y-0.5 text-gray-400">
+                        {resultSets.slice(0, MAX_LISTED_SETS).map((set, index) => (
+                          <li key={index} className={set.error ? 'text-red-400' : undefined}>
+                            {connection?.type === 'mssql' ? 'Result' : 'Statement'} {index + 1}:{' '}
+                            {set.error
+                              ? `failed — ${set.error.split('\n')[0]}`
+                              : set.columns.length > 0
+                                ? `${set.rowCount.toLocaleString()} row(s) returned${set.truncated ? ' (truncated)' : ''}`
+                                : `${set.rowCount.toLocaleString()} row(s) affected`}
+                          </li>
+                        ))}
+                        {resultSets.length > MAX_LISTED_SETS && (
+                          <li className="text-gray-500">
+                            … {(resultSets.length - MAX_LISTED_SETS).toLocaleString()} more not listed
+                          </li>
+                        )}
+                      </ol>
+                    </>
+                  ) : (
+                    result.statementCount !== null &&
+                    result.statementCount > 1 && (
+                      <div className="text-gray-400">
+                        Statements: {result.statementCount} (showing result of
+                        the last one)
+                      </div>
+                    )
+                  )}
+                  {result.truncated && (
+                    <div className="mt-2 text-amber-400">
+                      Result truncated to the first {result.rowCount} rows. Change
+                      the limit in Settings.
+                    </div>
+                  )}
+                </div>
                 )}
-              </div>
+              </>
             ) : (
               <span className="text-gray-500">No query has been run yet.</span>
             )}
@@ -633,7 +670,13 @@ export default function QueryTabView({
               ) : (
                 <CheckCircle2 size={12} className="text-emerald-500" />
               )}
-              {tab.running ? 'Running' : tab.error ? 'Error' : 'Ready'}
+              {tab.running
+                ? tab.progress
+                  ? `Running ${tab.progress.done.toLocaleString()} / ${tab.progress.total.toLocaleString()}`
+                  : 'Running'
+                : tab.error
+                  ? 'Error'
+                  : 'Ready'}
             </span>
             <span>{shown ? `${shown.rowCount} rows` : '0 rows'}</span>
             {shown?.truncated && (

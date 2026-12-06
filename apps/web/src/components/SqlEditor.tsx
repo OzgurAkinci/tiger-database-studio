@@ -12,16 +12,21 @@ import { basicSetup } from 'codemirror';
 import {
   Decoration,
   EditorView,
+  gutter,
+  GutterMarker,
   keymap,
   ViewPlugin,
   type DecorationSet,
   type ViewUpdate,
 } from '@codemirror/view';
 import {
+  ChangeSet,
   Compartment,
   EditorSelection,
   EditorState,
   Prec,
+  RangeSet,
+  RangeSetBuilder,
   StateEffect,
   StateField,
 } from '@codemirror/state';
@@ -59,6 +64,7 @@ import {
 } from '../lib/sql-completion';
 import { aliasTarget, tableReferenceAt, type TableReference } from '../lib/tableReference';
 import { formatSql } from '../lib/sqlFormat';
+import type { StatementMarks, StatementStatus } from '../lib/scriptRun';
 import { useTheme, type ResolvedTheme } from '../lib/theme';
 import ContextMenu from './ContextMenu';
 
@@ -120,6 +126,170 @@ const errorField = StateField.define<DecorationSet>({
   provide: (field) => EditorView.decorations.from(field),
 });
 
+// ---------------------------------------------------------------------------
+// İfade durumları (betik ifade ifade çalışırken kenar çubuğunda ✓ / ✗)
+// ---------------------------------------------------------------------------
+
+const STATUS_RANK: Record<StatementStatus, number> = { ok: 0, rolledBack: 1, running: 2, error: 3 };
+const STATUS_GLYPH: Record<StatementStatus, string> = { ok: '✓', rolledBack: '↺', running: '▸', error: '✕' };
+
+class StatementMarker extends GutterMarker {
+  readonly status: StatementStatus;
+  readonly detail: string;
+  /** İfadenin önüne satır eklenince işaret de ifadeyle birlikte aşağı kayar. */
+  override startSide = 1;
+
+  constructor(status: StatementStatus, detail: string) {
+    super();
+    this.status = status;
+    this.detail = detail;
+  }
+
+  eq(other: GutterMarker): boolean {
+    return other instanceof StatementMarker && other.status === this.status && other.detail === this.detail;
+  }
+
+  toDOM(): Node {
+    const element = document.createElement('span');
+    element.className = `cm-stmt-mark cm-stmt-${this.status}`;
+    element.textContent = STATUS_GLYPH[this.status];
+    if (this.detail) element.title = this.detail;
+    return element;
+  }
+}
+
+const setStatementMarks = StateEffect.define<StatementMarks | null>();
+
+interface StatementMarksState {
+  epoch: string | null;
+  /**
+   * İşaretlerin ait olduğu metinden bu yana yapılan değişiklikler: çalışma
+   * sürerken gelen işaretler bunlarla taşınır. null: metin eşleşmedi.
+   */
+  since: ChangeSet | null;
+  /** Satır başından ifade sonuna aralıklar; satır başına tek işaret. */
+  set: RangeSet<StatementMarker>;
+}
+
+/**
+ * Değişiklik ifadenin metnini değiştiriyor mu? İfadenin hemen önüne satır
+ * eklemek (Enter) ifadeyi değiştirmez; işaret yalnızca kayar.
+ */
+function editsRange(changes: ChangeSet, from: number, to: number): boolean {
+  let hit = false;
+  changes.iterChanges((changeFrom, changeTo, _fromB, _toB, inserted) => {
+    if (hit) return;
+    if (changeFrom === changeTo) {
+      hit =
+        (changeFrom > from && changeFrom < to) ||
+        (changeFrom === from && inserted.sliceString(inserted.length - 1) !== '\n');
+    } else {
+      hit = changeFrom < to && changeTo > from;
+    }
+  });
+  return hit;
+}
+
+function buildStatementMarks(state: EditorState, marks: StatementMarks, since: ChangeSet): RangeSet<StatementMarker> {
+  const builder = new RangeSetBuilder<StatementMarker>();
+  const doc = state.doc;
+  let line = -1;
+  let lineTo = -1;
+  let status: StatementStatus | null = null;
+  let details: string[] = [];
+
+  const flush = () => {
+    if (status !== null) builder.add(line, Math.max(line, lineTo), new StatementMarker(status, details.join('\n')));
+    status = null;
+    details = [];
+  };
+
+  for (const item of marks.items) {
+    if (editsRange(since, item.from, item.to)) continue; // ifade düzenlendi
+    const from = Math.min(since.mapPos(item.from, 1), doc.length);
+    const to = Math.min(since.mapPos(item.to, -1), doc.length);
+    const start = doc.lineAt(from).from;
+    if (start !== line) {
+      flush();
+      line = start;
+      lineTo = to;
+    }
+    lineTo = Math.max(lineTo, to);
+    if (status === null || STATUS_RANK[item.status] > STATUS_RANK[status]) status = item.status;
+    if (item.detail && details.length < 5) details.push(item.detail);
+  }
+  flush();
+  return builder.finish();
+}
+
+const statementMarksField = StateField.define<StatementMarksState>({
+  create: () => ({ epoch: null, since: null, set: RangeSet.empty }),
+  update(value, transaction) {
+    for (const effect of transaction.effects) {
+      if (!effect.is(setStatementMarks)) continue;
+      const marks = effect.value;
+      const state = transaction.state;
+      if (!marks) return { epoch: null, since: null, set: RangeSet.empty };
+
+      let since = value.epoch === marks.epoch ? value.since : null;
+      if (value.epoch !== marks.epoch) {
+        // Yeni çalıştırma (ya da editör yeniden açıldı): metin aynıysa geçerli.
+        since = state.doc.toString() === marks.sql ? ChangeSet.empty(state.doc.length) : null;
+      }
+      return {
+        epoch: marks.epoch,
+        since,
+        set: since ? buildStatementMarks(state, marks, since) : RangeSet.empty,
+      };
+    }
+
+    if (!transaction.docChanged) return value;
+
+    const since = value.since?.compose(transaction.changes) ?? null;
+    if (value.set.size === 0) return { ...value, since };
+
+    // Düzenlenen ifadelerin işareti kalkar, diğerleri metinle birlikte kayar.
+    const changes = transaction.changes;
+    let first = -1;
+    let last = -1;
+    changes.iterChangedRanges((from, to) => {
+      if (first < 0) first = from;
+      last = to;
+    });
+    const set = value.set
+      .update({
+        filter: (from, to) => !editsRange(changes, from, to),
+        filterFrom: first,
+        filterTo: last,
+      })
+      .map(changes);
+    return { ...value, since, set };
+  },
+});
+
+const statementGutter = [
+  statementMarksField,
+  gutter({
+    class: 'cm-stmt-gutter',
+    markers: (view) => view.state.field(statementMarksField).set,
+    initialSpacer: () => new StatementMarker('ok', ''),
+    domEventHandlers: {
+      // İşarete tıklamak ifadeyi seçer.
+      mousedown: (view, line) => {
+        const found: number[] = [];
+        view.state.field(statementMarksField).set.between(line.from, line.from, (from, to) => {
+          if (from === line.from) found.push(from, to);
+        });
+        if (found.length === 0) return false;
+        const [from, to] = found;
+        view.dispatch({ selection: EditorSelection.range(from, to), scrollIntoView: true });
+        view.focus();
+        return true;
+      },
+    },
+  }),
+];
+
 interface SqlEditorProps {
   value: string;
   onChange: (value: string) => void;
@@ -153,6 +323,8 @@ interface SqlEditorProps {
   editorRef?: Ref<SqlEditorHandle>;
   /** Son çalıştırmanın hata konumu (editör metnindeki aralık). */
   errorRange?: EditorErrorRange | null;
+  /** İfade ifade çalışan betiğin durumları (kenar çubuğu). */
+  statementMarks?: StatementMarks | null;
 }
 
 const dialects: Record<DatabaseType, typeof StandardSQL> = {
@@ -248,6 +420,18 @@ const editorThemeSpec = {
   '.cm-sql-error-line': {
     backgroundColor: 'rgba(239, 68, 68, 0.06)',
   },
+  '.cm-stmt-gutter .cm-gutterElement': {
+    width: '14px',
+    padding: '0 2px',
+    textAlign: 'center',
+    cursor: 'pointer',
+  },
+  '.cm-stmt-mark': { fontSize: '11px', fontWeight: '700', lineHeight: 'inherit' },
+  '.cm-stmt-ok': { color: '#22c55e' },
+  '.cm-stmt-error': { color: '#ef4444' },
+  '.cm-stmt-rolledBack': { color: '#f59e0b' },
+  '.cm-stmt-running': { color: '#38bdf8', animation: 'cm-stmt-pulse 1s ease-in-out infinite' },
+  '@keyframes cm-stmt-pulse': { '0%, 100%': { opacity: '1' }, '50%': { opacity: '0.25' } },
   '.cm-gutters': {
     backgroundColor: 'var(--c-111318)',
     color: 'var(--c-626b7a)',
@@ -593,6 +777,7 @@ export default function SqlEditor({
   autoFocus,
   editorRef,
   errorRange,
+  statementMarks,
 }: SqlEditorProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -761,6 +946,7 @@ export default function SqlEditor({
         tableLinks,
         tableLinkHover,
         basicSetup,
+        statementGutter,
         languageCompartment.current.of(
           languageExtension(databaseType, objectCompletion.current, snippetCompletionSource.current),
         ),
@@ -835,6 +1021,11 @@ export default function SqlEditor({
   useEffect(() => {
     viewRef.current?.dispatch({ effects: setErrorRange.of(errorRange ?? null) });
   }, [errorRange]);
+
+  // İfade durumları.
+  useEffect(() => {
+    viewRef.current?.dispatch({ effects: setStatementMarks.of(statementMarks ?? null) });
+  }, [statementMarks]);
 
   // Bağlantı tipi değişince dil ayarını güncelle.
   useEffect(() => {

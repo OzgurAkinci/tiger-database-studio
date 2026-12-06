@@ -231,6 +231,67 @@ export interface ExecuteQueryPayload {
   skipHistory?: boolean;
 }
 
+/**
+ * Betiği ifade ifade çalıştırma isteği (`POST /connections/:id/script`).
+ * Yanıt NDJSON akışıdır: her satır bir `ScriptEvent`.
+ */
+export interface ExecuteScriptPayload {
+  sql: string;
+  /** İfade aralıkları, `sql` içinde düz dizi: [from0, to0, from1, to1, …]. */
+  statements: number[];
+  /** Hata olunca dur (varsayılan) ya da sonraki ifadeyle devam et. */
+  onError?: 'stop' | 'continue';
+  maxRows?: number;
+  /** İfade başına zaman aşımı, ms. */
+  timeoutMs?: number;
+  queryId?: string;
+  schema?: string;
+  /** Manual transaction oturumu; yoksa her ifade commit edilir. */
+  sessionId?: string;
+}
+
+/**
+ * Betik çalıştırma olayları. `index`: ifadenin `statements` içindeki sırası.
+ *
+ * - start: `mode: 'batch'` ise betik tek parça çalışır (kendi transaction'ını
+ *   yönetiyor); ifade bazında sonuç yalnızca sürücü bildirirse gelir.
+ * - result: `index`'ten başlayan ardışık yazma ifadeleri başarılı;
+ *   `rowCounts[k]` etkilenen satır (-1: bilinmiyor).
+ * - rows: okuma ifadesinin sonucu.
+ * - error: ifade hata verdi. `index` -1 ise hata tek parça çalışan betiğin
+ *   tamamına aittir ve `errorPosition` tüm metne göredir; değilse ifadeye göre.
+ * - rolledBack: bu aralıktaki başarılı ifadelerin değişiklikleri kayboldu
+ *   (veritabanı transaction'ı geri aldı ya da commit başarısız oldu).
+ * - batch: tek parça çalışan betik başarılı; `result` son ifadenin sonucu.
+ * - done: son olay.
+ */
+export type ScriptEvent =
+  | { type: 'start'; total: number; mode: 'statements' | 'batch'; reason?: string }
+  | { type: 'result'; index: number; rowCounts: number[]; durationMs: number }
+  | { type: 'rows'; index: number; set: ResultSet; durationMs: number }
+  | {
+      type: 'error';
+      index: number;
+      message: string;
+      errorPosition?: ErrorPosition;
+      durationMs: number;
+    }
+  | { type: 'rolledBack'; from: number; to: number; message: string }
+  | { type: 'batch'; result: QueryResult }
+  | {
+      type: 'done';
+      status: 'success' | 'error' | 'cancelled';
+      /** Çalıştırılan (başarılı + hatalı) ifade sayısı. */
+      executed: number;
+      failed: number;
+      /** Yazma ifadelerinin etkilediği toplam satır. */
+      rowCount: number;
+      durationMs: number;
+      transaction?: TransactionState;
+      /** Akış içinde beklenmeyen hata (bağlantı koptu vb.). */
+      message?: string;
+    };
+
 /** Elle yönetilen transaction oturumunun durumu. */
 export interface TransactionState {
   sessionId: string;
@@ -270,6 +331,8 @@ export interface ResultSet {
   /** Okumada satır sayısı, yazmada etkilenen satır sayısı. */
   rowCount: number;
   truncated: boolean;
+  /** Betik ifade ifade çalıştıysa: bu ifade hata verdi (rowCount anlamsız). */
+  error?: string;
 }
 
 /**
