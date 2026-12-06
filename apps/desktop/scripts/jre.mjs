@@ -130,6 +130,28 @@ export function extractJre(archive, destination, targetPlatform) {
   }
 }
 
+/**
+ * Removes the JDK tools in bin/ (keytool, jwebserver, kinit, javaw…) and keeps
+ * only the launcher the JDBC bridge uses. Libraries (Windows DLLs, server/) stay.
+ * Returns the removed file names.
+ */
+export function pruneJreTools(destination, targetPlatform) {
+  const binDir = path.join(destination, 'bin');
+  const keep = targetPlatform === 'win32' ? 'java.exe' : 'java';
+  const removed = [];
+
+  for (const entry of readdirSync(binDir, { withFileTypes: true })) {
+    if (entry.isDirectory() || entry.name === keep) continue;
+    // On Windows bin/ also holds the runtime DLLs; only executables are tools.
+    if (targetPlatform === 'win32' && !entry.name.toLowerCase().endsWith('.exe')) continue;
+
+    rmSync(path.join(binDir, entry.name), { force: true });
+    removed.push(entry.name);
+  }
+
+  return removed;
+}
+
 /** Records which lock entry an extracted JRE came from. */
 export function writeMarker(destination, entry) {
   writeFileSync(path.join(destination, '.tukaka-jre'), `${entry.sha256}\n`);

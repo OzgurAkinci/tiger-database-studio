@@ -83,6 +83,8 @@ pnpm --filter web lint
 
 JRE archives for Windows x64 and macOS arm64 are stored in `vendor/jre/` and pinned with SHA-256 checksums in `vendor/jre/jre.lock.json`. Use `pnpm vendor:jre -- --platform <platform>` to add another platform and `pnpm vendor:jre -- --update` to move to a newer Java 21 release.
 
+When packaging, the JDK tools in `bin/` (keytool, jwebserver, etc.) are removed; only the `java` launcher used by the JDBC bridge is kept.
+
 ### Icons
 
 The icons come from [Lucide](https://lucide.dev) (ISC license) and are vendored in `apps/web/src/icons/`. To add an icon, put its SVG elements in `icon-data.ts` and export a component from `index.ts`.

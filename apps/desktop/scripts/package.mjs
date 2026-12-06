@@ -38,7 +38,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { ensureArchive, extractJre, readLock } from './jre.mjs';
+import { ensureArchive, extractJre, pruneJreTools, readLock } from './jre.mjs';
 
 const desktopDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const repoRoot = path.resolve(desktopDir, '../..');
@@ -232,7 +232,8 @@ async function prepareJre() {
     }
   }
 
-  console.log(`  bundled ${readLock().release} (${entry.file})`);
+  const removed = pruneJreTools(jreBuildDir, targetPlatform);
+  console.log(`  bundled ${readLock().release} (${entry.file}); removed ${removed.length} unused tools`);
 }
 
 async function main() {
