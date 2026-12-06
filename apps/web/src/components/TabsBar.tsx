@@ -1,4 +1,4 @@
-import { FileCode2, Loader2, Network, Plus, Table2, X } from '../icons';
+import { ArrowLeftRight, FileCode2, Loader2, Network, Plus, Table2, X } from '../icons';
 
 import { hasPendingTransaction, isDirty, type WorkspaceTab } from '../hooks/useWorkspaceTabs';
 import type { ConnectionSafety } from '../lib/environments';
@@ -16,6 +16,11 @@ interface TabsBarProps {
 function tabLabel(tab: WorkspaceTab) {
   if (tab.kind === 'query') return tab.title;
   if (tab.kind === 'er') return `ER · ${tab.schema}`;
+  if (tab.kind === 'compare') {
+    return tab.source?.schema && tab.target?.schema
+      ? `${tab.source.schema} ⇄ ${tab.target.schema}`
+      : 'Compare Schemas';
+  }
   return tab.table;
 }
 
@@ -39,7 +44,9 @@ export default function TabsBar({
               ? `${tab.schema}.${tab.table}`
               : tab.kind === 'er'
                 ? `ER diagram: ${tab.schema}`
-                : tab.title;
+                : tab.kind === 'compare'
+                  ? 'Compare schemas (colored by the target connection)'
+                  : tab.title;
           const badges = [safety?.info?.label, safety?.readOnly ? 'read-only' : null].filter(Boolean);
 
           return (
@@ -85,6 +92,8 @@ export default function TabsBar({
                 )
               ) : tab.kind === 'er' ? (
                 <Network size={14} className="text-emerald-400" />
+              ) : tab.kind === 'compare' ? (
+                <ArrowLeftRight size={14} className="text-amber-400" />
               ) : (
                 <Table2
                   size={14}

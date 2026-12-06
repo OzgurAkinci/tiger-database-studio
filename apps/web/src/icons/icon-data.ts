@@ -10,6 +10,7 @@ import type { IconData } from './Icon';
 export const Activity: IconData = {"name":"activity","node":[["path",{"d":"M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"}]]};
 export const AlertTriangle: IconData = {"name":"triangle-exclamation-point","node":[["path",{"d":"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"}],["path",{"d":"M12 9v4"}],["path",{"d":"M12 17h.01"}]]};
 export const ArrowDown: IconData = {"name":"arrow-down","node":[["path",{"d":"M12 5v14"}],["path",{"d":"m19 12-7 7-7-7"}]]};
+export const ArrowLeftRight: IconData = {"name":"arrow-left-right","node":[["path",{"d":"M8 3 4 7l4 4"}],["path",{"d":"M4 7h16"}],["path",{"d":"m16 21 4-4-4-4"}],["path",{"d":"M20 17H4"}]]};
 export const ArrowUp: IconData = {"name":"arrow-up","node":[["path",{"d":"m5 12 7-7 7 7"}],["path",{"d":"M12 19V5"}]]};
 export const ArrowUpDown: IconData = {"name":"arrow-up-down","node":[["path",{"d":"m21 16-4 4-4-4"}],["path",{"d":"M17 20V4"}],["path",{"d":"m3 8 4-4 4 4"}],["path",{"d":"M7 4v16"}]]};
 export const Bookmark: IconData = {"name":"bookmark","node":[["path",{"d":"M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z"}]]};

@@ -3,6 +3,7 @@ import type {
   ApplyChangesPayload,
   ApplyChangesResponse,
   ErDiagramResponse,
+  SchemaSnapshotResponse,
   ExplainResponse,
   RoutineDefinitionResponse,
   RoutinesResponse,
@@ -111,6 +112,9 @@ export const connectionsApi = {
     request<RoutineDefinitionResponse>(
       `/connections/${id}/schemas/${enc(schema)}/routines/${enc(routine.id)}/definition?name=${enc(routine.name)}&type=${routine.type}`,
     ),
+
+  getSchemaSnapshot: (id: string, schema: string) =>
+    request<SchemaSnapshotResponse>(`/connections/${id}/schemas/${enc(schema)}/snapshot`),
 
   getErDiagram: (id: string, schema: string) =>
     request<ErDiagramResponse>(`/connections/${id}/schemas/${enc(schema)}/er`),

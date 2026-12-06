@@ -15,6 +15,8 @@ import type {
   RoutineDefinitionResponse,
   RoutinesResponse,
   RowChange,
+  SchemaSnapshotResponse,
+  SchemaSnapshotTable,
   TableDetailsResponse,
 } from '@tukaka/contracts';
 
@@ -34,6 +36,31 @@ import { assertReadOnlySql, assertWritable } from './read-only';
 
 /** ER diyagramında gösterilecek en fazla tablo. */
 const MAX_ER_TABLES = 150;
+
+/** Şema karşılaştırmasında en fazla tablo. */
+const MAX_SNAPSHOT_TABLES = 2000;
+/** Bundan fazla tabloda indeksler (tablo başına bir sorgu) alınmaz. */
+const MAX_SNAPSHOT_INDEX_TABLES = 300;
+/** İndeks sorgularının aynı anda en fazla kaçı çalışır. */
+const SNAPSHOT_CONCURRENCY = 4;
+
+/** İşleri en fazla `limit` tanesi aynı anda çalışacak şekilde yürütür. */
+async function mapLimited<T, R>(
+  items: T[],
+  limit: number,
+  work: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results: R[] = [];
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await work(items[index]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}
 
 const isScalar = (value: unknown) =>
   value === null ||
@@ -127,6 +154,72 @@ export class SchemaObjectsService {
       // Plan alınamaması genellikle sorgunun kendisindeki hatadır.
       throw new BadRequestException(errorText(error));
     }
+  }
+
+  /**
+   * Şemanın karşılaştırma için yapısı: tablolar, kolonlar, yabancı anahtarlar
+   * ve (tablo sayısı makulse) indeksler.
+   */
+  async getSchemaSnapshot(
+    connectionId: string,
+    schema: string,
+  ): Promise<SchemaSnapshotResponse> {
+    const { connection, password, driver } =
+      await this.contextService.resolve(connectionId);
+
+    return this.upstream('Schema snapshot', async () => {
+      const [allTables, columns, foreignKeys] = await Promise.all([
+        driver.getTables(connection, password, schema),
+        driver.getSchemaColumns(connection, password, schema),
+        driver.getForeignKeys(connection, password, schema),
+      ]);
+
+      const tables = [...allTables]
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .slice(0, MAX_SNAPSHOT_TABLES);
+      const names = new Set(tables.map((table) => table.name));
+
+      const columnsByTable = new Map<string, SchemaSnapshotTable['columns']>();
+      for (const column of columns) {
+        if (!names.has(column.table)) continue;
+        const list = columnsByTable.get(column.table) ?? [];
+        list.push({
+          name: column.name,
+          dataType: column.dataType,
+          nullable: column.nullable,
+          isPrimaryKey: column.isPrimaryKey,
+        });
+        columnsByTable.set(column.table, list);
+      }
+
+      const baseTables = tables.filter((table) => table.type === 'table');
+      const indexesIncluded = baseTables.length <= MAX_SNAPSHOT_INDEX_TABLES;
+      const indexes = new Map<string, SchemaSnapshotTable['indexes']>();
+      if (indexesIncluded) {
+        const lists = await mapLimited(baseTables, SNAPSHOT_CONCURRENCY, (table) =>
+          driver
+            .getIndexes(connection, password, schema, table.name)
+            .catch(() => null),
+        );
+        baseTables.forEach((table, index) => indexes.set(table.name, lists[index]));
+      }
+
+      return {
+        success: true,
+        connectionId,
+        schema,
+        databaseType: connection.type,
+        tables: tables.map((table) => ({
+          name: table.name,
+          type: table.type,
+          columns: columnsByTable.get(table.name) ?? [],
+          indexes: indexes.get(table.name) ?? null,
+        })),
+        foreignKeys: foreignKeys.filter((key) => names.has(key.table)),
+        truncated: allTables.length > tables.length,
+        indexesIncluded,
+      };
+    });
   }
 
   async getErDiagram(

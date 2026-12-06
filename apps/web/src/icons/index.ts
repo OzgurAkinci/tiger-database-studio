@@ -15,6 +15,7 @@ export type { IconComponent, IconProps } from './Icon';
 export const Activity = createIcon(data.Activity, 'Activity');
 export const AlertTriangle = createIcon(data.AlertTriangle, 'AlertTriangle');
 export const ArrowDown = createIcon(data.ArrowDown, 'ArrowDown');
+export const ArrowLeftRight = createIcon(data.ArrowLeftRight, 'ArrowLeftRight');
 export const ArrowUp = createIcon(data.ArrowUp, 'ArrowUp');
 export const ArrowUpDown = createIcon(data.ArrowUpDown, 'ArrowUpDown');
 export const Bookmark = createIcon(data.Bookmark, 'Bookmark');

@@ -88,6 +88,13 @@ veritabanı istemcisi (macOS ve Windows).
   araması sunar; "Format" SQL biçimlendirme ayarlarıyla düzenler (tek satır gelen SQLite DDL'i gibi).
   Gezginde tabloya sağ tık: Open Data / Show Structure / Show DDL / Copy DDL / Copy Name.
   PostgreSQL DDL'i tablo ve kolon açıklamalarını (`COMMENT ON`) da içerir.
+- **Şema karşılaştırma:** View → Compare Schemas ya da gezginde şema satırındaki ⇄ düğmesi. Kaynak
+  ve hedef (farklı bağlantılar, hatta farklı veritabanı türleri olabilir) seçilip karşılaştırılır:
+  farklı / hedefte eksik / yalnızca hedefte olan / aynı tablolar; kolon (tip, NULL, PK), indeks ve
+  yabancı anahtar farkları. "Sync script" hedefi kaynağa benzetecek SQL'i hedef bağlantıda yeni bir
+  sorgu sekmesinde açar (çalıştırmaz); DROP içeren satırlar yorum olarak gelir. Farklı türler
+  arasında kolon tipleri varsayılan olarak yok sayılır. 300'den fazla tablolu şemalarda indeksler
+  karşılaştırılmaz; kolon varsayılan değerleri, view tanımları ve trigger'lar kapsam dışıdır.
 - **Çoklu sonuç:** Birden fazla ifade içeren betikte satır döndüren her ifade Results altında ayrı
   bir sekmede (Result 1, Result 2…) gösterilir; arama, kopyalama ve dışa aktarma seçili sonuca
   uygulanır. Messages her ifadenin döndürdüğü/etkilediği satır sayısını listeler. SQL Server'da

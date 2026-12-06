@@ -1,5 +1,6 @@
 import {
   Activity,
+  ArrowLeftRight,
   ChevronDown,
   ChevronRight,
   Database,
@@ -58,6 +59,8 @@ export interface DatabaseExplorerProps {
     view?: TableTab['view'],
   ) => void;
   onOpenErDiagram: (connectionId: string, schema: string) => void;
+  /** Şemayı kaynak seçerek karşılaştırma sekmesi açar. */
+  onCompareSchema?: (connectionId: string, schema: string) => void;
   onCreateTable: (connectionId: string, schema: string) => void;
   onOpenRoutine: (connectionId: string, schema: string, routine: DatabaseRoutine) => void;
   /** Sağ tık menüsündeki "Move to Collection" için. */
@@ -83,6 +86,7 @@ export default function DatabaseExplorer({
   onRefresh,
   onOpenTable,
   onOpenErDiagram,
+  onCompareSchema,
   onCreateTable,
   onOpenRoutine,
   collections = [],
@@ -410,6 +414,16 @@ export default function DatabaseExplorer({
                       >
                         <Network size={12} />
                       </button>
+                      {onCompareSchema && (
+                        <button
+                          type="button"
+                          title="Compare with another schema…"
+                          onClick={() => onCompareSchema(connection.id, schema.name)}
+                          className="p-1 mr-1 text-gray-500 opacity-0 transition hover:text-amber-400 focus:opacity-100 group-hover/schema:opacity-100"
+                        >
+                          <ArrowLeftRight size={12} />
+                        </button>
+                      )}
                       </div>
 
                       {schemaExpanded && (

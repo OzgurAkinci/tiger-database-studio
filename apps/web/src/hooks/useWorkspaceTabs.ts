@@ -86,7 +86,22 @@ export interface ErTab {
   schema: string;
 }
 
-export type WorkspaceTab = QueryTab | TableTab | ErTab;
+export interface SchemaRef {
+  connectionId: string;
+  schema: string;
+}
+
+/** Şema karşılaştırması (kaynak → hedef). */
+export interface CompareTab {
+  kind: 'compare';
+  id: string;
+  /** Hedef bağlantı: sekme bu bağlantının ortam rengini alır. */
+  connectionId: string | null;
+  source: SchemaRef | null;
+  target: SchemaRef | null;
+}
+
+export type WorkspaceTab = QueryTab | TableTab | ErTab | CompareTab;
 
 const STORAGE_KEY = 'tukaka.workspace';
 
@@ -99,7 +114,8 @@ type PersistedTab =
       TableTab,
       'kind' | 'id' | 'connectionId' | 'schema' | 'table' | 'tableType' | 'view'
     >
-  | ErTab;
+  | ErTab
+  | CompareTab;
 
 interface PersistedWorkspace {
   tabs: PersistedTab[];
@@ -153,7 +169,7 @@ function restore(): { tabs: WorkspaceTab[]; activeTabId: string | null } {
         ];
       }
 
-      if (tab?.kind === 'table' || tab?.kind === 'er') {
+      if (tab?.kind === 'table' || tab?.kind === 'er' || tab?.kind === 'compare') {
         return [{ ...tab }];
       }
 
@@ -181,7 +197,7 @@ function persist(tabs: WorkspaceTab[], activeTabId: string | null) {
   const data: PersistedWorkspace = {
     activeTabId,
     tabs: tabs.map((tab): PersistedTab =>
-      tab.kind === 'er'
+      tab.kind === 'er' || tab.kind === 'compare'
         ? { ...tab }
         : tab.kind === 'query'
         ? {
@@ -422,6 +438,13 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
 
     const tab: ErTab = { kind: 'er', id: newId(), connectionId, schema };
 
+    setTabs((previous) => [...previous, tab]);
+    setActiveTabId(tab.id);
+  }, []);
+
+  /** Yeni şema karşılaştırma sekmesi; kaynak verilirse önceden seçilir. */
+  const openCompareTab = useCallback((source: SchemaRef | null = null) => {
+    const tab: CompareTab = { kind: 'compare', id: newId(), connectionId: null, source, target: null };
     setTabs((previous) => [...previous, tab]);
     setActiveTabId(tab.id);
   }, []);
@@ -843,7 +866,9 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
     setTabs((previous) => {
       const remaining = previous
         .filter(
-          (tab) => !(tab.kind !== 'query' && tab.connectionId === connectionId),
+          (tab) =>
+            !(tab.kind !== 'query' && tab.connectionId === connectionId) &&
+            !(tab.kind === 'compare' && tab.source?.connectionId === connectionId),
         )
         .map((tab) =>
           tab.kind === 'query' && tab.connectionId === connectionId
@@ -882,6 +907,7 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
     openSavedQuery,
     openTableTab,
     openErTab,
+    openCompareTab,
     closeTab,
     runQuery,
     explainQuery,

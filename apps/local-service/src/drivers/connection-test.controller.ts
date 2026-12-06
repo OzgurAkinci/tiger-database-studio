@@ -157,6 +157,14 @@ export class ConnectionTestController {
     return this.schemaObjects.getRoutineDefinition(id, schema, routineId, query);
   }
 
+  @Get(':id/schemas/:schema/snapshot')
+  getSchemaSnapshot(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('schema') schema: string,
+  ) {
+    return this.schemaObjects.getSchemaSnapshot(id, schema);
+  }
+
   @Get(':id/schemas/:schema/er')
   getErDiagram(
     @Param('id', ParseUUIDPipe) id: string,

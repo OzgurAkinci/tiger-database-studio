@@ -569,6 +569,28 @@ export interface ErTable {
   >;
 }
 
+/** Şema karşılaştırması için tablonun yapısı. */
+export interface SchemaSnapshotTable {
+  name: string;
+  type: 'table' | 'view';
+  columns: Array<Pick<DatabaseColumn, 'name' | 'dataType' | 'nullable' | 'isPrimaryKey'>>;
+  /** İndeksler; alınamadıysa (çok tablo, hata) null. */
+  indexes: DatabaseIndex[] | null;
+}
+
+export interface SchemaSnapshotResponse {
+  success: boolean;
+  connectionId: string;
+  schema: string;
+  databaseType: DatabaseType;
+  tables: SchemaSnapshotTable[];
+  foreignKeys: DatabaseForeignKey[];
+  /** Tablo sayısı sınırı aşıldıysa true. */
+  truncated: boolean;
+  /** Tablo çok olduğu için indeksler alınmadıysa false. */
+  indexesIncluded: boolean;
+}
+
 export interface ErDiagramResponse {
   success: boolean;
   connectionId: string;

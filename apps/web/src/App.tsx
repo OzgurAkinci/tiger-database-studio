@@ -35,6 +35,7 @@ import DriversDialog from './components/DriversDialog';
 import ErDiagramView from './components/ErDiagramView';
 import QueriesPanel, { type QueriesPanelTab } from './components/QueriesPanel';
 import QueryTabView from './components/QueryTabView';
+import SchemaCompareView from './components/SchemaCompareView';
 import SaveQueryDialog from './components/SaveQueryDialog';
 import SettingsDialog from './components/SettingsDialog';
 import type { CursorPosition } from './components/SqlEditor';
@@ -457,7 +458,9 @@ function App() {
       ? activeTab.title
       : activeTab?.kind === 'er'
         ? `ER · ${activeTab.schema}`
-        : activeTab?.table;
+        : activeTab?.kind === 'compare'
+          ? 'Compare Schemas'
+          : activeTab?.table;
 
   // ---------------------------------------------------------------------------
   // Menü (File / Edit / View / Window / Help)
@@ -542,6 +545,7 @@ function App() {
             global: true,
             onSelect: () => setQueriesPanel('history'),
           },
+          { label: 'Compare Schemas', onSelect: () => workspace.openCompareTab() },
           { separator: true },
           { label: 'Zoom In', shortcut: 'Ctrl+=', global: true, onSelect: () => windowCommand('zoomIn') },
           { label: 'Zoom Out', shortcut: 'Ctrl+-', global: true, onSelect: () => windowCommand('zoomOut') },
@@ -761,6 +765,7 @@ function App() {
                 onRefresh={handleExplorerRefresh}
                 onOpenTable={workspace.openTableTab}
                 onOpenErDiagram={workspace.openErTab}
+                onCompareSchema={(connectionId, schema) => workspace.openCompareTab({ connectionId, schema })}
                 onCreateTable={(connectionId, schema) =>
                   setTableDesigner({ connectionId, schema })
                 }
@@ -888,6 +893,14 @@ function App() {
                     }}
                     onCommit={() => void workspace.finishTransaction(tab.id, 'commit')}
                     onRollback={() => void workspace.finishTransaction(tab.id, 'rollback')}
+                  />
+                ) : tab.kind === 'compare' ? (
+                  <SchemaCompareView
+                    tab={tab}
+                    connections={connections.connections}
+                    onChange={(patch) => workspace.updateTab(tab.id, patch)}
+                    onOpenScript={(connectionId, sql) => newQueryTab(connectionId, sql)}
+                    onOpenTable={workspace.openTableTab}
                   />
                 ) : tab.kind === 'er' ? (
                   <ErDiagramView
