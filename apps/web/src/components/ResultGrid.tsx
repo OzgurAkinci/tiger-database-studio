@@ -1,6 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ArrowDown, ArrowUp, ArrowUpDown, Check, Copy, Key, ScrollText, X } from '../icons';
-import type { TableSort } from '@tukaka/contracts';
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  Check,
+  Copy,
+  Key,
+  ScrollText,
+  Search,
+  X,
+} from '../icons';
+import type { DatabaseType, TableSort } from '@tukaka/contracts';
 
 import { useAppSettings } from '../hooks/useSettings';
 import {
@@ -11,6 +21,15 @@ import {
   type CellDetail,
 } from '../lib/cellValue';
 import { formatCellValue } from '../lib/format';
+import type { MenuEntry } from '../lib/menu';
+import {
+  toCsvText,
+  toInsertStatements,
+  toJsonText,
+  toMarkdown,
+} from '../lib/resultFormats';
+import { matchesShortcut, shortcutFor } from '../lib/shortcuts';
+import ContextMenu from './ContextMenu';
 
 export type RowState = 'new' | 'deleted' | 'selected' | null;
 
@@ -26,6 +45,14 @@ interface ResultGridProps {
   primaryKey?: string[];
   /** Tablonun altında, kaydırma alanında gösterilecek içerik (ör. "boş tablo"). */
   children?: ReactNode;
+  /**
+   * Üstte arama/filtre çubuğu: gelen satırlar içinde, sorgu yeniden
+   * çalıştırılmadan. Düzenlenebilir tablolarda kullanılmaz (satır sırası değişir).
+   */
+  searchable?: boolean;
+  /** "INSERT olarak kopyala" için tablo adı ve tırnaklama. */
+  tableName?: string | null;
+  databaseType?: DatabaseType | null;
 
   // --- Düzenleme (Data Viewer) ---
   getRowState?: (rowIndex: number) => RowState;
@@ -44,9 +71,15 @@ interface Pos {
   col: number;
 }
 
+type CopyFormat = 'tsv' | 'tsvHeader' | 'csv' | 'json' | 'markdown' | 'insert';
+
 /** Bu sayıdan fazla hücre seçilirse özet hesaplanmaz (arayüz donmasın). */
 const MAX_SUMMARY_CELLS = 500_000;
 const PAGE_ROWS = 20;
+const MIN_COLUMN_WIDTH = 48;
+const ROW_NUMBER_KEY = '\u0000#';
+
+const isMac = window.desktopAPI?.platform === 'darwin';
 
 function nextSort(
   current: TableSort | null | undefined,
@@ -57,9 +90,31 @@ function nextSort(
   return null;
 }
 
-function Cell({ value, nullText }: { value: unknown; nullText: string }) {
+/** Aramada eşleşen metnin vurgulanması. */
+function Highlighted({ text, needle }: { text: string; needle: string }) {
+  const lower = text.toLowerCase();
+  const parts: ReactNode[] = [];
+  let index = 0;
+  for (let found = lower.indexOf(needle); found !== -1; found = lower.indexOf(needle, index)) {
+    if (found > index) parts.push(text.slice(index, found));
+    parts.push(
+      <mark key={found} className="rounded-sm bg-amber-400/30 text-inherit">
+        {text.slice(found, found + needle.length)}
+      </mark>,
+    );
+    index = found + needle.length;
+  }
+  parts.push(text.slice(index));
+  return <>{parts}</>;
+}
+
+function Cell({ value, nullText, needle }: { value: unknown; nullText: string; needle: string }) {
   if (value === null || value === undefined) {
-    return <span className="text-gray-600 italic">{nullText}</span>;
+    return (
+      <span className="text-gray-600 italic">
+        {needle ? <Highlighted text={nullText} needle={needle} /> : nullText}
+      </span>
+    );
   }
 
   if (typeof value === 'boolean') {
@@ -70,7 +125,13 @@ function Cell({ value, nullText }: { value: unknown; nullText: string }) {
     );
   }
 
-  return <>{formatCellValue(value)}</>;
+  const text = formatCellValue(value);
+  return needle ? <Highlighted text={text} needle={needle} /> : <>{text}</>;
+}
+
+/** Aramada karşılaştırılan metin (tabloda görünenle aynı). */
+function searchText(value: unknown, nullText: string): string {
+  return value === null || value === undefined ? nullText : formatCellValue(value);
 }
 
 const rowStateClass: Record<Exclude<RowState, null>, string> = {
@@ -93,6 +154,9 @@ export default function ResultGrid({
   onSortChange,
   primaryKey = [],
   children,
+  searchable = false,
+  tableName,
+  databaseType = null,
   getRowState,
   isCellChanged,
   isCellDefault,
@@ -102,14 +166,22 @@ export default function ResultGrid({
   onRowNumberClick,
 }: ResultGridProps) {
   const keyColumns = new Set(primaryKey);
-  const { nullText } = useAppSettings().results;
+  const settings = useAppSettings();
+  const { nullText } = settings.results;
   const scrollRef = useRef<HTMLDivElement>(null);
+  const tableRef = useRef<HTMLTableElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
   const dragging = useRef(false);
 
   const [anchor, setAnchor] = useState<Pos | null>(null);
   const [focus, setFocus] = useState<Pos | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [search, setSearch] = useState('');
+  const [searchColumn, setSearchColumn] = useState('');
+  /** Sürüklenerek ayarlanan kolon genişlikleri; boşsa tablo içeriğe göre yerleşir. */
+  const [widths, setWidths] = useState<Record<string, number>>({});
 
   // Yeni sonuç (farklı kolonlar) gelince seçim sıfırlanır.
   const [lastColumns, setLastColumns] = useState(columns);
@@ -117,10 +189,45 @@ export default function ResultGrid({
     setLastColumns(columns);
     setAnchor(null);
     setFocus(null);
+    // Kolonlar değiştiyse genişlikler ve kolon filtresi de sıfırlanır.
+    if (columns.join('\u0000') !== lastColumns.join('\u0000')) {
+      setWidths({});
+      setSearch('');
+      setSearchColumn('');
+    }
   }
 
-  // Satır sayısı azaldıysa (sayfa, silme) seçim sınırlara çekilir.
-  const lastRow = rows.length - 1;
+  // --- Arama / filtre -------------------------------------------------------
+  const needle = searchable ? search.trim().toLowerCase() : '';
+  const visible = useMemo(() => {
+    if (!needle) return null;
+    const searched = searchColumn && columns.includes(searchColumn) ? [searchColumn] : columns;
+    const indexes: number[] = [];
+    rows.forEach((row, index) => {
+      if (searched.some((column) => searchText(row[column], nullText).toLowerCase().includes(needle))) {
+        indexes.push(index);
+      }
+    });
+    return indexes;
+  }, [needle, searchColumn, columns, rows, nullText]);
+  const viewRows = useMemo(
+    () => (visible ? visible.map((index) => rows[index]) : rows),
+    [visible, rows],
+  );
+  /** Görünen satırın asıl sırası (düzenleme geri çağrıları için). */
+  const sourceIndex = (index: number) => (visible ? visible[index] : index);
+  const highlightColumn = (column: string) =>
+    needle && (!searchColumn || searchColumn === column) ? needle : '';
+
+  const changeSearch = (value: string, column = searchColumn) => {
+    setSearch(value);
+    setSearchColumn(column);
+    setAnchor(null);
+    setFocus(null);
+  };
+
+  // Satır sayısı azaldıysa (sayfa, silme, filtre) seçim sınırlara çekilir.
+  const lastRow = viewRows.length - 1;
   const lastCol = columns.length - 1;
   const fit = (pos: Pos | null): Pos | null =>
     pos && lastRow >= 0 && lastCol >= 0
@@ -170,28 +277,55 @@ export default function ResultGrid({
     if (cells > MAX_SUMMARY_CELLS) return { cells, tooMany: true as const };
     const values: unknown[] = [];
     for (let row = range.r1; row <= range.r2; row++) {
-      for (let col = range.c1; col <= range.c2; col++) values.push(rows[row]?.[columns[col]]);
+      for (let col = range.c1; col <= range.c2; col++) values.push(viewRows[row]?.[columns[col]]);
     }
     return { ...selectionStats(values), tooMany: false as const };
-  }, [range, rows, columns]);
+  }, [range, viewRows, columns]);
 
-  const copySelection = useCallback(
-    async (withHeader: boolean) => {
+  // --- Kopyalama -----------------------------------------------------------
+  /**
+   * Seçimi verilen biçimde panoya kopyalar. wholeRows: seçili satırların
+   * tüm kolonları (yalnızca seçili hücreler yerine).
+   */
+  const copyAs = useCallback(
+    async (format: CopyFormat, wholeRows = false) => {
       if (!range) return;
-      const text = toTsv(
-        rows.slice(range.r1, range.r2 + 1),
-        columns.slice(range.c1, range.c2 + 1),
-        withHeader,
-      );
+      const selectedRows = viewRows.slice(range.r1, range.r2 + 1);
+      const selectedColumns = wholeRows ? columns : columns.slice(range.c1, range.c2 + 1);
+
+      const text = (() => {
+        switch (format) {
+          case 'tsv':
+            return toTsv(selectedRows, selectedColumns, false);
+          case 'tsvHeader':
+            return toTsv(selectedRows, selectedColumns, true);
+          case 'csv':
+            return toCsvText(selectedColumns, selectedRows);
+          case 'json':
+            return toJsonText(selectedColumns, selectedRows);
+          case 'markdown':
+            return toMarkdown(selectedColumns, selectedRows, nullText);
+          case 'insert':
+            return toInsertStatements(tableName || 'table_name', selectedColumns, selectedRows, databaseType);
+        }
+      })();
+
       try {
         await navigator.clipboard.writeText(text);
-        const cells = (range.r2 - range.r1 + 1) * (range.c2 - range.c1 + 1);
-        setCopied(cells === 1 ? 'Copied' : `Copied ${cells.toLocaleString()} cells`);
+        const rowCount = selectedRows.length;
+        const cells = rowCount * selectedColumns.length;
+        setCopied(
+          format === 'tsv' || format === 'tsvHeader'
+            ? cells === 1
+              ? 'Copied'
+              : `Copied ${cells.toLocaleString()} cells`
+            : `Copied ${rowCount.toLocaleString()} row${rowCount === 1 ? '' : 's'} as ${COPY_LABELS[format]}`,
+        );
       } catch {
         setCopied('Clipboard is not available');
       }
     },
-    [range, rows, columns],
+    [range, viewRows, columns, nullText, tableName, databaseType],
   );
 
   const select = (pos: Pos, extend: boolean) => {
@@ -200,12 +334,23 @@ export default function ResultGrid({
   };
 
   const editOrDetail = (row: number, col: number) => {
-    if (onCellDoubleClick) onCellDoubleClick(row, columns[col]);
+    if (onCellDoubleClick) onCellDoubleClick(sourceIndex(row), columns[col]);
     else setDetailOpen(true);
   };
 
+  const focusSearch = () => {
+    searchRef.current?.focus();
+    searchRef.current?.select();
+  };
+
   const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    if (isTypingTarget(event.target) || lastRow < 0 || lastCol < 0) return;
+    if (isTypingTarget(event.target)) return;
+    if (searchable && matchesShortcut(event.nativeEvent, shortcutFor('findInResults', settings.shortcuts), isMac)) {
+      event.preventDefault();
+      focusSearch();
+      return;
+    }
+    if (lastRow < 0 || lastCol < 0) return;
     const mod = event.ctrlKey || event.metaKey;
     const key = event.key;
 
@@ -218,7 +363,7 @@ export default function ResultGrid({
     if (mod && key.toLowerCase() === 'c') {
       if (!range) return;
       event.preventDefault();
-      void copySelection(event.shiftKey);
+      void copyAs(event.shiftKey ? 'tsvHeader' : 'tsv');
       return;
     }
     if (key === 'Escape') {
@@ -271,10 +416,158 @@ export default function ResultGrid({
     select(pos, event.shiftKey);
   };
 
-  const detailCell = f && detailOpen ? { pos: f, value: rows[f.row]?.[columns[f.col]] } : null;
+  // --- Kolon genişliği -----------------------------------------------------
+  const fixedLayout = Object.keys(widths).length > 0;
+
+  /** İlk sürüklemede tüm kolonların o anki genişliği alınır; tablo sabit düzene geçer. */
+  const startColumnResize = (column: string, event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+
+    const measured: Record<string, number> = { ...widths };
+    if (!fixedLayout) {
+      tableRef.current?.querySelectorAll<HTMLElement>('thead th[data-col]').forEach((th) => {
+        measured[th.dataset.col!] = th.getBoundingClientRect().width;
+      });
+    }
+    const startX = event.clientX;
+    const startWidth = measured[column] ?? MIN_COLUMN_WIDTH;
+    setWidths(measured);
+
+    const target = event.currentTarget;
+    target.setPointerCapture(event.pointerId);
+    document.body.style.cursor = 'col-resize';
+    const move = (moveEvent: PointerEvent) =>
+      setWidths((current) => ({
+        ...current,
+        [column]: Math.max(MIN_COLUMN_WIDTH, Math.round(startWidth + moveEvent.clientX - startX)),
+      }));
+    const stop = () => {
+      target.removeEventListener('pointermove', move);
+      target.removeEventListener('pointerup', stop);
+      target.removeEventListener('pointercancel', stop);
+      document.body.style.cursor = '';
+    };
+    target.addEventListener('pointermove', move);
+    target.addEventListener('pointerup', stop);
+    target.addEventListener('pointercancel', stop);
+  };
+
+  const tableWidth = fixedLayout
+    ? Object.values(widths).reduce((sum, width) => sum + width, 0)
+    : undefined;
+  const widthStyle = (key: string) =>
+    widths[key] !== undefined ? { width: widths[key], minWidth: widths[key], maxWidth: widths[key] } : undefined;
+
+  // --- Sağ tık menüsü ------------------------------------------------------
+  const openMenu = (event: React.MouseEvent, row: number, col: number) => {
+    event.preventDefault();
+    if (!inRange(row, col)) select({ row, col }, false);
+    scrollRef.current?.focus({ preventScroll: true });
+    setMenu({ x: event.clientX, y: event.clientY });
+  };
+
+  const copyFormatsMenu = (wholeRows: boolean): MenuEntry[] => [
+    { label: 'Tab-separated (Excel)', onSelect: () => void copyAs('tsvHeader', wholeRows) },
+    { label: 'CSV', onSelect: () => void copyAs('csv', wholeRows) },
+    { label: 'JSON', onSelect: () => void copyAs('json', wholeRows) },
+    { label: 'Markdown table', onSelect: () => void copyAs('markdown', wholeRows) },
+    { label: 'SQL INSERT statements', onSelect: () => void copyAs('insert', wholeRows) },
+  ];
+
+  const menuItems = (): MenuEntry[] => {
+    const focusValue = f ? viewRows[f.row]?.[columns[f.col]] : undefined;
+    return [
+      { label: 'Copy', shortcut: 'Ctrl+C', onSelect: () => void copyAs('tsv') },
+      { label: 'Copy with Headers', shortcut: 'Ctrl+Shift+C', onSelect: () => void copyAs('tsvHeader') },
+      { label: 'Copy Selection As', submenu: copyFormatsMenu(false), onSelect: () => undefined },
+      { label: 'Copy Rows As (all columns)', submenu: copyFormatsMenu(true), onSelect: () => undefined },
+      { separator: true },
+      { label: 'Show Value', shortcut: 'Enter', disabled: !f, onSelect: () => setDetailOpen(true) },
+      ...(searchable && f
+        ? ([
+            {
+              label: 'Filter by This Value',
+              onSelect: () => changeSearch(searchText(focusValue, nullText), columns[f.col]),
+            },
+          ] satisfies MenuEntry[])
+        : []),
+      ...(fixedLayout
+        ? ([{ label: 'Reset Column Widths', onSelect: () => setWidths({}) }] satisfies MenuEntry[])
+        : []),
+    ];
+  };
+
+  const detailCell = f && detailOpen ? { pos: f, value: viewRows[f.row]?.[columns[f.col]] } : null;
 
   return (
     <div className="flex h-full min-h-0 flex-col">
+      {searchable && (
+        <div className="flex h-8 shrink-0 items-center gap-2 border-b border-(--c-292d36) bg-(--c-14171d) px-2 text-[11px]">
+          <div className="flex h-6 w-64 items-center gap-1.5 rounded border border-(--c-303541) bg-(--c-1c2029) px-2 focus-within:border-blue-500">
+            <Search size={11} className="shrink-0 text-gray-500" />
+            <input
+              ref={searchRef}
+              value={search}
+              onChange={(event) => changeSearch(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                  event.preventDefault();
+                  if (search) changeSearch('');
+                  else scrollRef.current?.focus();
+                } else if (event.key === 'Enter' || event.key === 'ArrowDown') {
+                  event.preventDefault();
+                  scrollRef.current?.focus();
+                  if (viewRows.length > 0) select({ row: 0, col: 0 }, false);
+                }
+              }}
+              placeholder={`Search in results (${formatShortcutLabel(shortcutFor('findInResults', settings.shortcuts))})`}
+              aria-label="Search in results"
+              className="min-w-0 flex-1 bg-transparent text-gray-200 outline-none placeholder:text-gray-600"
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => changeSearch('')}
+                title="Clear (Esc)"
+                className="text-gray-500 hover:text-white"
+              >
+                <X size={11} />
+              </button>
+            )}
+          </div>
+          <select
+            value={searchColumn}
+            onChange={(event) => changeSearch(search, event.target.value)}
+            aria-label="Search column"
+            className="h-6 max-w-40 rounded border border-(--c-303541) bg-(--c-1c2029) px-1.5 text-gray-300 outline-none"
+          >
+            <option value="">All columns</option>
+            {columns.map((column) => (
+              <option key={column} value={column}>
+                {column}
+              </option>
+            ))}
+          </select>
+          {visible && (
+            <span className="tabular-nums text-gray-500">
+              {visible.length.toLocaleString()} of {rows.length.toLocaleString()} rows
+            </span>
+          )}
+          {fixedLayout && (
+            <button
+              type="button"
+              onClick={() => setWidths({})}
+              className="ml-auto text-gray-500 hover:text-white"
+              title="Fit columns to their content again"
+            >
+              Reset widths
+            </button>
+          )}
+        </div>
+      )}
+
       <div className="flex min-h-0 flex-1">
         <div
           ref={scrollRef}
@@ -284,12 +577,21 @@ export default function ResultGrid({
           aria-label="Result grid"
         >
           <table
-            className="w-full border-collapse text-left"
-            style={{ fontFamily: 'var(--app-font-grid)', fontSize: 'var(--app-grid-font-size, 12px)' }}
+            ref={tableRef}
+            className={`border-collapse text-left ${fixedLayout ? '' : 'w-full'}`}
+            style={{
+              fontFamily: 'var(--app-font-grid)',
+              fontSize: 'var(--app-grid-font-size, 12px)',
+              ...(fixedLayout && { tableLayout: 'fixed', width: tableWidth }),
+            }}
           >
             <thead className="sticky top-0 z-10 bg-(--c-1b1f28)">
               <tr>
-                <th className="w-12 px-3 py-3 border-b border-r border-(--c-303541) text-[0.85em] font-semibold text-gray-600 text-right">
+                <th
+                  data-col={ROW_NUMBER_KEY}
+                  style={widthStyle(ROW_NUMBER_KEY)}
+                  className="w-12 px-3 py-3 border-b border-r border-(--c-303541) text-[0.85em] font-semibold text-gray-600 text-right"
+                >
                   #
                 </th>
 
@@ -298,38 +600,51 @@ export default function ResultGrid({
                   const label = (
                     <>
                       {keyColumns.has(column) && (
-                        <Key size={10} className="text-amber-400" aria-label="primary key" />
+                        <Key size={10} className="shrink-0 text-amber-400" aria-label="primary key" />
                       )}
-                      {column}
+                      <span className="truncate">{column}</span>
                     </>
                   );
 
                   return (
                     <th
                       key={column}
-                      className="px-4 py-0 border-b border-r border-(--c-303541) text-[0.92em] font-semibold text-gray-400 whitespace-nowrap"
+                      data-col={column}
+                      style={widthStyle(column)}
+                      title={column}
+                      className="relative px-4 py-0 border-b border-r border-(--c-303541) text-[0.92em] font-semibold text-gray-400 whitespace-nowrap overflow-hidden"
                     >
                       {onSortChange ? (
                         <button
                           type="button"
                           onClick={() => onSortChange(nextSort(sort, column))}
-                          className={`flex w-full items-center gap-1.5 py-3 hover:text-white ${active ? 'text-white' : ''}`}
+                          className={`flex w-full min-w-0 items-center gap-1.5 py-3 hover:text-white ${active ? 'text-white' : ''}`}
                           title="Sort"
                         >
                           {label}
                           {active ? (
                             sort?.direction === 'asc' ? (
-                              <ArrowUp size={12} className="text-blue-400" />
+                              <ArrowUp size={12} className="shrink-0 text-blue-400" />
                             ) : (
-                              <ArrowDown size={12} className="text-blue-400" />
+                              <ArrowDown size={12} className="shrink-0 text-blue-400" />
                             )
                           ) : (
-                            <ArrowUpDown size={11} className="text-gray-700" />
+                            <ArrowUpDown size={11} className="shrink-0 text-gray-700" />
                           )}
                         </button>
                       ) : (
-                        <span className="flex items-center gap-1.5 py-3">{label}</span>
+                        <span className="flex min-w-0 items-center gap-1.5 py-3">{label}</span>
                       )}
+                      <div
+                        role="separator"
+                        aria-orientation="vertical"
+                        aria-label={`Resize column ${column}`}
+                        title="Drag to resize · double-click to fit all columns"
+                        onPointerDown={(event) => startColumnResize(column, event)}
+                        onClick={(event) => event.stopPropagation()}
+                        onDoubleClick={() => setWidths({})}
+                        className="absolute right-0 top-0 z-10 h-full w-1.5 cursor-col-resize hover:bg-blue-500/60 active:bg-blue-500"
+                      />
                     </th>
                   );
                 })}
@@ -337,37 +652,40 @@ export default function ResultGrid({
             </thead>
 
             <tbody className="select-none">
-              {rows.map((row, rowIndex) => {
-                const state = getRowState?.(rowIndex) ?? null;
+              {viewRows.map((row, rowIndex) => {
+                const source = sourceIndex(rowIndex);
+                const state = getRowState?.(source) ?? null;
 
                 return (
                   <tr
-                    key={rowIndex}
+                    key={source}
                     className={state ? rowStateClass[state] : 'hover:bg-(--c-202530)'}
                   >
                     <td
-                      onClick={(event) => onRowNumberClick?.(rowIndex, event)}
+                      onClick={(event) => onRowNumberClick?.(source, event)}
                       title={onRowNumberClick ? 'Select row (Shift/⌘ for multiple)' : undefined}
                       className={`px-3 py-(--app-grid-pad-y) border-b border-r border-(--c-292d36) text-[0.85em] text-right tabular-nums ${
                         state === 'new' ? 'text-emerald-400' : 'text-gray-600'
                       } ${onRowNumberClick ? 'cursor-pointer hover:text-white' : ''}`}
                     >
-                      {state === 'new' ? '+' : startIndex + rowIndex}
+                      {state === 'new' ? '+' : startIndex + source}
                     </td>
 
                     {columns.map((column, colIndex) => {
                       const value = row[column];
                       const editing =
-                        editingCell?.rowIndex === rowIndex && editingCell.column === column;
-                      const changed = isCellChanged?.(rowIndex, column) ?? false;
-                      const isDefault = isCellDefault?.(rowIndex, column) ?? false;
+                        editingCell?.rowIndex === source && editingCell.column === column;
+                      const changed = isCellChanged?.(source, column) ?? false;
+                      const isDefault = isCellDefault?.(source, column) ?? false;
                       const selected = !editing && inRange(rowIndex, colIndex);
                       const focused = !editing && f?.row === rowIndex && f.col === colIndex;
+                      const width = widths[column];
 
                       return (
                         <td
                           key={column}
                           data-cell={`${rowIndex}:${colIndex}`}
+                          style={width !== undefined ? { maxWidth: width } : undefined}
                           onMouseDown={(event) => {
                             if (event.button !== 0 || editing) return;
                             select({ row: rowIndex, col: colIndex }, event.shiftKey);
@@ -378,23 +696,26 @@ export default function ResultGrid({
                             if (dragging.current) setFocus({ row: rowIndex, col: colIndex });
                           }}
                           onDoubleClick={() => editOrDetail(rowIndex, colIndex)}
+                          onContextMenu={(event) => {
+                            if (!editing) openMenu(event, rowIndex, colIndex);
+                          }}
                           title={
                             editing || value === null || value === undefined
                               ? undefined
                               : formatCellValue(value)
                           }
-                          className={`max-w-[420px] truncate border-b border-r border-(--c-292d36) text-gray-300 whitespace-nowrap ${
+                          className={`${width === undefined ? 'max-w-[420px]' : ''} truncate border-b border-r border-(--c-292d36) text-gray-300 whitespace-nowrap ${
                             editing ? 'p-0 select-text' : 'px-4 py-(--app-grid-pad-y)'
                           } ${changed ? 'bg-amber-500/15 text-amber-100' : selected ? 'bg-blue-500/20' : ''} ${
                             focused ? 'outline outline-1 -outline-offset-1 outline-blue-500' : ''
                           }`}
                         >
                           {editing && renderEditor ? (
-                            renderEditor(rowIndex, column)
+                            renderEditor(source, column)
                           ) : isDefault ? (
                             <span className="text-gray-600 italic">DEFAULT</span>
                           ) : (
-                            <Cell value={value} nullText={nullText} />
+                            <Cell value={value} nullText={nullText} needle={highlightColumn(column)} />
                           )}
                         </td>
                       );
@@ -404,13 +725,18 @@ export default function ResultGrid({
               })}
             </tbody>
           </table>
+          {visible && visible.length === 0 && (
+            <div className="p-6 text-center text-xs text-gray-500">
+              No rows match “{search.trim()}”.
+            </div>
+          )}
           {children}
         </div>
 
         {detailCell && (
           <CellDetailPanel
             column={columns[detailCell.pos.col]}
-            rowNumber={startIndex + detailCell.pos.row}
+            rowNumber={startIndex + sourceIndex(detailCell.pos.row)}
             value={detailCell.value}
             onClose={() => {
               setDetailOpen(false);
@@ -420,7 +746,9 @@ export default function ResultGrid({
         )}
       </div>
 
-      {(stats || detailOpen) && (
+      {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems()} onClose={() => setMenu(null)} />}
+
+      {(stats || detailOpen || copied) && (
         <div className="flex h-7 shrink-0 items-center gap-4 border-t border-(--c-292d36) bg-(--c-14171d) px-3 text-[11px] text-gray-500 tabular-nums">
           {stats?.tooMany ? (
             <span>{stats.cells.toLocaleString()} cells selected</span>
@@ -464,8 +792,8 @@ export default function ResultGrid({
             {stats && (
               <button
                 type="button"
-                onClick={() => void copySelection(false)}
-                title="Copy as tab-separated text (Ctrl+C, Ctrl+Shift+C with headers)"
+                onClick={() => void copyAs('tsv')}
+                title="Copy as tab-separated text (Ctrl+C, Ctrl+Shift+C with headers). Right-click for more formats."
                 className="flex items-center gap-1 hover:text-white"
               >
                 <Copy size={11} />
@@ -486,6 +814,21 @@ export default function ResultGrid({
       )}
     </div>
   );
+}
+
+const COPY_LABELS: Record<CopyFormat, string> = {
+  tsv: 'text',
+  tsvHeader: 'text',
+  csv: 'CSV',
+  json: 'JSON',
+  markdown: 'Markdown',
+  insert: 'INSERT statements',
+};
+
+/** "Ctrl+F" → macOS'ta "⌘F". */
+function formatShortcutLabel(shortcut: string): string {
+  if (!shortcut) return 'no shortcut';
+  return isMac ? shortcut.replace('Ctrl+', '⌘').replace('Shift+', '⇧').replace('Alt+', '⌥') : shortcut;
 }
 
 function Stat({ label, value }: { label: string; value: string }) {

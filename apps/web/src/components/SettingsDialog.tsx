@@ -2,6 +2,7 @@ import { useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   AlertTriangle,
   FileCode2,
+  Key,
   Loader2,
   Pencil,
   Search,
@@ -13,6 +14,7 @@ import {
   Trash2,
   Upload,
   X,
+  Zap,
 } from '../icons';
 
 import { useCustomFonts, type AppSettings } from '../hooks/useSettings';
@@ -40,6 +42,8 @@ import {
   type RowDensity,
 } from '../lib/settings';
 import { formatSql } from '../lib/sqlFormat';
+import ShortcutsSettings from './ShortcutsSettings';
+import SnippetsSettings from './SnippetsSettings';
 import Modal, {
   inputClass,
   labelClass,
@@ -53,15 +57,25 @@ interface SettingsDialogProps {
   onSave: (settings: AppSettings) => void;
 }
 
-type Section = 'appearance' | 'fonts' | 'editor' | 'format' | 'results' | 'query';
+type Section =
+  | 'appearance'
+  | 'fonts'
+  | 'editor'
+  | 'format'
+  | 'snippets'
+  | 'results'
+  | 'query'
+  | 'shortcuts';
 
 const SECTIONS: Array<{ id: Section; label: string; icon: ReactNode }> = [
   { id: 'appearance', label: 'Appearance', icon: <Settings2 size={15} /> },
   { id: 'fonts', label: 'Fonts', icon: <Pencil size={15} /> },
   { id: 'editor', label: 'Query editor', icon: <Terminal size={15} /> },
   { id: 'format', label: 'Formatting', icon: <FileCode2 size={15} /> },
+  { id: 'snippets', label: 'Snippets', icon: <Zap size={15} /> },
   { id: 'results', label: 'Results', icon: <Table2 size={15} /> },
   { id: 'query', label: 'Execution', icon: <ShieldCheck size={15} /> },
+  { id: 'shortcuts', label: 'Shortcuts', icon: <Key size={15} /> },
 ];
 
 const hintClass = 'mt-1.5 text-[11px] text-(--c-737d8d)';
@@ -846,6 +860,14 @@ export default function SettingsDialog({ settings, onClose, onSave }: SettingsDi
             </>
           )}
 
+          {section === 'snippets' && (
+            <SnippetsSettings value={draft.snippets} onChange={(snippets) => set({ snippets })} />
+          )}
+
+          {section === 'shortcuts' && (
+            <ShortcutsSettings value={draft.shortcuts} onChange={(shortcuts) => set({ shortcuts })} />
+          )}
+
           {section === 'query' && (
             <>
               <h3 className={sectionTitleClass}>Execution</h3>
@@ -886,6 +908,13 @@ export default function SettingsDialog({ settings, onClose, onSave }: SettingsDi
                 hint="Ask before running UPDATE or DELETE without WHERE, DROP, TRUNCATE and ALTER … DROP."
                 checked={draft.confirmDangerousQueries}
                 onChange={(confirmDangerousQueries) => set({ confirmDangerousQueries })}
+              />
+
+              <Toggle
+                label="Ask for query parameters"
+                hint="Queries with :name or ? placeholders open a dialog for the values (? is not used on PostgreSQL, where it is a JSON operator)."
+                checked={draft.queryParameters}
+                onChange={(queryParameters) => set({ queryParameters })}
               />
 
               <div>

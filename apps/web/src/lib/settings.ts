@@ -1,3 +1,5 @@
+import { normalizeShortcutOverrides, type ShortcutOverrides } from './shortcuts.ts';
+import { DEFAULT_SNIPPETS, normalizeSnippets, type Snippet } from './snippets.ts';
 import type { ThemePreference } from './theme.ts';
 
 /**
@@ -74,6 +76,11 @@ export interface AppSettings {
   /** WHERE'siz UPDATE/DELETE, DROP ve TRUNCATE öncesi onay iste. */
   confirmDangerousQueries: boolean;
   transactionMode: TransactionMode;
+  /** :ad ve ? içeren sorgularda değerleri sor. */
+  queryParameters: boolean;
+  snippets: Snippet[];
+  /** Varsayılandan farklı kısayollar ('' = kapalı). */
+  shortcuts: ShortcutOverrides;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -110,6 +117,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   },
   confirmDangerousQueries: true,
   transactionMode: 'auto',
+  queryParameters: true,
+  snippets: DEFAULT_SNIPPETS,
+  shortcuts: {},
 };
 
 export const LIMITS = {
@@ -216,6 +226,9 @@ export function normalizeSettings(raw: unknown): AppSettings {
       ['auto', 'manual', 'production'] as const,
       d.transactionMode,
     ),
+    queryParameters: bool(source.queryParameters, d.queryParameters),
+    snippets: normalizeSnippets(source.snippets),
+    shortcuts: normalizeShortcutOverrides(source.shortcuts),
   };
 }
 

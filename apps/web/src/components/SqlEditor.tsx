@@ -1,5 +1,13 @@
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type Ref,
+} from 'react';
 import { basicSetup } from 'codemirror';
 import {
   Decoration,
@@ -9,7 +17,14 @@ import {
   type DecorationSet,
   type ViewUpdate,
 } from '@codemirror/view';
-import { Compartment, EditorSelection, EditorState, Prec } from '@codemirror/state';
+import {
+  Compartment,
+  EditorSelection,
+  EditorState,
+  Prec,
+  StateEffect,
+  StateField,
+} from '@codemirror/state';
 import { indentUnit, syntaxTree } from '@codemirror/language';
 import { toggleComment } from '@codemirror/commands';
 import {
@@ -22,13 +37,20 @@ import {
   StandardSQL,
   sql,
 } from '@codemirror/lang-sql';
-import { autocompletion, type CompletionSource } from '@codemirror/autocomplete';
+import {
+  autocompletion,
+  snippet,
+  snippetCompletion,
+  type CompletionSource,
+} from '@codemirror/autocomplete';
 import { oneDark } from '@codemirror/theme-one-dark';
 import type { CompletionMetadata, DatabaseType } from '@tukaka/contracts';
 
 import { useAppSettings } from '../hooks/useSettings';
 import type { MenuEntry } from '../lib/menu';
 import type { EditorSettings, FormatSettings } from '../lib/settings';
+import { codeMirrorKey, shortcutFor, type ShortcutOverrides } from '../lib/shortcuts';
+import { findSnippet, snippetPreview, type Snippet } from '../lib/snippets';
 import {
   connectionMetadata,
   sqlCompletionSource,
@@ -42,7 +64,60 @@ import ContextMenu from './ContextMenu';
 export interface CursorPosition {
   line: number;
   column: number;
+  /** Seçili karakter sayısı (seçim yoksa 0). */
+  selected?: number;
 }
+
+/** Editörün dışarıdan (ör. Run düğmesi) kullanılan işlemleri. */
+export interface SqlEditorHandle {
+  /** Seçili metin ve editördeki başlangıç konumu; seçim yoksa null. */
+  selection: () => { text: string; from: number } | null;
+  focus: () => void;
+  /** İmleci konuma taşıyıp görünür yapar (ör. hata konumu). */
+  reveal: (from: number, to?: number) => void;
+}
+
+/** Editörde altı çizilen hata aralığı. */
+export interface EditorErrorRange {
+  from: number;
+  to: number;
+  message?: string;
+}
+
+const setErrorRange = StateEffect.define<EditorErrorRange | null>();
+
+const errorMark = Decoration.mark({ class: 'cm-sql-error' });
+
+/** Hata aralığı: metin değiştikçe konumu izlenir; içi düzenlenince kalkar. */
+const errorField = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(value, transaction) {
+    for (const effect of transaction.effects) {
+      if (effect.is(setErrorRange)) {
+        const range = effect.value;
+        const length = transaction.state.doc.length;
+        if (!range || length === 0) return Decoration.none;
+        const from = Math.min(range.from, length - 1);
+        const to = Math.min(Math.max(range.to, from + 1), length);
+        return Decoration.set([
+          errorMark.range(from, to),
+          Decoration.line({ class: 'cm-sql-error-line' }).range(transaction.state.doc.lineAt(from).from),
+        ], true);
+      }
+    }
+    if (!transaction.docChanged || value.size === 0) return value;
+
+    let touched = false;
+    value.between(0, transaction.startState.doc.length, (from, to, decoration) => {
+      if (decoration.spec.class !== 'cm-sql-error') return;
+      transaction.changes.iterChangedRanges((changeFrom, changeTo) => {
+        if (changeFrom <= to && changeTo >= from) touched = true;
+      });
+    });
+    return touched ? Decoration.none : value.map(transaction.changes);
+  },
+  provide: (field) => EditorView.decorations.from(field),
+});
 
 interface SqlEditorProps {
   value: string;
@@ -58,8 +133,11 @@ interface SqlEditorProps {
    * şeması); bağlantının varsayılanı ardından denenir.
    */
   defaultSchemas?: Array<string | null | undefined>;
-  /** Cmd/Ctrl+Enter: seçili metin varsa onu, yoksa tüm editörü çalıştırır. */
-  onRun?: (selectedSql: string | null) => void;
+  /**
+   * Cmd/Ctrl+Enter: seçili metin varsa onu, yoksa tüm editörü çalıştırır.
+   * offset: seçimin editördeki başlangıcı (hata konumunu işaretlemek için).
+   */
+  onRun?: (selectedSql: string | null, offset?: number) => void;
   /** Cmd/Ctrl+Shift+Enter: sorgu planı (EXPLAIN). */
   onExplain?: (selectedSql: string | null) => void;
   /** Cmd/Ctrl+S. */
@@ -71,6 +149,9 @@ interface SqlEditorProps {
   onOpenTable?: (reference: TableReference) => Promise<string | null>;
   onCursorChange?: (position: CursorPosition) => void;
   autoFocus?: boolean;
+  editorRef?: Ref<SqlEditorHandle>;
+  /** Son çalıştırmanın hata konumu (editör metnindeki aralık). */
+  errorRange?: EditorErrorRange | null;
 }
 
 const dialects: Record<DatabaseType, typeof StandardSQL> = {
@@ -92,9 +173,52 @@ const dialects: Record<DatabaseType, typeof StandardSQL> = {
 function languageExtension(
   databaseType: DatabaseType | null | undefined,
   objects: CompletionSource,
+  snippets: CompletionSource,
 ) {
   const dialect = databaseType ? dialects[databaseType] : StandardSQL;
-  return [sql({ dialect }), dialect.language.data.of({ autocomplete: objects })];
+  return [
+    sql({ dialect }),
+    dialect.language.data.of({ autocomplete: objects }),
+    dialect.language.data.of({ autocomplete: snippets }),
+  ];
+}
+
+/** Öneri listesinde snippet'ler (tetikleyicinin başı yazılınca). */
+function snippetSource(getSnippets: () => Snippet[]): CompletionSource {
+  return (context) => {
+    const word = context.matchBefore(/[A-Za-z_]\w*/);
+    if (!word || (word.from === word.to && !context.explicit)) return null;
+    const prefix = word.text.toLowerCase();
+    const options = getSnippets()
+      .filter((item) => item.trigger.toLowerCase().startsWith(prefix))
+      .map((item) =>
+        snippetCompletion(item.body, {
+          label: item.trigger,
+          detail: item.description || snippetPreview(item.body).split('\n')[0],
+          info: snippetPreview(item.body),
+          type: 'text',
+          boost: -1,
+        }),
+      );
+    return options.length ? { from: word.from, options, validFor: /^\w*$/ } : null;
+  };
+}
+
+/** Tab: imlecin önündeki sözcük bir snippet tetikleyicisiyse genişletir. */
+function expandSnippet(view: EditorView, snippets: Snippet[]): boolean {
+  const selection = view.state.selection.main;
+  if (!selection.empty || view.state.selection.ranges.length > 1) return false;
+  const line = view.state.doc.lineAt(selection.head);
+  const before = line.text.slice(0, selection.head - line.from);
+  const word = /[A-Za-z_]\w*$/.exec(before)?.[0];
+  if (!word) return false;
+  // Sözcüğün içinde değil, sonunda olmalı.
+  const after = line.text.slice(selection.head - line.from, selection.head - line.from + 1);
+  if (/\w/.test(after)) return false;
+  const match = findSnippet(snippets, word);
+  if (!match) return false;
+  snippet(match.body)(view, null, selection.head - word.length, selection.head);
+  return true;
 }
 
 const editorThemeSpec = {
@@ -113,6 +237,15 @@ const editorThemeSpec = {
   // Öneri listesi ve ipuçları da editör fontuyla.
   '.cm-tooltip.cm-tooltip-autocomplete > ul': {
     fontFamily: 'var(--app-font-editor, monospace)',
+  },
+  '.cm-sql-error': {
+    textDecoration: 'underline wavy #ef4444',
+    textDecorationSkipInk: 'none',
+    textUnderlineOffset: '3px',
+    backgroundColor: 'rgba(239, 68, 68, 0.12)',
+  },
+  '.cm-sql-error-line': {
+    backgroundColor: 'rgba(239, 68, 68, 0.06)',
   },
   '.cm-gutters': {
     backgroundColor: 'var(--c-111318)',
@@ -235,6 +368,12 @@ const selectedText = (view: EditorView) => {
   return selection.empty ? null : view.state.sliceDoc(selection.from, selection.to);
 };
 
+/** Ana seçimin başlangıcı (seçim yoksa 0: tüm editör çalışır). */
+const selectionStart = (view: EditorView) => {
+  const selection = view.state.selection.main;
+  return selection.empty ? 0 : selection.from;
+};
+
 /**
  * Seçili SQL'i (seçim yoksa tüm editörü) biçimlendirir. Geri alınabilir tek
  * bir değişiklik olarak uygulanır. Ayrıştırılamazsa hata fırlatır.
@@ -313,6 +452,7 @@ function buildMenuItems(
   handlers: Pick<SqlEditorProps, 'onRun' | 'onExplain'>,
   runFormat: (view: EditorView) => boolean,
   setNotice: (message: string) => void,
+  overrides: ShortcutOverrides,
 ): MenuEntry[] {
   const selected = selectedText(view);
   const hasSelection = selected !== null;
@@ -345,20 +485,20 @@ function buildMenuItems(
   return [
     {
       label: hasSelection ? 'Run Selection' : 'Run Query',
-      shortcut: 'Ctrl+Enter',
+      shortcut: shortcutFor('runQuery', overrides) || undefined,
       disabled: !handlers.onRun,
-      onSelect: () => handlers.onRun?.(selected),
+      onSelect: () => handlers.onRun?.(selected, selectionStart(view)),
     },
     {
       label: hasSelection ? 'Explain Selection' : 'Explain Query',
-      shortcut: 'Ctrl+Shift+Enter',
+      shortcut: shortcutFor('explainQuery', overrides) || undefined,
       disabled: !handlers.onExplain,
       onSelect: () => handlers.onExplain?.(selected),
     },
     { separator: true },
     {
       label: hasSelection ? 'Format Selection' : 'Format Document',
-      shortcut: 'Shift+Alt+F',
+      shortcut: shortcutFor('formatSql', overrides) || undefined,
       disabled: !view.state.doc.length,
       onSelect: after(() => runFormat(view)),
     },
@@ -405,6 +545,8 @@ export default function SqlEditor({
   onOpenTable,
   onCursorChange,
   autoFocus,
+  editorRef,
+  errorRange,
 }: SqlEditorProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -412,7 +554,21 @@ export default function SqlEditor({
   const themeCompartment = useRef(new Compartment());
   const optionsCompartment = useRef(new Compartment());
   const theme = useTheme();
-  const { editor: editorOptions, fonts, format: formatOptions } = useAppSettings();
+  const {
+    editor: editorOptions,
+    fonts,
+    format: formatOptions,
+    snippets,
+    shortcuts: shortcutOverrides,
+  } = useAppSettings();
+  const keysCompartment = useRef(new Compartment());
+  const snippetsRef = useRef(snippets);
+  const shortcutOverridesRef = useRef(shortcutOverrides);
+  const snippetCompletionSource = useRef<CompletionSource | null>(null);
+  useLayoutEffect(() => {
+    snippetsRef.current = snippets;
+    shortcutOverridesRef.current = shortcutOverrides;
+  }, [snippets, shortcutOverrides]);
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuEntry[] } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const databaseTypeRef = useRef(databaseType);
@@ -467,46 +623,58 @@ export default function SqlEditor({
     handlers.current = { onChange, onRun, onExplain, onSave, onOpenTable, onCursorChange };
   }, [onChange, onRun, onExplain, onSave, onOpenTable, onCursorChange]);
 
+  /** Ayarlardaki kısayollarla editör tuş haritası. */
+  const buildKeymap = useCallback(
+    (overrides: ShortcutOverrides) => {
+      const bindings: Array<[string, (view: EditorView) => boolean]> = [
+        [
+          shortcutFor('explainQuery', overrides),
+          (view) => {
+            handlers.current.onExplain?.(selectedText(view));
+            return true;
+          },
+        ],
+        [
+          shortcutFor('runQuery', overrides),
+          (view) => {
+            handlers.current.onRun?.(selectedText(view), selectionStart(view));
+            return true;
+          },
+        ],
+        [shortcutFor('formatSql', overrides), (view) => runFormat(view)],
+        [
+          shortcutFor('saveQuery', overrides),
+          () => {
+            handlers.current.onSave?.();
+            return true;
+          },
+        ],
+      ];
+
+      return Prec.highest(
+        keymap.of(
+          bindings.flatMap(([shortcut, run]) => {
+            const key = codeMirrorKey(shortcut);
+            return key ? [{ key, run, preventDefault: true }] : [];
+          }),
+        ),
+      );
+    },
+    [runFormat],
+  );
+
+  // Kısayollar değişince tuş haritası yenilenir.
+  useEffect(() => {
+    viewRef.current?.dispatch({
+      effects: keysCompartment.current.reconfigure(buildKeymap(shortcutOverrides)),
+    });
+  }, [buildKeymap, shortcutOverrides]);
+
   // Editör örneğini yalnızca bir kez oluştur.
   useEffect(() => {
     if (!containerRef.current) return;
 
-    const shortcuts = Prec.highest(
-      keymap.of([
-        {
-          key: 'Mod-Shift-Enter',
-          run: (view) => {
-            handlers.current.onExplain?.(selectedText(view));
-            return true;
-          },
-        },
-        {
-          key: 'Mod-Enter',
-          run: (view) => {
-            const selection = view.state.selection.main;
-            const selected = selection.empty
-              ? null
-              : view.state.sliceDoc(selection.from, selection.to);
-
-            handlers.current.onRun?.(selected);
-            return true;
-          },
-        },
-        {
-          key: 'Shift-Alt-f',
-          preventDefault: true,
-          run: (view) => runFormat(view),
-        },
-        {
-          key: 'Mod-s',
-          preventDefault: true,
-          run: () => {
-            handlers.current.onSave?.();
-            return true;
-          },
-        },
-      ]),
-    );
+    const shortcuts = keysCompartment.current.of(buildKeymap(shortcutOverridesRef.current));
 
     // Ctrl/Cmd+tık: tablo adını aç (CodeMirror'ın çoklu imleç eklemesinin önüne geçer).
     const tableLinks = Prec.highest(
@@ -530,17 +698,23 @@ export default function SqlEditor({
     );
 
     objectCompletion.current = sqlCompletionSource(() => completionEnv.current);
+    snippetCompletionSource.current = snippetSource(() => snippetsRef.current);
 
     const view = new EditorView({
       doc: value,
       parent: containerRef.current,
       extensions: [
         shortcuts,
+        errorField,
+        // Snippet: tetikleyici + Tab (öneri listesi açık değilken de çalışır).
+        Prec.high(
+          keymap.of([{ key: 'Tab', run: (view) => expandSnippet(view, snippetsRef.current) }]),
+        ),
         tableLinks,
         tableLinkHover,
         basicSetup,
         languageCompartment.current.of(
-          languageExtension(databaseType, objectCompletion.current),
+          languageExtension(databaseType, objectCompletion.current, snippetCompletionSource.current),
         ),
         themeCompartment.current.of(themeExtension(theme)),
         optionsCompartment.current.of(optionsExtension(editorOptions)),
@@ -561,7 +735,7 @@ export default function SqlEditor({
             }
 
             view.focus();
-            setMenu({ x: event.clientX, y: event.clientY, items: buildMenuItems(view, handlers.current, runFormat, setNotice) });
+            setMenu({ x: event.clientX, y: event.clientY, items: buildMenuItems(view, handlers.current, runFormat, setNotice, shortcutOverridesRef.current) });
             return true;
           },
         }),
@@ -574,9 +748,11 @@ export default function SqlEditor({
             const head = update.state.selection.main.head;
             const line = update.state.doc.lineAt(head);
 
+            const main = update.state.selection.main;
             handlers.current.onCursorChange?.({
               line: line.number,
               column: head - line.from + 1,
+              selected: main.to - main.from,
             });
           }
         }),
@@ -597,11 +773,16 @@ export default function SqlEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Son çalıştırmanın hata konumu.
+  useEffect(() => {
+    viewRef.current?.dispatch({ effects: setErrorRange.of(errorRange ?? null) });
+  }, [errorRange]);
+
   // Bağlantı tipi değişince dil ayarını güncelle.
   useEffect(() => {
     viewRef.current?.dispatch({
       effects: languageCompartment.current.reconfigure(
-        languageExtension(databaseType, objectCompletion.current!),
+        languageExtension(databaseType, objectCompletion.current!, snippetCompletionSource.current!),
       ),
     });
   }, [databaseType]);
@@ -644,6 +825,33 @@ export default function SqlEditor({
       });
     }
   }, [value]);
+
+  useImperativeHandle(
+    editorRef,
+    () => ({
+      selection: () => {
+        const view = viewRef.current;
+        const text = view ? selectedText(view) : null;
+        return view && text !== null ? { text, from: selectionStart(view) } : null;
+      },
+      focus: () => viewRef.current?.focus(),
+      reveal: (from, to) => {
+        const view = viewRef.current;
+        if (!view) return;
+        const length = view.state.doc.length;
+        const anchor = Math.min(from, length);
+        view.dispatch({
+          selection: EditorSelection.cursor(anchor),
+          effects: EditorView.scrollIntoView(
+            EditorSelection.range(anchor, Math.min(to ?? anchor, length)),
+            { y: 'center' },
+          ),
+        });
+        view.focus();
+      },
+    }),
+    [],
+  );
 
   const closeMenu = useCallback(() => setMenu(null), []);
 

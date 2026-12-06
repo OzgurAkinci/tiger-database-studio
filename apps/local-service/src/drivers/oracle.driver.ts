@@ -253,18 +253,20 @@ export class OracleDriver implements DatabaseDriver {
       let affectedTotal = 0;
 
       for (const statement of statements) {
-        const result = await conn.execute<Row>(
-          statement,
-          parameters as oracledb.BindParameters,
-          {
+        const result = await conn
+          .execute<Row>(statement, parameters as oracledb.BindParameters, {
             outFormat: oracledb.OUT_FORMAT_OBJECT,
             // Auto-commit modunda her ifade kendi başına kalıcı olur (diğer
             // veritabanlarıyla tutarlı); manual transaction'da commit beklenir.
             autoCommit: !session,
             // Fazlası veritabanından hiç alınmaz.
             maxRows: options.maxRows + 1,
-          },
-        );
+          })
+          .catch((error: unknown) => {
+            // Hata konumu (offset) bu ifadeye göredir.
+            if (error && typeof error === 'object') Object.assign(error, { statement });
+            throw error;
+          });
 
         if (result.metaData) {
           const allRows = result.rows ?? [];

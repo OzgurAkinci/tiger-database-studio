@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -24,11 +24,15 @@ import type {
 import { isDirty, type QueryTab } from '../hooks/useWorkspaceTabs';
 import { databases } from '../lib/databases';
 import { connectionSafety } from '../lib/environments';
+import { lineAndColumn } from '../lib/errorLocation';
+import { DEFAULT_LAYOUT, setLayout, useLayoutSizes } from '../lib/layout';
+import { guessTableName } from '../lib/resultFormats';
 import type { TableReference } from '../lib/tableReference';
 import ExplainPlanView from './ExplainPlanView';
 import ExportMenu from './ExportMenu';
+import ResizeHandle from './ResizeHandle';
 import ResultGrid from './ResultGrid';
-import SqlEditor, { type CursorPosition } from './SqlEditor';
+import SqlEditor, { type CursorPosition, type SqlEditorHandle } from './SqlEditor';
 
 interface QueryTabViewProps {
   tab: QueryTab;
@@ -39,7 +43,8 @@ interface QueryTabViewProps {
   schemasLoading: boolean;
   onLoadSchemas: () => void;
   onChange: (patch: Partial<QueryTab>) => void;
-  onRun: (sql?: string) => void;
+  /** sql verilmezse tüm editör çalışır; offset: sql'in editördeki başlangıcı. */
+  onRun: (sql?: string, offset?: number) => void;
   onExplain: (sql?: string) => void;
   onCancel: () => void;
   onSave: () => void;
@@ -92,9 +97,32 @@ export default function QueryTabView({
   );
 
   const handleEditorRun = useCallback(
-    (selected: string | null) => onRun(selected ?? undefined),
+    (selected: string | null, offset?: number) => onRun(selected ?? undefined, offset),
     [onRun],
   );
+
+  // Düğmeler de editördeki seçimi çalıştırır (seçim yoksa tüm editör).
+  const editorRef = useRef<SqlEditorHandle>(null);
+  // Editör ile sonuçlar arasındaki ayraç (oran tüm sekmelerde ortak).
+  const { resultsRatio } = useLayoutSizes();
+  const splitRef = useRef<HTMLDivElement>(null);
+  const resizeResults = (clientY: number) => {
+    const box = splitRef.current?.getBoundingClientRect();
+    if (box && box.height > 0) setLayout({ resultsRatio: (box.bottom - clientY) / box.height });
+  };
+  const [hasSelection, setHasSelection] = useState(false);
+  const handleCursorChange = useCallback(
+    (position: CursorPosition) => {
+      setHasSelection(Boolean(position.selected));
+      onCursorChange(position);
+    },
+    [onCursorChange],
+  );
+  const runFromButton = () => {
+    const selection = editorRef.current?.selection();
+    onRun(selection?.text, selection?.from);
+  };
+  const explainFromButton = () => onExplain(editorRef.current?.selection()?.text);
 
   const handleEditorExplain = useCallback(
     (selected: string | null) => onExplain(selected ?? undefined),
@@ -103,6 +131,8 @@ export default function QueryTabView({
 
   const canCancel = connection ? databases[connection.type].supports.cancel : true;
   const canExplain = connection ? databases[connection.type].supports.explain : true;
+  // INSERT kopyası / dışa aktarma için sonucun geldiği tablo (basit sorgularda).
+  const resultTable = useMemo(() => guessTableName(tab.lastRunSql), [tab.lastRunSql]);
   const canTransact = connection ? databases[connection.type].supports.transactions : true;
 
   const tx = tab.manualCommit ? tab.tx : null;
@@ -268,17 +298,18 @@ export default function QueryTabView({
           ) : (
             <button
               type="button"
-              onClick={() => onRun()}
-              className="flex items-center gap-2 px-3 py-1.5 rounded bg-blue-600 hover:bg-blue-500 text-[white] text-xs font-medium"
+              onClick={runFromButton}
+              title="Run the selected SQL, or the whole editor when nothing is selected"
+              className="flex items-center gap-2 whitespace-nowrap px-3 py-1.5 rounded bg-blue-600 hover:bg-blue-500 text-[white] text-xs font-medium"
             >
               <Play size={13} fill="currentColor" />
-              Run
+              {hasSelection ? 'Run Selection' : 'Run'}
             </button>
           )}
 
           <button
             type="button"
-            onClick={() => onExplain()}
+            onClick={explainFromButton}
             disabled={tab.explaining || !canExplain}
             title={
               canExplain
@@ -318,8 +349,9 @@ export default function QueryTabView({
         </div>
       </div>
 
+      <div ref={splitRef} className="flex min-h-0 flex-1 flex-col">
       {/* SQL editor */}
-      <section className="flex-1 min-h-[180px] min-w-0 flex bg-(--c-111318)">
+      <section className="flex-1 min-h-[60px] min-w-0 flex bg-(--c-111318)">
         <SqlEditor
           value={tab.sql}
           onChange={handleSqlChange}
@@ -331,12 +363,28 @@ export default function QueryTabView({
           onExplain={handleEditorExplain}
           onSave={onSave}
           onOpenTable={onOpenTable}
-          onCursorChange={onCursorChange}
+          onCursorChange={handleCursorChange}
+          editorRef={editorRef}
+          errorRange={tab.errorRange}
         />
       </section>
 
+      <ResizeHandle
+        orientation="horizontal"
+        label="Resize results"
+        onResize={resizeResults}
+        onStep={(delta) => {
+          const height = splitRef.current?.getBoundingClientRect().height ?? 0;
+          if (height > 0) setLayout({ resultsRatio: resultsRatio - delta / height });
+        }}
+        onReset={() => setLayout({ resultsRatio: DEFAULT_LAYOUT.resultsRatio })}
+      />
+
       {/* Results */}
-      <section className="h-[42%] min-h-[220px] flex flex-col border-t border-(--c-303541) bg-(--c-151820)">
+      <section
+        style={{ height: `${resultsRatio * 100}%` }}
+        className="min-h-[96px] flex flex-col border-t border-(--c-303541) bg-(--c-151820)"
+      >
         <div className="h-11 shrink-0 flex items-center justify-between px-4 border-b border-(--c-292d36)">
           <div className="flex items-center h-full gap-5">
             {(
@@ -381,6 +429,8 @@ export default function QueryTabView({
               columns={result?.columns ?? []}
               rows={result?.rows ?? []}
               disabled={!result || result.columns.length === 0}
+              tableName={resultTable}
+              databaseType={connection?.type ?? null}
             />
           </div>
         </div>
@@ -415,7 +465,13 @@ export default function QueryTabView({
             )}
 
             {result && result.columns.length > 0 ? (
-              <ResultGrid columns={result.columns} rows={result.rows} />
+              <ResultGrid
+                columns={result.columns}
+                rows={result.rows}
+                searchable
+                tableName={resultTable}
+                databaseType={connection?.type ?? null}
+              />
             ) : result ? (
               <div className="p-6 text-center">
                 <CheckCircle2
@@ -455,6 +511,18 @@ export default function QueryTabView({
               <div className="text-red-400 whitespace-pre-wrap">
                 <div className="mb-2 font-semibold">Query execution failed</div>
                 {tab.error}
+                {tab.errorRange && (
+                  <button
+                    type="button"
+                    onClick={() => editorRef.current?.reveal(tab.errorRange!.from, tab.errorRange!.to)}
+                    className="mt-3 block rounded border border-red-500/30 px-2 py-1 text-[11px] text-red-300 hover:bg-red-500/10"
+                  >
+                    {(() => {
+                      const { line, column } = lineAndColumn(tab.sql, tab.errorRange.from);
+                      return `Show in editor · line ${line}, column ${column}`;
+                    })()}
+                  </button>
+                )}
               </div>
             ) : result ? (
               <div className="text-emerald-400">
@@ -526,6 +594,7 @@ export default function QueryTabView({
           </span>
         </div>
       </section>
+      </div>
     </div>
   );
 }

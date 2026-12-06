@@ -42,6 +42,28 @@ veritabanı istemcisi (macOS ve Windows).
   (çift tık ya da Enter; Data Viewer'da çift tık/Enter/F2 düzenler, panel "Value" düğmesiyle açılır):
   JSON ve XML girintili, uzun metin satır kaydırmalı, ikili veri hex dökümüyle (PNG/JPEG/GIF/BMP/WEBP
   resimler önizlenir). İkili veriler tabloda ve dışa aktarmada `0x…` olarak gösterilir.
+  Sorgu sonuçlarında üstteki kutuyla (Ctrl+F) gelen satırlar içinde, sorgu yeniden çalışmadan
+  arama/filtre (tüm kolonlarda ya da seçilen kolonda, eşleşmeler vurgulanır). Sağ tık menüsü:
+  seçimi ya da seçili satırların tamamını CSV, JSON, Markdown tablosu veya SQL INSERT ifadeleri
+  olarak kopyalama, "bu değere göre filtrele". Kolonlar başlık kenarından sürüklenerek
+  genişletilip daraltılır (çift tık içeriğe göre sıfırlar). Dışa aktarma: CSV, Excel (.xlsx),
+  JSON, SQL INSERT, Markdown.
+- **Yerleşim:** Database Explorer'ın genişliği ve sorgu sekmesinde editör/sonuç ayrımı sürüklenerek
+  değiştirilir (çift tık varsayılana döner); boyutlar cihazda saklanır.
+- **Seçili SQL'i çalıştırma:** editörde seçim varsa Run düğmesi ("Run Selection") ve Explain yalnızca
+  seçimi çalıştırır.
+- **Parametreli sorgular:** `:ad` ya da `?` içeren sorgular çalıştırılırken değerler bir pencerede
+  sorulur (Auto / Text / Number / NULL / SQL ifadesi); son girilenler hatırlanır. Değerler SQL'e
+  literal olarak yerleştirilir. Metin, yorum ve tırnaklı adlardaki, `::` dönüşümlerindeki ve
+  prosedür/tetikleyici gövdelerindeki işaretler parametre sayılmaz; PostgreSQL'de `?` (JSON
+  operatörü) kullanılmaz. Ayarlar → Execution'dan kapatılabilir.
+- **Hata konumu:** veritabanı hatanın yerini bildirirse (PostgreSQL konum, Oracle offset, SQL Server
+  ve MySQL satır, SQLite "near" metni) editörde altı çizilir; Messages'taki düğme oraya götürür.
+- **Snippet'ler:** tetikleyici + Tab (ya da öneri listesi), ör. `sel` → `SELECT * FROM `. Hazır
+  snippet'ler düzenlenebilir, yenileri Ayarlar → Snippets'tan eklenir; `${ad}` alanları Tab ile
+  doldurulur.
+- **Kısayollar:** Ayarlar → Shortcuts'ta çalıştırma, EXPLAIN, biçimlendirme, kaydetme, sekme ve
+  pencere komutları ile sonuçta arama için tuşlar değiştirilir ya da kaldırılır; çakışmalar uyarılır.
 - **Manuel transaction:** sorgu sekmesinde Auto / Manual geçişi. Manual modda sorgular sekmeye
   ayrılmış, auto-commit'i kapalı bir bağlantıda çalışır; değişiklikler Commit'e basılana kadar diğer
   oturumlara görünmez, Rollback geri alır. Bekleyen değişiklik sayısı araç çubuğunda, durum

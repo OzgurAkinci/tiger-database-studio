@@ -254,6 +254,17 @@ export interface QueryResult {
   statementCount: number | null;
 }
 
+/**
+ * Veritabanı hatasının SQL içindeki konumu (hata gövdesinde `errorPosition`).
+ * offset: gönderilen metinde 0 tabanlı karakter; line: 1 tabanlı satır;
+ * near: hatanın yakınındaki metin.
+ */
+export interface ErrorPosition {
+  offset?: number;
+  line?: number;
+  near?: string;
+}
+
 export interface ExecuteQueryResponse extends QueryResult {
   success: boolean;
   connectionId: string;

@@ -39,6 +39,8 @@ import SaveQueryDialog from './components/SaveQueryDialog';
 import SettingsDialog from './components/SettingsDialog';
 import type { CursorPosition } from './components/SqlEditor';
 import TableTabView from './components/TableTabView';
+import ParametersDialog from './components/ParametersDialog';
+import ResizeHandle from './components/ResizeHandle';
 import TabsBar from './components/TabsBar';
 import TransactionPromptDialog, {
   type TransactionChoice,
@@ -49,6 +51,9 @@ import { useDrivers } from './hooks/useDrivers';
 import { useExplorer } from './hooks/useExplorer';
 import { SettingsContext, useApplyAppearance, useSettings } from './hooks/useSettings';
 import { databases } from './lib/databases';
+import { DEFAULT_LAYOUT, setLayout, useLayoutSizes } from './lib/layout';
+import { shortcutFor, type CommandId } from './lib/shortcuts';
+import type { ParameterValue, QueryParameter } from './lib/queryParameters';
 import { connectionSafety } from './lib/environments';
 import { formatShortcut, useMenuShortcuts, type MenuDefinition } from './lib/menu';
 import { resolveTableReference, type TableReference } from './lib/tableReference';
@@ -86,7 +91,16 @@ function App() {
   const connections = useConnections();
   const jdbcDrivers = useDrivers();
   const explorer = useExplorer();
+  // Parametreli sorgu: değerler pencerede sorulur.
+  const [parameterPrompt, setParameterPrompt] = useState<{
+    parameters: QueryParameter[];
+    databaseType: DatabaseType | null;
+    resolve: (values: Record<string, ParameterValue> | null) => void;
+  } | null>(null);
+
   const workspace = useWorkspaceTabs(settings, {
+    promptParameters: (parameters, databaseType) =>
+      new Promise((resolve) => setParameterPrompt({ parameters, databaseType, resolve })),
     databaseTypeOf: (id) => connections.connections.find((item) => item.id === id)?.type ?? null,
     environmentOf: (id) =>
       connectionSafety(connections.connections.find((item) => item.id === id)).info,
@@ -148,7 +162,12 @@ function App() {
     refreshTransactions();
   }, [connections.connections, refreshTransactions]);
 
+  /** Ayarlardaki kısayol ('' = kapalı → menüde gösterilmez). */
+  const key = (id: CommandId) => shortcutFor(id, settings.shortcuts) || undefined;
+
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const layout = useLayoutSizes();
+  const sidebarRef = useRef<HTMLElement>(null);
   const [search, setSearch] = useState('');
   const [connectionDialog, setConnectionDialog] =
     useState<ConnectionDialogState>(null);
@@ -441,16 +460,16 @@ function App() {
       {
         label: 'File',
         items: [
-          { label: 'New Query', shortcut: 'Ctrl+T', global: true, onSelect: () => newQueryTab() },
+          { label: 'New Query', shortcut: key('newQuery'), global: true, onSelect: () => newQueryTab() },
           {
             label: 'New Connection…',
-            shortcut: 'Ctrl+Shift+N',
+            shortcut: key('newConnection'),
             global: true,
             onSelect: () => setConnectionDialog({ mode: 'create' }),
           },
           {
             label: 'New Collection…',
-            shortcut: 'Ctrl+Shift+G',
+            shortcut: key('newCollection'),
             global: true,
             onSelect: () => setCollectionDialog({ mode: 'create' }),
           },
@@ -461,7 +480,7 @@ function App() {
           { separator: true },
           {
             label: 'Save Query',
-            shortcut: 'Ctrl+S',
+            shortcut: key('saveQuery'),
             disabled: activeTab?.kind !== 'query',
             onSelect: () => {
               if (activeTab?.kind === 'query') void saveQuery(activeTab);
@@ -469,7 +488,7 @@ function App() {
           },
           {
             label: 'Close Tab',
-            shortcut: 'Ctrl+W',
+            shortcut: key('closeTab'),
             global: true,
             disabled: !activeTab,
             onSelect: () => {
@@ -479,7 +498,7 @@ function App() {
           { separator: true },
           {
             label: 'Settings…',
-            shortcut: 'Ctrl+,',
+            shortcut: key('settings'),
             global: true,
             onSelect: () => setSettingsOpen(true),
           },
@@ -505,14 +524,14 @@ function App() {
         items: [
           {
             label: 'Sidebar',
-            shortcut: 'Ctrl+B',
+            shortcut: key('toggleSidebar'),
             global: true,
             checked: sidebarOpen,
             onSelect: () => setSidebarOpen((open) => !open),
           },
           {
             label: 'Query History & Saved',
-            shortcut: 'Ctrl+H',
+            shortcut: key('queryHistory'),
             global: true,
             onSelect: () => setQueriesPanel('history'),
           },
@@ -635,7 +654,11 @@ function App() {
       <div className="flex flex-1 min-h-0">
         {/* Sidebar */}
         {sidebarOpen && (
-          <aside className="w-[280px] shrink-0 border-r border-(--c-292d36) bg-(--c-171a21) flex flex-col">
+          <aside
+            ref={sidebarRef}
+            style={{ width: layout.sidebarWidth }}
+            className="shrink-0 border-r border-(--c-292d36) bg-(--c-171a21) flex flex-col"
+          >
             <div className="p-4 flex items-center justify-between">
               <span className="text-[11px] font-semibold uppercase tracking-widest text-gray-500">
                 Database Explorer
@@ -783,6 +806,19 @@ function App() {
           </aside>
         )}
 
+        {sidebarOpen && (
+          <ResizeHandle
+            orientation="vertical"
+            label="Resize Database Explorer"
+            onResize={(x) => {
+              const left = sidebarRef.current?.getBoundingClientRect().left ?? 0;
+              setLayout({ sidebarWidth: x - left });
+            }}
+            onStep={(delta) => setLayout({ sidebarWidth: layout.sidebarWidth + delta })}
+            onReset={() => setLayout({ sidebarWidth: DEFAULT_LAYOUT.sidebarWidth })}
+          />
+        )}
+
         {/* Main workspace */}
         <main className="flex-1 min-w-0 flex flex-col">
           <TabsBar
@@ -820,7 +856,7 @@ function App() {
                       if (tab.connectionId) void explorer.loadSchemas(tab.connectionId);
                     }}
                     onChange={(patch) => workspace.updateQueryTab(tab.id, patch)}
-                    onRun={(sql) => void workspace.runQuery(tab.id, sql)}
+                    onRun={(sql, offset) => void workspace.runQuery(tab.id, sql, offset)}
                     onExplain={(sql) => void workspace.explainQuery(tab.id, sql)}
                     onCancel={() => void workspace.cancelQuery(tab.id)}
                     onSave={() => void saveQuery(tab)}
@@ -1028,6 +1064,21 @@ function App() {
           initialName={saveDialogTab.title.replace(/\.sql$/, '')}
           onClose={() => setSaveDialogTabId(null)}
           onSave={saveQueryAs}
+        />
+      )}
+
+      {parameterPrompt && (
+        <ParametersDialog
+          parameters={parameterPrompt.parameters}
+          databaseType={parameterPrompt.databaseType}
+          onSubmit={(values) => {
+            parameterPrompt.resolve(values);
+            setParameterPrompt(null);
+          }}
+          onCancel={() => {
+            parameterPrompt.resolve(null);
+            setParameterPrompt(null);
+          }}
         />
       )}
 

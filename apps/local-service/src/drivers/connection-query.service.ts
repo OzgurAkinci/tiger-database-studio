@@ -6,6 +6,7 @@ import { QueryHistoryService } from '../queries/query-history.service';
 import { ConnectionContextService } from './connection-context.service';
 import { DEFAULT_QUERY_OPTIONS, QueryOptions } from './database-driver.interface';
 import { ExecuteQueryDto } from './dto/execute-query.dto';
+import { errorPosition } from './error-position';
 import { assertReadOnlySql } from './read-only';
 import { RunningQueriesService } from './running-queries.service';
 import { TransactionSessionsService } from './transaction-sessions.service';
@@ -114,7 +115,14 @@ export class ConnectionQueryService {
       );
 
       // Veritabanından gelen SQL hataları kullanıcı hatasıdır; 500 değil 400 dön.
-      throw new BadRequestException(message);
+      // Konum biliniyorsa editörde işaretlenmek üzere eklenir.
+      const position = handle?.cancelRequested ? null : errorPosition(error, dto.sql);
+      throw new BadRequestException({
+        statusCode: 400,
+        error: 'Bad Request',
+        message,
+        ...(position && { errorPosition: position }),
+      });
     } finally {
       handle?.finish();
     }

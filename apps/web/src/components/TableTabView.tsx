@@ -264,6 +264,7 @@ export default function TableTabView({
               columns={columns}
               defaultPageSize={defaultPageSize}
               canEdit={canEdit && !loading}
+              databaseType={type ?? null}
             />
           </div>
         )}

@@ -1,13 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import { Download } from '../icons';
 
-import { downloadResult, type ExportFormat } from '../lib/export';
+import type { DatabaseType } from '@tukaka/contracts';
+
+import { downloadResult, EXPORT_FORMATS, type ExportFormat } from '../lib/export';
 
 interface ExportMenuProps {
   fileBaseName: string;
   columns: string[];
   rows: Record<string, unknown>[];
   disabled?: boolean;
+  /** SQL INSERT export: table name. */
+  tableName?: string | null;
+  databaseType?: DatabaseType | null;
 }
 
 export default function ExportMenu({
@@ -15,6 +20,8 @@ export default function ExportMenu({
   columns,
   rows,
   disabled,
+  tableName,
+  databaseType,
 }: ExportMenuProps) {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -33,7 +40,7 @@ export default function ExportMenu({
   }, [open]);
 
   const exportAs = (format: ExportFormat) => {
-    downloadResult(fileBaseName, format, columns, rows);
+    downloadResult(fileBaseName, format, columns, rows, { tableName, databaseType });
     setOpen(false);
   };
 
@@ -54,14 +61,14 @@ export default function ExportMenu({
           <div className="px-3 py-1.5 text-[10px] uppercase tracking-wider text-gray-500">
             Export {rows.length} rows
           </div>
-          {(['csv', 'json'] as const).map((format) => (
+          {EXPORT_FORMATS.map(({ format, label }) => (
             <button
               key={format}
               type="button"
               onClick={() => exportAs(format)}
               className="block w-full px-3 py-2 text-left text-xs text-gray-300 hover:bg-(--c-292e39)"
             >
-              {format === 'csv' ? 'CSV (.csv)' : 'JSON (.json)'}
+              {label}
             </button>
           ))}
         </div>

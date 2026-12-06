@@ -16,6 +16,7 @@ import {
 } from '../icons';
 import type {
   DatabaseColumn,
+  DatabaseType,
   FilterOperator,
   TableDataResponse,
   TableFilter,
@@ -38,6 +39,8 @@ interface TableDataViewerProps {
   defaultPageSize: number;
   /** Satır ekleme/düzenleme/silme açık mı (tablo + destekleyen veritabanı). */
   canEdit: boolean;
+  /** For "copy as INSERT" identifier quoting. */
+  databaseType?: DatabaseType | null;
 }
 
 const operators: Array<[FilterOperator, string]> = [
@@ -74,6 +77,7 @@ export default function TableDataViewer({
   columns,
   defaultPageSize,
   canEdit,
+  databaseType = null,
 }: TableDataViewerProps) {
   const [pageSize, setPageSize] = useState(defaultPageSize);
   const [offset, setOffset] = useState(0);
@@ -317,6 +321,8 @@ export default function TableDataViewer({
               columns={data?.columns ?? []}
               rows={rows}
               disabled={rows.length === 0}
+              tableName={`${schema}.${table}`}
+              databaseType={databaseType}
             />
           </div>
         </div>
@@ -502,6 +508,8 @@ export default function TableDataViewer({
                 })()
               }
               primaryKey={primaryKey}
+              tableName={`${schema}.${table}`}
+              databaseType={databaseType}
               {...(canEdit && {
                 getRowState: editing.getRowState,
                 isCellChanged: editing.isCellChanged,

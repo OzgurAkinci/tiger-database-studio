@@ -7,9 +7,17 @@ import type {
   SavedQuery,
 } from '@tukaka/contracts';
 
-import { errorMessage } from '../api/client';
+import { ApiError, errorMessage } from '../api/client';
 import { connectionsApi } from '../api/connections';
 import { queriesApi } from '../api/queries';
+import type { EditorErrorRange } from '../components/SqlEditor';
+import { locateError } from '../lib/errorLocation';
+import {
+  findParameters,
+  substituteParameters,
+  type ParameterValue,
+  type QueryParameter,
+} from '../lib/queryParameters';
 import { findDangerousStatements } from '../lib/sqlSafety';
 import { ENVIRONMENTS, type EnvironmentInfo } from '../lib/environments';
 import { readStorage, writeStorage } from '../lib/storage';
@@ -43,6 +51,8 @@ export interface QueryTab {
   explaining: boolean;
   plan: ExplainResponse | null;
   planError: string | null;
+  /** Son hatanın editördeki konumu (veritabanı bildirdiyse). */
+  errorRange: EditorErrorRange | null;
   /** Manual commit: sorgular ayrılmış oturumda çalışır, commit edilene kadar kalıcı olmaz. */
   manualCommit: boolean;
   /** Manual modun servis tarafındaki oturum kimliği (ilk çalıştırmada oluşur). */
@@ -118,6 +128,7 @@ function createQueryTab(
     explaining: false,
     plan: null,
     planError: null,
+    errorRange: null,
     manualCommit: false,
     txSessionId: null,
     tx: null,
@@ -225,6 +236,13 @@ interface WorkspaceOptions {
   environmentOf?: (connectionId: string) => EnvironmentInfo | null;
   /** Bağlantı manual transaction destekliyor mu (ClickHouse desteklemez)? */
   supportsTransactions?: (connectionId: string) => boolean;
+  /**
+   * Sorgudaki parametrelerin değerlerini sorar; vazgeçilirse null.
+   */
+  promptParameters?: (
+    parameters: QueryParameter[],
+    databaseType: DatabaseType | null,
+  ) => Promise<Record<string, ParameterValue> | null>;
 }
 
 /** Riskli ifadeler için kullanıcı onayı (Settings → Execution). */
@@ -251,11 +269,13 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
   const databaseTypeOf = useRef(options.databaseTypeOf);
   const environmentOf = useRef(options.environmentOf);
   const supportsTransactions = useRef(options.supportsTransactions);
+  const promptParameters = useRef(options.promptParameters);
   const transactionMode = useRef(settings.transactionMode);
   useLayoutEffect(() => {
     databaseTypeOf.current = options.databaseTypeOf;
     environmentOf.current = options.environmentOf;
     supportsTransactions.current = options.supportsTransactions;
+    promptParameters.current = options.promptParameters;
     transactionMode.current = settings.transactionMode;
   });
 
@@ -425,15 +445,53 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
     );
   }, []);
 
+  const queryTab = (tabId: string) =>
+    tabsRef.current.find((item): item is QueryTab => item.id === tabId && item.kind === 'query');
+
+  /** Parametre penceresi açıkken aynı sekmede ikinci çalıştırma başlamasın. */
+  const preparing = useRef(new Set<string>());
+
+  /**
+   * Parametreleri sorar ve değerleri yerleştirir. Vazgeçilirse null;
+   * geçersiz değerde hata fırlatır. toOriginal: gönderilen SQL'deki konumu
+   * kullanıcının yazdığı SQL'e çevirir.
+   */
+  const prepareSql = useCallback(
+    async (connectionId: string, sql: string) => {
+      const identity = { sql, toOriginal: (offset: number) => offset };
+      if (!settings.queryParameters || !promptParameters.current) return identity;
+
+      const type = databaseTypeOf.current?.(connectionId) ?? null;
+      const parameters = findParameters(sql, type);
+      if (parameters.length === 0) return identity;
+
+      const values = await promptParameters.current(parameters, type);
+      if (!values) return null;
+
+      const substituted = substituteParameters(sql, parameters, values, type);
+      return { sql: substituted.sql, toOriginal: substituted.originalOffset };
+    },
+    [settings.queryParameters],
+  );
+
+  /**
+   * sqlOverride: çalışacak metin (ör. seçim); offset: bu metnin editördeki
+   * başlangıcı. Metin editörden geliyorsa hata konumu editörde işaretlenir.
+   */
   const runQuery = useCallback(
-    async (tabId: string, sqlOverride?: string) => {
+    async (tabId: string, sqlOverride?: string, offset?: number) => {
       const tab = tabsRef.current.find(
         (item): item is QueryTab => item.id === tabId && item.kind === 'query',
       );
 
-      if (!tab || tab.running) return;
+      if (!tab || tab.running || preparing.current.has(tabId)) return;
 
-      const sql = (sqlOverride ?? tab.sql).trim();
+      const raw = sqlOverride ?? tab.sql;
+      const written = raw.trim();
+      // Hata konumu yalnızca editördeki metne karşılık geliyorsa işaretlenir.
+      const fromEditor = sqlOverride === undefined || offset !== undefined;
+      const editorStart = (offset ?? 0) + (raw.length - raw.trimStart().length);
+      const editorText = tab.sql;
 
       if (!tab.connectionId) {
         updateQueryTab(tabId, {
@@ -445,15 +503,39 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
         return;
       }
 
-      if (!sql) {
+      if (!written) {
         updateQueryTab(tabId, {
           error: 'SQL query cannot be empty.',
           result: null,
           notice: null,
+          errorRange: null,
           panel: 'messages',
         });
         return;
       }
+
+      let prepared: Awaited<ReturnType<typeof prepareSql>>;
+      preparing.current.add(tabId);
+      try {
+        prepared = await prepareSql(tab.connectionId, written);
+      } catch (error) {
+        updateQueryTab(tabId, {
+          error: errorMessage(error, 'Invalid parameter value.'),
+          result: null,
+          notice: null,
+          errorRange: null,
+          panel: 'messages',
+        });
+        return;
+      } finally {
+        preparing.current.delete(tabId);
+      }
+
+      if (!prepared) {
+        updateQueryTab(tabId, { notice: 'Query was not run.', error: null, panel: 'messages' });
+        return;
+      }
+      const sql = prepared.sql;
 
       const environment = environmentOf.current?.(tab.connectionId) ?? null;
       const production = environment === ENVIRONMENTS.production;
@@ -480,6 +562,7 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
         lastRunSql: sql,
         error: null,
         notice: null,
+        errorRange: null,
         ...(sessionId && { txSessionId: sessionId }),
       });
 
@@ -500,9 +583,21 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
           ...(result.transaction && { tx: result.transaction }),
         });
       } catch (error) {
+        // Veritabanı hata konumunu bildirdiyse editörde işaretlenir.
+        const position = error instanceof ApiError ? error.details.errorPosition : undefined;
+        const located = position && typeof position === 'object' ? locateError(sql, position) : null;
+        const current = queryTab(tabId);
+        let errorRange: EditorErrorRange | null = null;
+        if (located && fromEditor && current?.sql === editorText) {
+          const from = prepared.toOriginal(located.from);
+          const to = Math.max(from + 1, prepared.toOriginal(located.to));
+          errorRange = { from: editorStart + from, to: editorStart + to };
+        }
+
         updateQueryTab(tabId, {
           result: null,
           error: errorMessage(error, 'Query execution failed.'),
+          errorRange,
           panel: 'messages',
         });
 
@@ -517,7 +612,13 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
         updateQueryTab(tabId, { running: false, queryId: null });
       }
     },
-    [settings.confirmDangerousQueries, settings.maxRows, settings.timeoutSeconds, updateQueryTab],
+    [
+      prepareSql,
+      settings.confirmDangerousQueries,
+      settings.maxRows,
+      settings.timeoutSeconds,
+      updateQueryTab,
+    ],
   );
 
   /** Sorgunun tahmini planını getirir (sorgu çalıştırılmaz). */
@@ -542,10 +643,23 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
         return;
       }
 
+      let prepared: Awaited<ReturnType<typeof prepareSql>>;
+      try {
+        prepared = await prepareSql(tab.connectionId, sql);
+      } catch (error) {
+        updateQueryTab(tabId, {
+          panel: 'plan',
+          plan: null,
+          planError: errorMessage(error, 'Invalid parameter value.'),
+        });
+        return;
+      }
+      if (!prepared) return;
+
       updateQueryTab(tabId, { explaining: true, panel: 'plan', planError: null });
 
       try {
-        const plan = await connectionsApi.explain(tab.connectionId, sql, tab.schema);
+        const plan = await connectionsApi.explain(tab.connectionId, prepared.sql, tab.schema);
         updateQueryTab(tabId, { plan, planError: null });
       } catch (error) {
         updateQueryTab(tabId, {
@@ -556,7 +670,7 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
         updateQueryTab(tabId, { explaining: false });
       }
     },
-    [updateQueryTab],
+    [prepareSql, updateQueryTab],
   );
 
   const cancelQuery = useCallback(
@@ -579,9 +693,6 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
     },
     [updateQueryTab],
   );
-
-  const queryTab = (tabId: string) =>
-    tabsRef.current.find((item): item is QueryTab => item.id === tabId && item.kind === 'query');
 
   /** Manual transaction'ı commit eder ya da geri alır; oturum açık kalır. */
   const finishTransaction = useCallback(

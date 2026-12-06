@@ -10,24 +10,36 @@ const API_BASE_URL =
 /**
  * NestJS hata gövdesinden ({ message, error, statusCode }) okunabilir mesaj çıkarır.
  */
-async function readErrorMessage(response: Response): Promise<string> {
+async function readError(response: Response): Promise<ApiError> {
   const body = await response.text();
 
   try {
-    const parsed = JSON.parse(body) as { message?: unknown };
+    const parsed = JSON.parse(body) as { message?: unknown } & Record<string, unknown>;
 
     if (Array.isArray(parsed.message)) {
-      return parsed.message.join('\n');
+      return new ApiError(parsed.message.join('\n'), response.status, parsed);
     }
 
     if (typeof parsed.message === 'string' && parsed.message) {
-      return parsed.message;
+      return new ApiError(parsed.message, response.status, parsed);
     }
   } catch {
     // JSON değil; ham metni kullan.
   }
 
-  return body || `API error: ${response.status}`;
+  return new ApiError(body || `API error: ${response.status}`, response.status);
+}
+
+/** Servis hatası; `details` hata gövdesinin JSON'u (ör. errorPosition). */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly details: Record<string, unknown>;
+
+  constructor(message: string, status: number, details: Record<string, unknown> = {}) {
+    super(message);
+    this.status = status;
+    this.details = details;
+  }
 }
 
 function getSessionToken(): string | undefined {
@@ -56,7 +68,7 @@ export async function request<T>(
   });
 
   if (!response.ok) {
-    throw new Error(await readErrorMessage(response));
+    throw await readError(response);
   }
 
   if (response.status === 204) {
