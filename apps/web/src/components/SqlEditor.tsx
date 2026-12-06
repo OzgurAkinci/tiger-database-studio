@@ -51,6 +51,7 @@ import type { MenuEntry } from '../lib/menu';
 import type { EditorSettings, FormatSettings } from '../lib/settings';
 import { codeMirrorKey, shortcutFor, type ShortcutOverrides } from '../lib/shortcuts';
 import { findSnippet, snippetPreview, type Snippet } from '../lib/snippets';
+import { findParameters } from '../lib/queryParameters';
 import {
   connectionMetadata,
   sqlCompletionSource,
@@ -305,6 +306,41 @@ const tableLinkMark = Decoration.mark({ class: 'cm-table-link' });
 /**
  * Ctrl/Cmd basılıyken fare altındaki tablo adını bağlantı gibi gösterir.
  */
+const paramMark = Decoration.mark({ class: 'cm-sql-param' });
+
+/** Bu boyuttan büyük metinlerde parametreler vurgulanmaz (her tuşta tüm metin taranır). */
+const MAX_PARAM_SCAN = 200_000;
+
+function parameterDecorations(state: EditorState, databaseType: DatabaseType | null): DecorationSet {
+  const text = state.doc.toString();
+  if (text.length > MAX_PARAM_SCAN || !/[:?]/.test(text)) return Decoration.none;
+  const ranges = findParameters(text, databaseType)
+    .flatMap((parameter) => parameter.ranges)
+    .sort((a, b) => a.from - b.from)
+    .map((range) => paramMark.range(range.from, range.to));
+  return Decoration.set(ranges);
+}
+
+/**
+ * `:ad` ve `?` parametrelerini renklendirir; çalıştırırken değeri sorulacak
+ * olanlarla aynı kurallar (metin, yorum, `::` atlanır) kullanılır.
+ */
+function parameterHighlighter(databaseType: DatabaseType | null, enabled: boolean) {
+  if (!enabled) return [];
+  return ViewPlugin.fromClass(
+      class {
+        decorations: DecorationSet;
+        constructor(view: EditorView) {
+          this.decorations = parameterDecorations(view.state, databaseType);
+        }
+        update(update: ViewUpdate) {
+          if (update.docChanged) this.decorations = parameterDecorations(update.state, databaseType);
+        }
+      },
+      { decorations: (plugin) => plugin.decorations },
+    );
+}
+
 const tableLinkHover = ViewPlugin.fromClass(
   class {
     decorations: DecorationSet = Decoration.none;
@@ -442,8 +478,16 @@ function optionsExtension(options: EditorSettings) {
 
 /** Koyu temada oneDark sözdizimi renkleri, açıkta CodeMirror varsayılanları. */
 function themeExtension(theme: ResolvedTheme) {
-  const base = EditorView.theme(editorThemeSpec, { dark: theme === 'dark' });
-  return theme === 'dark' ? [oneDark, base] : [base];
+  const dark = theme === 'dark';
+  const base = EditorView.theme(
+    {
+      ...editorThemeSpec,
+      // Parametreler (:id, ?) sözdizimi renklerinden ayrışsın.
+      '.cm-sql-param': { color: dark ? '#e879f9' : '#a21caf', fontWeight: '600' },
+    },
+    { dark },
+  );
+  return dark ? [oneDark, base] : [base];
 }
 
 /** Sağ tık menüsü; açıldığı andaki seçime göre olay içinde oluşturulur. */
@@ -553,12 +597,14 @@ export default function SqlEditor({
   const languageCompartment = useRef(new Compartment());
   const themeCompartment = useRef(new Compartment());
   const optionsCompartment = useRef(new Compartment());
+  const paramsCompartment = useRef(new Compartment());
   const theme = useTheme();
   const {
     editor: editorOptions,
     fonts,
     format: formatOptions,
     snippets,
+    queryParameters,
     shortcuts: shortcutOverrides,
   } = useAppSettings();
   const keysCompartment = useRef(new Compartment());
@@ -718,6 +764,7 @@ export default function SqlEditor({
         ),
         themeCompartment.current.of(themeExtension(theme)),
         optionsCompartment.current.of(optionsExtension(editorOptions)),
+        paramsCompartment.current.of(parameterHighlighter(databaseType ?? null, queryParameters)),
         EditorView.domEventHandlers({
           contextmenu: (event, view) => {
             event.preventDefault();
@@ -772,6 +819,15 @@ export default function SqlEditor({
     // Editörün yaşam döngüsü bileşen yaşam döngüsüne bağlıdır.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Parametre vurgusu: bağlantı tipine (PostgreSQL'de ? yok) ve ayara göre.
+  useEffect(() => {
+    viewRef.current?.dispatch({
+      effects: paramsCompartment.current.reconfigure(
+        parameterHighlighter(databaseType ?? null, queryParameters),
+      ),
+    });
+  }, [databaseType, queryParameters]);
 
   // Son çalıştırmanın hata konumu.
   useEffect(() => {
