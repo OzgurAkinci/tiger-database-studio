@@ -115,6 +115,11 @@ export class DriverFactory implements OnModuleDestroy {
     return driver;
   }
 
+  /** Ids of connections with an open pool in any driver. */
+  openConnections(): string[] {
+    return [...new Set(this.uniqueDrivers().flatMap((driver) => driver.openConnections()))];
+  }
+
   async release(connectionId: string): Promise<void> {
     await Promise.all(
       this.uniqueDrivers().map((driver) =>

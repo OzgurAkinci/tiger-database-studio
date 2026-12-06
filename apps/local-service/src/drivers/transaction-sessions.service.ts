@@ -49,9 +49,7 @@ export class TransactionSessionsService implements OnModuleDestroy {
   constructor(connectionEvents: ConnectionEventsService) {
     // The connection changed or was deleted: open transactions are rolled back.
     this.subscription = connectionEvents.invalidated$.subscribe((connectionId) => {
-      for (const [id, entry] of this.sessions) {
-        if (entry.connectionId === connectionId) void this.close(id, 'connection changed');
-      }
+      void this.closeConnection(connectionId, 'connection changed');
     });
 
     this.sweeper = setInterval(() => this.sweep(), SWEEP_INTERVAL_MS);
@@ -262,6 +260,20 @@ export class TransactionSessionsService implements OnModuleDestroy {
       entry.writeCount += effect.writes;
       entry.pendingSince ??= new Date();
     }
+  }
+
+  /**
+   * Closes every session of a connection; uncommitted changes are rolled back.
+   * Returns the number of sessions that had pending changes.
+   */
+  async closeConnection(connectionId: string, reason: string): Promise<number> {
+    const entries = [...this.sessions].filter(
+      ([, entry]) => entry.connectionId === connectionId && !entry.closed,
+    );
+    const pending = entries.filter(([, entry]) => entry.writeCount > 0).length;
+
+    await Promise.all(entries.map(([id]) => this.close(id, reason)));
+    return pending;
   }
 
   private async close(sessionId: string, reason: string): Promise<void> {

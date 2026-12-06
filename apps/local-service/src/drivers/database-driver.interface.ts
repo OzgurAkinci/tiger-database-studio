@@ -305,6 +305,11 @@ export interface DatabaseDriver {
   ): Promise<void>;
 
   /**
+   * Ids of connections with an open pool / handle (may contain duplicates).
+   */
+  openConnections(): string[];
+
+  /**
    * Closes the pool / open handle of the connection.
    */
   release(connectionId: string): Promise<void>;

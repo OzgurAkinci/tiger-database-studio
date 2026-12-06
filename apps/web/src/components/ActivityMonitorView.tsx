@@ -20,6 +20,12 @@ interface ActivityMonitorViewProps {
   connection: ConnectionProfile | undefined;
   /** Whether the tab is visible: data refreshes only while visible. */
   active: boolean;
+  /**
+   * Set after a disconnect: no automatic requests, since each one would open
+   * the connection again. A manual refresh resumes.
+   */
+  paused?: boolean;
+  onResume?: () => void;
   onOpenSql: (sql: string) => void;
 }
 
@@ -47,7 +53,14 @@ const button =
   'flex items-center gap-1.5 rounded border border-(--c-343946) px-2 py-1 text-xs hover:bg-(--c-292e39) disabled:cursor-not-allowed disabled:opacity-40';
 
 /** Sessions, running queries and lock waits in the database. */
-export default function ActivityMonitorView({ connectionId, connection, active, onOpenSql }: ActivityMonitorViewProps) {
+export default function ActivityMonitorView({
+  connectionId,
+  connection,
+  active,
+  paused = false,
+  onResume,
+  onOpenSql,
+}: ActivityMonitorViewProps) {
   const [snapshot, setSnapshot] = useState<ActivitySnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -89,18 +102,24 @@ export default function ActivityMonitorView({ connectionId, connection, active, 
 
   // Refresh immediately when the tab opens or becomes visible again.
   useEffect(() => {
-    if (!active) return;
+    if (!active || paused) return;
     const timer = window.setTimeout(() => void refresh(), 0);
     return () => window.clearTimeout(timer);
-  }, [active, refresh]);
+  }, [active, paused, refresh]);
 
   useEffect(() => {
-    if (!active || interval === 0) return;
+    if (!active || paused || interval === 0) return;
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') void refresh();
     }, interval);
     return () => window.clearInterval(timer);
-  }, [active, interval, refresh]);
+  }, [active, paused, interval, refresh]);
+
+  const refreshNow = () => {
+    // Resuming re-runs the effects above, which refresh immediately.
+    if (paused) onResume?.();
+    else void refresh();
+  };
 
   const sessions = useMemo(() => snapshot?.sessions ?? [], [snapshot]);
   const blocking = useMemo(() => blockedSessions(sessions), [sessions]);
@@ -173,7 +192,7 @@ export default function ActivityMonitorView({ connectionId, connection, active, 
               ))}
             </select>
           </label>
-          <button type="button" className={button} onClick={() => void refresh()} disabled={loading} title="Refresh now">
+          <button type="button" className={button} onClick={refreshNow} disabled={loading} title="Refresh now">
             {loading ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />}
             Refresh
           </button>
@@ -198,6 +217,11 @@ export default function ActivityMonitorView({ connectionId, connection, active, 
         {updatedAt && <span className="ml-auto text-gray-500">Updated {updatedAt.toLocaleTimeString()}</span>}
       </div>
 
+      {paused && (
+        <div className="shrink-0 border-b border-(--c-292d36) px-4 py-1.5 text-amber-300">
+          Disconnected. Auto refresh is paused; press Refresh to reconnect.
+        </div>
+      )}
       {snapshot?.notice && <div className="shrink-0 border-b border-(--c-292d36) px-4 py-1.5 text-gray-400">{snapshot.notice}</div>}
       {error && <div className="shrink-0 border-b border-(--c-292d36) px-4 py-1.5 text-red-400">{error}</div>}
       {message && <div className="shrink-0 border-b border-(--c-292d36) px-4 py-1.5 text-emerald-400">{message}</div>}

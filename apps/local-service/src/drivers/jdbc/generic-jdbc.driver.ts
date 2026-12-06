@@ -478,6 +478,11 @@ export class GenericJdbcDriver implements DatabaseDriver {
     return affected;
   }
 
+  /** Connections with an open pool / handle. */
+  openConnections(): string[] {
+    return this.pools.openKeys();
+  }
+
   release(connectionId: string): Promise<void> {
     return this.pools.release(connectionId);
   }

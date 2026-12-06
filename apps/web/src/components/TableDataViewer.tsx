@@ -102,8 +102,11 @@ export default function TableDataViewer({
 
   // Foreign key relationships (for navigating to linked records).
   const [relations, setRelations] = useState<TableRelationsResponse | null>(null);
+  // Depends on whether navigation is available, not on the callback identity:
+  // parents pass a new function on every render, which would refetch each time.
+  const navigable = Boolean(onOpenRelated);
   useEffect(() => {
-    if (!onOpenRelated) return;
+    if (!navigable) return;
     let cancelled = false;
     connectionsApi.getTableRelations(connectionId, schema, table).then(
       (response) => {
@@ -115,7 +118,7 @@ export default function TableDataViewer({
     return () => {
       cancelled = true;
     };
-  }, [connectionId, schema, table, onOpenRelated]);
+  }, [connectionId, schema, table, navigable]);
   const keyOfColumn = useMemo(() => keysByColumn(relations?.outgoing ?? []), [relations]);
 
   const [reloadToken, setReloadToken] = useState(0);

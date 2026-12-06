@@ -156,6 +156,24 @@ export function useExplorer() {
     [expandedSchemas, loadSchemas, loadTables, loadRoutines],
   );
 
+  /** Collapses the connection and drops its loaded objects (e.g. after disconnecting). */
+  const collapseConnection = useCallback((connectionId: string) => {
+    const prefix = `${connectionId}::`;
+    const isOwn = (key: string) => key === connectionId || key.startsWith(prefix);
+    const drop = <T,>(previous: Record<string, T>) =>
+      Object.fromEntries(Object.entries(previous).filter(([key]) => !isOwn(key)));
+    const dropKeys = (previous: Set<string>) =>
+      new Set([...previous].filter((key) => !isOwn(key)));
+
+    setExpandedConnections(dropKeys);
+    setExpandedSchemas(dropKeys);
+    setSchemas(drop);
+    setTables(drop);
+    setRoutines(drop);
+    setLoading(drop);
+    setErrors(drop);
+  }, []);
+
   return {
     expandedConnections,
     expandedSchemas,
@@ -169,6 +187,7 @@ export function useExplorer() {
     toggleConnection,
     toggleSchema,
     refreshConnection,
+    collapseConnection,
   };
 }
 

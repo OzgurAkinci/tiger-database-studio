@@ -122,6 +122,68 @@ describe('Local service (e2e)', () => {
     await request(server).delete(`/connections/${id}`).set(auth).expect(200);
   });
 
+  it('disconnects (rolling back manual transactions) and reconnects', async () => {
+    const server = app.getHttpServer();
+    const auth = { Authorization: `Bearer ${TOKEN}` };
+
+    const sqliteFile = path.join(dataDirectory, 'lifecycle.sqlite');
+    fs.writeFileSync(sqliteFile, '');
+
+    const { body: connection } = await request(server)
+      .post('/connections')
+      .set(auth)
+      .send({ name: 'Lifecycle', type: 'sqlite', database: sqliteFile })
+      .expect(201);
+    const id = connection.id as string;
+    const openIds = async () =>
+      (await request(server).get('/system/connections').set(auth).expect(200)).body.open;
+
+    expect(await openIds()).not.toContain(id);
+
+    await request(server)
+      .post(`/connections/${id}/query`)
+      .set(auth)
+      .send({ sql: 'CREATE TABLE t (n INTEGER)' })
+      .expect(201);
+    expect(await openIds()).toContain(id);
+
+    // Uncommitted insert in a manual transaction session.
+    const sessionId = '33333333-3333-4333-8333-333333333333';
+    await request(server)
+      .post(`/connections/${id}/query`)
+      .set(auth)
+      .send({ sql: 'INSERT INTO t VALUES (1)', sessionId })
+      .expect(201);
+
+    const disconnected = await request(server)
+      .post(`/connections/${id}/disconnect`)
+      .set(auth)
+      .expect(201);
+    expect(disconnected.body).toEqual({ success: true, rolledBack: 1 });
+    expect(await openIds()).not.toContain(id);
+
+    const reconnected = await request(server)
+      .post(`/connections/${id}/reconnect`)
+      .set(auth)
+      .expect(201);
+    expect(reconnected.body).toMatchObject({ success: true, connectionId: id });
+    expect(await openIds()).toContain(id);
+
+    const count = await request(server)
+      .post(`/connections/${id}/query`)
+      .set(auth)
+      .send({ sql: 'SELECT COUNT(*) AS c FROM t' })
+      .expect(201);
+    expect(count.body.rows).toEqual([{ c: 0 }]);
+
+    await request(server)
+      .post('/connections/44444444-4444-4444-8444-444444444444/disconnect')
+      .set(auth)
+      .expect(404);
+
+    await request(server).delete(`/connections/${id}`).set(auth).expect(200);
+  });
+
   it('browses table data, completion, history and saved queries', async () => {
     const server = app.getHttpServer();
     const auth = { Authorization: `Bearer ${TOKEN}` };

@@ -31,6 +31,8 @@ export function connectionFingerprint(
 interface PoolEntry<TPool> {
   fingerprint: string;
   pool: Promise<TPool>;
+  /** Set once the pool has been created successfully. */
+  ready: boolean;
 }
 
 /**
@@ -62,18 +64,28 @@ export class PoolRegistry<TPool> {
     }
 
     const pool = create();
-    const entry: PoolEntry<TPool> = { fingerprint, pool };
+    const entry: PoolEntry<TPool> = { fingerprint, pool, ready: false };
 
     this.entries.set(connection.id, entry);
 
     // If the pool could not be created, drop the entry so the next request retries.
-    pool.catch(() => {
-      if (this.entries.get(connection.id) === entry) {
-        this.entries.delete(connection.id);
-      }
-    });
+    pool.then(
+      () => {
+        entry.ready = true;
+      },
+      () => {
+        if (this.entries.get(connection.id) === entry) {
+          this.entries.delete(connection.id);
+        }
+      },
+    );
 
     return pool;
+  }
+
+  /** Keys whose pool has been created and not yet released. */
+  openKeys(): string[] {
+    return [...this.entries].filter(([, entry]) => entry.ready).map(([key]) => key);
   }
 
   async release(connectionId: string): Promise<void> {

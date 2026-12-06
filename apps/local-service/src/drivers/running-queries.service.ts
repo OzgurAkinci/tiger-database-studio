@@ -107,6 +107,15 @@ export class RunningQueriesService {
     };
   }
 
+  /** Cancels every running query of a connection (e.g. before disconnecting). */
+  async cancelConnection(connectionId: string): Promise<void> {
+    await Promise.all(
+      [...this.running]
+        .filter(([, entry]) => entry.connectionId === connectionId)
+        .map(([queryId]) => this.cancel(queryId)),
+    );
+  }
+
   private async invoke(queryId: string, entry: RunningQuery): Promise<boolean> {
     try {
       await entry.cancel?.();

@@ -45,12 +45,16 @@ export interface DatabaseExplorerProps {
   connections: ConnectionProfile[];
   explorer: ExplorerState;
   testStatuses: Record<string, ConnectionTestStatus>;
+  /** Connections with an open pool in the local service. */
+  openConnections: ReadonlySet<string>;
   activeConnectionId: string | null;
   activeTable: ActiveTableRef | null;
   onNewQuery: (connectionId: string) => void;
   onEdit: (connection: ConnectionProfile) => void;
   onDelete: (connection: ConnectionProfile) => void;
   onTest: (connectionId: string) => void;
+  onDisconnect: (connection: ConnectionProfile) => void;
+  onReconnect: (connection: ConnectionProfile) => void;
   onRefresh: (connectionId: string) => void;
   onOpenTable: (
     connectionId: string,
@@ -80,12 +84,15 @@ export default function DatabaseExplorer({
   connections,
   explorer,
   testStatuses,
+  openConnections,
   activeConnectionId,
   activeTable,
   onNewQuery,
   onEdit,
   onDelete,
   onTest,
+  onDisconnect,
+  onReconnect,
   onRefresh,
   onOpenTable,
   onOpenErDiagram,
@@ -150,6 +157,17 @@ export default function DatabaseExplorer({
         disabled: testing,
         onSelect: () => onTest(connection.id),
       },
+      {
+        label: 'Reconnect',
+        disabled: testing,
+        onSelect: () => onReconnect(connection),
+      },
+      {
+        label: 'Disconnect',
+        disabled: testing || !openConnections.has(connection.id),
+        onSelect: () => onDisconnect(connection),
+      },
+      { separator: true },
       { label: 'Edit Connection…', onSelect: () => onEdit(connection) },
       ...(onMoveConnection
         ? ([
@@ -251,7 +269,15 @@ export default function DatabaseExplorer({
                 onDoubleClick={() => onNewQuery(connection.id)}
                 className="flex-1 min-w-0 flex items-center gap-2 px-1 py-2 text-left"
               >
-                <Database size={15} className={databases[connection.type]?.color ?? 'text-gray-400'} />
+                <span
+                  className="relative shrink-0"
+                  title={openConnections.has(connection.id) ? 'Connected' : 'Not connected'}
+                >
+                  <Database size={15} className={databases[connection.type]?.color ?? 'text-gray-400'} />
+                  {openConnections.has(connection.id) && (
+                    <span className="absolute -right-0.5 -bottom-0.5 size-1.5 rounded-full bg-emerald-400 ring-2 ring-(--c-171a21)" />
+                  )}
+                </span>
 
                 <div className="flex-1 min-w-0">
                   <span className="flex items-center gap-1.5 text-xs text-gray-300">

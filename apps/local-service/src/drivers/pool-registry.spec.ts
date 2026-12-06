@@ -73,6 +73,30 @@ describe('PoolRegistry', () => {
     });
   });
 
+  it('lists only created pools as open', async () => {
+    const registry = new PoolRegistry(close);
+    let resolvePending: (pool: { id: number }) => void = () => undefined;
+
+    await registry.get(makeProfile({ id: 'a' }), null, create);
+    const pending = registry.get(
+      makeProfile({ id: 'b' }),
+      null,
+      () => new Promise((resolve) => (resolvePending = resolve)),
+    );
+    await expect(
+      registry.get(makeProfile({ id: 'c' }), null, () => Promise.reject(new Error('boom'))),
+    ).rejects.toThrow('boom');
+
+    expect(registry.openKeys()).toEqual(['a']);
+
+    resolvePending({ id: 99 });
+    await pending;
+    expect(registry.openKeys()).toEqual(['a', 'b']);
+
+    await registry.release('a');
+    expect(registry.openKeys()).toEqual(['b']);
+  });
+
   it('closes pools on release and releaseAll', async () => {
     const registry = new PoolRegistry(close);
 

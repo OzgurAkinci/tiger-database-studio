@@ -483,6 +483,15 @@ export class ClickHouseDriver implements DatabaseDriver {
     throw new Error('ClickHouse does not support transactional row editing.');
   }
 
+  /** Connections with an open pool / handle. */
+  openConnections(): string[] {
+    return [
+      ...this.clients.openKeys(),
+      // Schema clients are keyed as `<connectionId>#<database>`.
+      ...this.schemaClients.openKeys().map((key) => key.slice(0, key.indexOf('#'))),
+    ];
+  }
+
   async release(connectionId: string): Promise<void> {
     await Promise.all([
       this.clients.release(connectionId),

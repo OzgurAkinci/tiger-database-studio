@@ -15,6 +15,7 @@ import type { ActivityAction, ScriptEvent } from '@tukaka/contracts';
 import type { Response } from 'express';
 
 import { ActivityService } from './activity.service';
+import { ConnectionLifecycleService } from './connection-lifecycle.service';
 import { ConnectionTestService } from './connection-test.service';
 import { ExecuteQueryDto } from './dto/execute-query.dto';
 import { ExecuteScriptDto } from './dto/execute-script.dto';
@@ -45,6 +46,7 @@ export class ConnectionTestController {
     private readonly scriptRunner: ScriptRunnerService,
     private readonly activity: ActivityService,
     private readonly transfer: TableTransferService,
+    private readonly lifecycle: ConnectionLifecycleService,
   ) {}
 
   /** Activity Monitor: sessions, queries and lock waits in the database. */
@@ -99,6 +101,18 @@ export class ConnectionTestController {
   @Post(':id/test')
   testConnection(@Param('id', ParseUUIDPipe) id: string) {
     return this.connectionTestService.testConnection(id);
+  }
+
+  /** Closes pools, tunnel and transaction sessions; the next request reconnects. */
+  @Post(':id/disconnect')
+  disconnect(@Param('id', ParseUUIDPipe) id: string) {
+    return this.lifecycle.disconnect(id);
+  }
+
+  /** Disconnects and opens a fresh, verified connection. */
+  @Post(':id/reconnect')
+  reconnect(@Param('id', ParseUUIDPipe) id: string) {
+    return this.lifecycle.reconnect(id);
   }
 
   @Post(':id/query')

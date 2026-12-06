@@ -221,11 +221,14 @@ export function useConnections() {
     [],
   );
 
-  const testConnection = useCallback(async (id: string) => {
+  /** Tests the connection; with `reconnect`, closes it first and opens a fresh one. */
+  const testConnection = useCallback(async (id: string, reconnect = false) => {
     setTestStatuses((previous) => ({ ...previous, [id]: { loading: true } }));
 
     try {
-      const result = await connectionsApi.testConnection(id);
+      const result = reconnect
+        ? await connectionsApi.reconnect(id)
+        : await connectionsApi.testConnection(id);
 
       setTestStatuses((previous) => ({
         ...previous,
@@ -241,10 +244,22 @@ export function useConnections() {
         [id]: {
           loading: false,
           success: false,
-          message: errorMessage(testError, 'Connection test failed.'),
+          message: errorMessage(
+            testError,
+            reconnect ? 'Reconnect failed.' : 'Connection test failed.',
+          ),
         },
       }));
     }
+  }, []);
+
+  const clearTestStatus = useCallback((id: string) => {
+    setTestStatuses((previous) => {
+      if (!(id in previous)) return previous;
+      const next = { ...previous };
+      delete next[id];
+      return next;
+    });
   }, []);
 
   /** Reloads connections from the server (e.g. driver_id changes when a driver is deleted). */
@@ -273,5 +288,6 @@ export function useConnections() {
     updateConnection,
     removeConnection,
     testConnection,
+    clearTestStatus,
   };
 }

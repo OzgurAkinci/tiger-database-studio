@@ -54,6 +54,7 @@ import { useCompletion } from './hooks/useCompletion';
 import { useConnections } from './hooks/useConnections';
 import { useDrivers } from './hooks/useDrivers';
 import { useExplorer } from './hooks/useExplorer';
+import { useOpenConnections } from './hooks/useOpenConnections';
 import { SettingsContext, useApplyAppearance, useSettings } from './hooks/useSettings';
 import { databases } from './lib/databases';
 import { DEFAULT_LAYOUT, setLayout, useLayoutSizes } from './lib/layout';
@@ -104,6 +105,18 @@ function App() {
   const connections = useConnections();
   const jdbcDrivers = useDrivers();
   const explorer = useExplorer();
+  const openConnections = useOpenConnections();
+  /** Disconnected connections whose Activity Monitor must not poll (and reconnect). */
+  const [pausedMonitors, setPausedMonitors] = useState<ReadonlySet<string>>(() => new Set());
+  const setMonitorPaused = useCallback((connectionId: string, paused: boolean) => {
+    setPausedMonitors((previous) => {
+      if (previous.has(connectionId) === paused) return previous;
+      const next = new Set(previous);
+      if (paused) next.add(connectionId);
+      else next.delete(connectionId);
+      return next;
+    });
+  }, []);
   // Parameterized query: values are requested in a dialog.
   const [parameterPrompt, setParameterPrompt] = useState<{
     parameters: QueryParameter[];
@@ -311,6 +324,63 @@ function App() {
       await connections.moveConnection(connectionId, collectionId);
     } catch (error) {
       connections.setError(errorMessage(error, 'The connection could not be moved.'));
+    }
+  };
+
+  /**
+   * Asks before ending work in progress on the connection: running queries
+   * are cancelled and uncommitted manual transactions are rolled back.
+   */
+  const confirmConnectionClose = (connection: ConnectionProfile, action: string) => {
+    const tabs = workspace.tabs.filter(
+      (tab) => tab.kind === 'query' && tab.connectionId === connection.id,
+    );
+    const running = tabs.filter((tab) => tab.kind === 'query' && tab.running).length;
+    const pending = tabs.filter((tab) => tab.kind === 'query' && tab.tx?.pending).length;
+    if (running === 0 && pending === 0) return true;
+
+    const details = [
+      running > 0 ? `${running} running query tab(s) will be cancelled.` : '',
+      pending > 0 ? `${pending} tab(s) with uncommitted changes will be rolled back.` : '',
+    ].filter(Boolean);
+
+    return window.confirm(`${action} "${connection.name}"?\n\n${details.join('\n')}`);
+  };
+
+  /**
+   * Syncs client state after the connection was closed. Cached metadata is
+   * kept: reloading it would open the connection again.
+   */
+  const afterConnectionClosed = (connectionId: string) => {
+    workspace.refreshTransactions(connectionId);
+    void openConnections.refresh();
+  };
+
+  const handleDisconnect = async (connection: ConnectionProfile) => {
+    if (!confirmConnectionClose(connection, 'Disconnect')) return;
+
+    // Stop polling before the pools close so nothing reopens the connection.
+    setMonitorPaused(connection.id, true);
+    try {
+      await connectionsApi.disconnect(connection.id);
+      explorer.collapseConnection(connection.id);
+      connections.clearTestStatus(connection.id);
+    } catch (error) {
+      connections.setError(errorMessage(error, 'The connection could not be closed.'));
+    } finally {
+      afterConnectionClosed(connection.id);
+    }
+  };
+
+  const handleReconnect = async (connection: ConnectionProfile) => {
+    if (!confirmConnectionClose(connection, 'Reconnect')) return;
+
+    await connections.testConnection(connection.id, true);
+    setMonitorPaused(connection.id, false);
+    afterConnectionClosed(connection.id);
+    invalidateCompletion(connection.id);
+    if (explorer.expandedConnections.has(connection.id)) {
+      void explorer.refreshConnection(connection.id);
     }
   };
 
@@ -844,6 +914,7 @@ function App() {
                 }
                 explorer={explorer}
                 testStatuses={connections.testStatuses}
+                openConnections={openConnections.open}
                 activeConnectionId={activeConnectionId}
                 activeTable={
                   activeTab?.kind === 'table'
@@ -859,7 +930,13 @@ function App() {
                   setConnectionDialog({ mode: 'edit', connection })
                 }
                 onDelete={(connection) => void handleConnectionDelete(connection)}
-                onTest={(connectionId) => void connections.testConnection(connectionId)}
+                onTest={(connectionId) => {
+                  void connections
+                    .testConnection(connectionId)
+                    .then(() => openConnections.refresh());
+                }}
+                onDisconnect={(connection) => void handleDisconnect(connection)}
+                onReconnect={(connection) => void handleReconnect(connection)}
                 onRefresh={handleExplorerRefresh}
                 onOpenTable={workspace.openTableTab}
                 onOpenErDiagram={workspace.openErTab}
@@ -1006,6 +1083,8 @@ function App() {
                     connectionId={tab.connectionId}
                     connection={connections.connections.find((item) => item.id === tab.connectionId)}
                     active={tab.id === workspace.activeTabId}
+                    paused={pausedMonitors.has(tab.connectionId)}
+                    onResume={() => setMonitorPaused(tab.connectionId, false)}
                     onOpenSql={(sql) => newQueryTab(tab.connectionId, sql)}
                   />
                 ) : tab.kind === 'er' ? (

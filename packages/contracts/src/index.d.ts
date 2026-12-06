@@ -204,6 +204,18 @@ export interface ConnectionTestResponse extends ApiMessage {
   connectionId: string;
 }
 
+/** GET /system/connections: connections with an open pool in the local service. */
+export interface OpenConnectionsResponse {
+  open: string[];
+}
+
+/** POST /connections/:id/disconnect */
+export interface DisconnectResponse {
+  success: true;
+  /** Manual transaction sessions whose uncommitted changes were rolled back. */
+  rolledBack: number;
+}
+
 // ---------------------------------------------------------------------------
 // Query execution
 // ---------------------------------------------------------------------------

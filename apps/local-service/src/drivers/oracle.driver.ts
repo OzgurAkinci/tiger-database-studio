@@ -893,6 +893,11 @@ export class OracleDriver implements DatabaseDriver {
     });
   }
 
+  /** Connections with an open pool / handle. */
+  openConnections(): string[] {
+    return [...this.pools.openKeys(), ...this.monitorPools.openKeys()];
+  }
+
   async release(connectionId: string): Promise<void> {
     await Promise.all([this.pools.release(connectionId), this.monitorPools.release(connectionId)]);
   }

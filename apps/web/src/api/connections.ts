@@ -22,6 +22,7 @@ import type {
   ConnectionProfile,
   ConnectionTestResponse,
   CreateConnectionPayload,
+  DisconnectResponse,
   ExecuteQueryPayload,
   ExecuteQueryResponse,
   ExecuteScriptPayload,
@@ -71,6 +72,14 @@ export const connectionsApi = {
     request<ConnectionTestResponse>(`/connections/${id}/test`, {
       method: 'POST',
     }),
+
+  /** Closes the connection's pools; open manual transactions are rolled back. */
+  disconnect: (id: string) =>
+    request<DisconnectResponse>(`/connections/${id}/disconnect`, { method: 'POST' }),
+
+  /** Disconnects and opens a fresh, verified connection. */
+  reconnect: (id: string) =>
+    request<ConnectionTestResponse>(`/connections/${id}/reconnect`, { method: 'POST' }),
 
   getSchemas: (id: string) =>
     request<SchemasResponse>(`/connections/${id}/schemas`),

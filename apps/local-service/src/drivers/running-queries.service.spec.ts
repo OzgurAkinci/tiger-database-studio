@@ -29,6 +29,22 @@ describe('RunningQueriesService', () => {
     expect(handle.cancelRequested).toBe(true);
   });
 
+  it('cancels only the queries of the given connection', async () => {
+    const other = '22222222-2222-4222-8222-222222222222';
+    const mine = service.start(ID, 'conn', true);
+    const theirs = service.start(other, 'other', true);
+    const cancelMine = jest.fn(async () => undefined);
+    const cancelTheirs = jest.fn(async () => undefined);
+    mine.setCancel(cancelMine);
+    theirs.setCancel(cancelTheirs);
+
+    await service.cancelConnection('conn');
+
+    expect(cancelMine).toHaveBeenCalledTimes(1);
+    expect(cancelTheirs).not.toHaveBeenCalled();
+    expect(theirs.cancelRequested).toBe(false);
+  });
+
   it('cancels as soon as the driver registers when requested early', async () => {
     const handle = service.start(ID, 'conn', true);
     const cancel = jest.fn(async () => undefined);

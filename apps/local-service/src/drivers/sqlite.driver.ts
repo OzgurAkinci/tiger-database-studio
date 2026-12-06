@@ -716,6 +716,11 @@ export class SqliteDriver implements DatabaseDriver {
     )();
   }
 
+  /** Connections with an open pool / handle. */
+  openConnections(): string[] {
+    return this.handles.openKeys();
+  }
+
   release(connectionId: string): Promise<void> {
     return this.handles.release(connectionId);
   }
