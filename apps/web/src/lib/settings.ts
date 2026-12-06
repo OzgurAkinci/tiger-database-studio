@@ -51,6 +51,12 @@ export interface FormatSettings {
   newlineBeforeSemicolon: boolean;
 }
 
+/**
+ * Yeni sorgu sekmelerinin transaction modu: her zaman auto-commit, her zaman
+ * manual ya da yalnızca Production etiketli bağlantılarda manual.
+ */
+export type TransactionMode = 'auto' | 'manual' | 'production';
+
 export interface AppSettings {
   /** SQL editöründen çalışan sorgularda döndürülecek en fazla satır. */
   maxRows: number;
@@ -67,6 +73,7 @@ export interface AppSettings {
   format: FormatSettings;
   /** WHERE'siz UPDATE/DELETE, DROP ve TRUNCATE öncesi onay iste. */
   confirmDangerousQueries: boolean;
+  transactionMode: TransactionMode;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -102,6 +109,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     newlineBeforeSemicolon: false,
   },
   confirmDangerousQueries: true,
+  transactionMode: 'auto',
 };
 
 export const LIMITS = {
@@ -203,6 +211,11 @@ export function normalizeSettings(raw: unknown): AppSettings {
       newlineBeforeSemicolon: bool(format.newlineBeforeSemicolon, d.format.newlineBeforeSemicolon),
     },
     confirmDangerousQueries: bool(source.confirmDangerousQueries, d.confirmDangerousQueries),
+    transactionMode: oneOf(
+      source.transactionMode,
+      ['auto', 'manual', 'production'] as const,
+      d.transactionMode,
+    ),
   };
 }
 

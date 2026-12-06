@@ -20,6 +20,7 @@ import type {
   TableDataPayload,
   TableDataResponse,
   TablesResponse,
+  TransactionState,
   UpdateConnectionPayload,
 } from '@tukaka/contracts';
 
@@ -133,5 +134,26 @@ export const connectionsApi = {
     request<ExecuteQueryResponse>(`/connections/${id}/query`, {
       method: 'POST',
       ...jsonBody(payload),
+    }),
+
+  // --- Manual transaction oturumları ---
+
+  transactionState: (id: string, sessionId: string) =>
+    request<TransactionState>(`/connections/${id}/transactions/${sessionId}`),
+
+  commitTransaction: (id: string, sessionId: string) =>
+    request<TransactionState>(`/connections/${id}/transactions/${sessionId}/commit`, {
+      method: 'POST',
+    }),
+
+  rollbackTransaction: (id: string, sessionId: string) =>
+    request<TransactionState>(`/connections/${id}/transactions/${sessionId}/rollback`, {
+      method: 'POST',
+    }),
+
+  /** Oturumu kapatır; commit edilmemiş değişiklikler geri alınır. */
+  endTransaction: (id: string, sessionId: string) =>
+    request<TransactionState>(`/connections/${id}/transactions/${sessionId}`, {
+      method: 'DELETE',
     }),
 };

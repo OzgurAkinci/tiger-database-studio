@@ -222,6 +222,24 @@ export interface ExecuteQueryPayload {
    * (ör. PostgreSQL search_path, MySQL USE, Oracle CURRENT_SCHEMA).
    */
   schema?: string;
+  /**
+   * Manual transaction modu: sorgu bu kimlikli oturumda (auto-commit kapalı)
+   * çalışır; oturum yoksa açılır. Değişiklikler commit edilene kadar kalıcı olmaz.
+   */
+  sessionId?: string;
+}
+
+/** Elle yönetilen transaction oturumunun durumu. */
+export interface TransactionState {
+  sessionId: string;
+  /** Oturum açık mı (kapandıysa ya da hiç açılmadıysa false). */
+  open: boolean;
+  /** Commit edilmemiş veri değişikliği olabilir mi (yazma ifadesi çalıştı). */
+  pending: boolean;
+  /** Bekleyen değişikliklerin başladığı an (ISO); yoksa null. */
+  pendingSince: string | null;
+  /** Son commit/rollback'ten beri çalışan yazma ifadesi sayısı. */
+  writeCount: number;
 }
 
 export interface QueryResult {
@@ -239,6 +257,8 @@ export interface QueryResult {
 export interface ExecuteQueryResponse extends QueryResult {
   success: boolean;
   connectionId: string;
+  /** Sorgu manual transaction oturumunda çalıştıysa oturumun durumu. */
+  transaction?: TransactionState;
 }
 
 export interface CancelQueryResponse {

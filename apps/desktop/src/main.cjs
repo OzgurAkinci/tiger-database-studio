@@ -594,6 +594,24 @@ function createWindow() {
     return { action: 'deny' };
   });
 
+  // Arayüz commit edilmemiş transaction varken kapanmayı (beforeunload) engeller:
+  // kullanıcıya sorulur, onaylarsa kapanır ve servis değişiklikleri geri alır.
+  mainWindow.webContents.on('will-prevent-unload', (event) => {
+    const choice = dialog.showMessageBoxSync(mainWindow, {
+      type: 'warning',
+      buttons: ['Close and roll back', 'Cancel'],
+      defaultId: 1,
+      cancelId: 1,
+      noLink: true,
+      title: 'Uncommitted transactions',
+      message: 'Some query tabs have uncommitted changes.',
+      detail:
+        'Closing or reloading rolls these changes back. Commit them first in each tab to keep them.',
+    });
+
+    if (choice === 0) event.preventDefault();
+  });
+
   mainWindow.webContents.on('will-navigate', (event, url) => {
     if (!isAllowedNavigation(url)) {
       event.preventDefault();

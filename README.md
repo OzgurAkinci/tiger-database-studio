@@ -42,6 +42,17 @@ veritabanı istemcisi (macOS ve Windows).
   (çift tık ya da Enter; Data Viewer'da çift tık/Enter/F2 düzenler, panel "Value" düğmesiyle açılır):
   JSON ve XML girintili, uzun metin satır kaydırmalı, ikili veri hex dökümüyle (PNG/JPEG/GIF/BMP/WEBP
   resimler önizlenir). İkili veriler tabloda ve dışa aktarmada `0x…` olarak gösterilir.
+- **Manuel transaction:** sorgu sekmesinde Auto / Manual geçişi. Manual modda sorgular sekmeye
+  ayrılmış, auto-commit'i kapalı bir bağlantıda çalışır; değişiklikler Commit'e basılana kadar diğer
+  oturumlara görünmez, Rollback geri alır. Bekleyen değişiklik sayısı araç çubuğunda, durum
+  çubuğunda ve sekmede (TX) görünür. Bekleyen değişiklik varken sekme kapatma, bağlantı değiştirme
+  ya da auto-commit'e geçme Commit / Roll back sorusu açar; uygulama kapatılırken de uyarılır.
+  60 dakika kullanılmayan, bağlantısı düzenlenen ya da servis kapanırken açık kalan transaction
+  geri alınır. Yeni sekmelerin varsayılanı Ayarlar → Execution'dan seçilir (Auto-commit /
+  production bağlantılarda Manual / her zaman Manual). ClickHouse desteklemez. Notlar: MySQL ve
+  Oracle'da DDL (CREATE/ALTER/DROP) transaction'ı kendiliğinden commit eder; SQLite commit edilene
+  kadar yazma kilidini tutar; IBM i'de günlüğe alınmamış (journal) dosyalar transaction içinde
+  değiştirilemez (SQL7008).
 - **Data Viewer:** sayfalama, sıralama, filtreler; satır ekleme/düzenleme/silme. Değişiklikler
   SQL önizlemesiyle onaylanır ve tek transaction içinde uygulanır; birincil anahtarla
   güncellenen/silinen her satır tam olarak 1 satırı etkilemelidir, aksi halde hepsi geri alınır.

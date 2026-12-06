@@ -2,6 +2,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   ParseUUIDPipe,
@@ -21,6 +22,7 @@ import {
   RoutineDefinitionDto,
 } from './dto/schema-objects.dto';
 import { SchemaObjectsService } from './schema-objects.service';
+import { TransactionSessionsService } from './transaction-sessions.service';
 
 @Controller('connections')
 export class ConnectionTestController {
@@ -30,7 +32,38 @@ export class ConnectionTestController {
     private readonly databaseExplorerService: DatabaseExplorerService,
     private readonly tableDataService: TableDataService,
     private readonly schemaObjects: SchemaObjectsService,
+    private readonly sessions: TransactionSessionsService,
   ) {}
+
+  @Get(':id/transactions/:sessionId')
+  transactionState(@Param('sessionId', ParseUUIDPipe) sessionId: string) {
+    return this.sessions.state(sessionId);
+  }
+
+  @Post(':id/transactions/:sessionId/commit')
+  commit(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('sessionId', ParseUUIDPipe) sessionId: string,
+  ) {
+    return this.sessions.commit(sessionId, id);
+  }
+
+  @Post(':id/transactions/:sessionId/rollback')
+  rollback(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('sessionId', ParseUUIDPipe) sessionId: string,
+  ) {
+    return this.sessions.rollback(sessionId, id);
+  }
+
+  /** Oturumu kapatır (commit edilmemiş değişiklikler geri alınır). */
+  @Delete(':id/transactions/:sessionId')
+  endTransaction(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('sessionId', ParseUUIDPipe) sessionId: string,
+  ) {
+    return this.sessions.end(sessionId, id);
+  }
 
   @Post(':id/test')
   testConnection(@Param('id', ParseUUIDPipe) id: string) {

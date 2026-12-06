@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 
 import { ConnectionProfile } from '../connections/connections.service';
 import {
+  DriverSession,
   CompletionData,
   DatabaseColumn,
   DatabaseDriver,
@@ -166,12 +167,46 @@ export class Db2iDriver implements DatabaseDriver {
     await this.rows(connection, password, 'SELECT 1 AS "ok" FROM SYSIBM.SYSDUMMY1');
   }
 
-  async executeQuery(
+  executeQuery(
     connection: ConnectionProfile,
     password: string | null,
     sql: string,
     parameters: unknown[],
     options: QueryOptions,
+  ): Promise<QueryResult> {
+    return this.run(connection, password, sql, parameters, options, null);
+  }
+
+  /**
+   * Manual transaction oturumu: köprüde auto-commit'i kapalı, ayrılmış bir
+   * JDBC bağlantısı. Kapatılınca commit edilmemiş değişiklikler geri alınır.
+   */
+  async openSession(connection: ConnectionProfile, password: string | null): Promise<DriverSession> {
+    const handle = await this.getHandle(connection, password);
+    const { session } = await this.bridge.begin(handle);
+
+    return {
+      execute: (sql, parameters, options) =>
+        this.run(connection, password, sql, parameters, options, session),
+      commit: async () => {
+        await this.bridge.commit(session);
+      },
+      rollback: async () => {
+        await this.bridge.rollback(session);
+      },
+      close: async () => {
+        await this.bridge.end(session);
+      },
+    };
+  }
+
+  private async run(
+    connection: ConnectionProfile,
+    password: string | null,
+    sql: string,
+    parameters: unknown[],
+    options: QueryOptions,
+    session: string | null,
   ): Promise<QueryResult> {
     // SQL PL blokları (BEGIN…END, CREATE PROCEDURE…) "/" satırıyla biter;
     // Db2 for i ifade sonundaki ";" işaretini kabul etmez.
@@ -211,6 +246,7 @@ export class Db2iDriver implements DatabaseDriver {
         timeoutSeconds: Math.max(1, Math.ceil(options.timeoutMs / 1000)),
         queryId: currentQueryId,
         schema: options.schema,
+        ...(session && { session }),
       });
 
       affected += result.affected;

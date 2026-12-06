@@ -887,6 +887,24 @@ export default function SettingsDialog({ settings, onClose, onSave }: SettingsDi
                 checked={draft.confirmDangerousQueries}
                 onChange={(confirmDangerousQueries) => set({ confirmDangerousQueries })}
               />
+
+              <div>
+                <span className={labelClass}>Transactions in new query tabs</span>
+                <Segmented
+                  label="Default transaction mode"
+                  value={draft.transactionMode}
+                  onChange={(transactionMode) => set({ transactionMode })}
+                  options={[
+                    ['auto', 'Auto-commit'],
+                    ['production', 'Manual on production'],
+                    ['manual', 'Always manual'],
+                  ]}
+                />
+                <p className={hintClass}>
+                  Manual commit keeps changes in an open transaction until you press Commit. Each tab can
+                  still be switched. Uncommitted changes are rolled back after 60 minutes idle.
+                </p>
+              </div>
             </>
           )}
         </form>

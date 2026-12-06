@@ -6,6 +6,7 @@ import { randomBytes } from 'node:crypto';
 
 import { ConnectionProfile } from '../connections/connections.service';
 import {
+  DriverSession,
   assertAffectedRows,
   CompletionData,
   DatabaseColumn,
@@ -168,6 +169,40 @@ export class OracleDriver implements DatabaseDriver {
     parameters: unknown[],
     options: QueryOptions,
   ): Promise<QueryResult> {
+    const statements = this.statementsOf(sql, parameters);
+    const pool = await this.getPool(connection, password);
+    const conn = await pool.getConnection();
+    let drop = false;
+
+    // Varsayılan şema oturum ayarıdır; bağlantı havuza dönmeden geri alınır.
+    let originalSchema: string | null = null;
+
+    try {
+      if (options.schema) {
+        originalSchema = await this.currentSchema(conn, connection);
+        await this.setSchema(conn, options.schema);
+      }
+      return await this.runOn(conn, statements, parameters, options, false);
+    } catch (error) {
+      if ((error as { fatal?: boolean }).fatal) drop = true;
+      throw error;
+    } finally {
+      if (!drop && originalSchema) {
+        await this.setSchema(conn, originalSchema).catch(() => {
+          drop = true;
+        });
+      }
+
+      if (drop) {
+        await conn.close({ drop: true }).catch(() => undefined);
+      } else {
+        await conn.rollback().catch(() => undefined);
+        await conn.close().catch(() => undefined);
+      }
+    }
+  }
+
+  private statementsOf(sql: string, parameters: unknown[]): string[] {
     const statements = splitOracleScript(sql);
 
     if (statements.length === 0) {
@@ -178,12 +213,34 @@ export class OracleDriver implements DatabaseDriver {
       throw new Error('Parameters can only be used with a single statement.');
     }
 
-    const pool = await this.getPool(connection, password);
-    const conn = await pool.getConnection();
+    return statements;
+  }
+
+  private async currentSchema(conn: oracledb.Connection, connection: ConnectionProfile) {
+    const current = await conn.execute<[string]>(
+      "SELECT SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA') FROM DUAL",
+    );
+    return current.rows?.[0]?.[0] ?? connection.username ?? null;
+  }
+
+  private async setSchema(conn: oracledb.Connection, schema: string) {
+    await conn.execute(`ALTER SESSION SET CURRENT_SCHEMA = ${this.dialect.quoteIdentifier(schema)}`);
+  }
+
+  /**
+   * İfadeleri sırayla çalıştırır. Zaman aşımı bağlantıyı kullanılamaz
+   * bıraktığından `fatal: true` ile fırlatılır.
+   */
+  private async runOn(
+    conn: oracledb.Connection,
+    statements: string[],
+    parameters: unknown[],
+    options: QueryOptions,
+    session: boolean,
+  ): Promise<QueryResult> {
     conn.callTimeout = options.timeoutMs;
 
     let active = true;
-    let drop = false;
 
     options.onCancelAvailable?.(async () => {
       if (active) await conn.break();
@@ -191,20 +248,7 @@ export class OracleDriver implements DatabaseDriver {
 
     const startedAt = performance.now();
 
-    // Varsayılan şema oturum ayarıdır; bağlantı havuza dönmeden geri alınır.
-    let originalSchema: string | null = null;
-
     try {
-      if (options.schema) {
-        const current = await conn.execute<[string]>(
-          "SELECT SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA') FROM DUAL",
-        );
-        originalSchema = current.rows?.[0]?.[0] ?? connection.username ?? null;
-        await conn.execute(
-          `ALTER SESSION SET CURRENT_SCHEMA = ${this.dialect.quoteIdentifier(options.schema)}`,
-        );
-      }
-
       let last: QueryResult | null = null;
       let affectedTotal = 0;
 
@@ -214,8 +258,9 @@ export class OracleDriver implements DatabaseDriver {
           parameters as oracledb.BindParameters,
           {
             outFormat: oracledb.OUT_FORMAT_OBJECT,
-            // Diğer veritabanlarıyla tutarlı: her ifade kendi başına kalıcı olur.
-            autoCommit: true,
+            // Auto-commit modunda her ifade kendi başına kalıcı olur (diğer
+            // veritabanlarıyla tutarlı); manual transaction'da commit beklenir.
+            autoCommit: !session,
             // Fazlası veritabanından hiç alınmaz.
             maxRows: options.maxRows + 1,
           },
@@ -253,30 +298,52 @@ export class OracleDriver implements DatabaseDriver {
       return { ...last!, durationMs: Math.round(performance.now() - startedAt) };
     } catch (error) {
       if (CALL_TIMEOUT.test(String((error as Error)?.message))) {
-        drop = true;
-        throw new Error(`Query timed out after ${options.timeoutMs} ms and was cancelled.`);
+        throw Object.assign(
+          new Error(`Query timed out after ${options.timeoutMs} ms and was cancelled.`),
+          { fatal: true },
+        );
       }
       throw error;
     } finally {
       active = false;
-
-      if (!drop && originalSchema) {
-        await conn
-          .execute(
-            `ALTER SESSION SET CURRENT_SCHEMA = ${this.dialect.quoteIdentifier(originalSchema)}`,
-          )
-          .catch(() => {
-            drop = true;
-          });
-      }
-
-      if (drop) {
-        await conn.close({ drop: true }).catch(() => undefined);
-      } else {
-        await conn.rollback().catch(() => undefined);
-        await conn.close().catch(() => undefined);
-      }
     }
+  }
+
+  /**
+   * Manual transaction oturumu: ifadeler autoCommit olmadan çalışır; COMMIT ya
+   * da ROLLBACK edilene kadar kalıcı olmaz. DDL Oracle'da örtük commit yapar.
+   */
+  async openSession(connection: ConnectionProfile, password: string | null): Promise<DriverSession> {
+    const pool = await this.getPool(connection, password);
+    const conn = await pool.getConnection();
+    let baseSchema: string | null;
+
+    try {
+      baseSchema = await this.currentSchema(conn, connection);
+    } catch (error) {
+      await conn.close({ drop: true }).catch(() => undefined);
+      throw error;
+    }
+
+    return {
+      execute: async (sql, parameters, options) => {
+        const statements = this.statementsOf(sql, parameters);
+        const schema = options.schema ?? baseSchema;
+        if (schema) await this.setSchema(conn, schema);
+        return this.runOn(conn, statements, parameters, options, true);
+      },
+      commit: () => conn.commit(),
+      rollback: () => conn.rollback(),
+      close: async () => {
+        try {
+          await conn.rollback();
+          if (baseSchema) await this.setSchema(conn, baseSchema);
+          await conn.close();
+        } catch {
+          await conn.close({ drop: true }).catch(() => undefined);
+        }
+      },
+    };
   }
 
   async getSchemas(connection: ConnectionProfile, password: string | null): Promise<DatabaseSchema[]> {

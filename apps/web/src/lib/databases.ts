@@ -39,6 +39,8 @@ export interface DatabaseInfo {
     cancel: boolean;
     /** SSL ayarları. */
     ssl: boolean;
+    /** Manual transaction modu (commit / rollback). */
+    transactions: boolean;
     /** Sorgu planı (EXPLAIN). */
     explain: boolean;
   };
@@ -56,7 +58,7 @@ export const databases: Record<DatabaseType, DatabaseInfo> = {
     defaultUsername: 'postgres',
     color: 'text-sky-400',
     server: true,
-    supports: { rowEditing: true, routines: true, cancel: true, ssl: true, explain: true },
+    supports: { rowEditing: true, routines: true, cancel: true, ssl: true, explain: true, transactions: true },
   },
   mysql: {
     label: 'MySQL',
@@ -69,7 +71,7 @@ export const databases: Record<DatabaseType, DatabaseInfo> = {
     defaultUsername: 'root',
     color: 'text-orange-400',
     server: true,
-    supports: { rowEditing: true, routines: true, cancel: true, ssl: true, explain: true },
+    supports: { rowEditing: true, routines: true, cancel: true, ssl: true, explain: true, transactions: true },
   },
   mariadb: {
     label: 'MariaDB',
@@ -82,7 +84,7 @@ export const databases: Record<DatabaseType, DatabaseInfo> = {
     defaultUsername: 'root',
     color: 'text-amber-500',
     server: true,
-    supports: { rowEditing: true, routines: true, cancel: true, ssl: true, explain: true },
+    supports: { rowEditing: true, routines: true, cancel: true, ssl: true, explain: true, transactions: true },
   },
   mssql: {
     label: 'SQL Server',
@@ -95,7 +97,7 @@ export const databases: Record<DatabaseType, DatabaseInfo> = {
     defaultUsername: 'sa',
     color: 'text-red-400',
     server: true,
-    supports: { rowEditing: true, routines: true, cancel: true, ssl: true, explain: true },
+    supports: { rowEditing: true, routines: true, cancel: true, ssl: true, explain: true, transactions: true },
   },
   clickhouse: {
     label: 'ClickHouse',
@@ -110,7 +112,7 @@ export const databases: Record<DatabaseType, DatabaseInfo> = {
     color: 'text-yellow-300',
     server: true,
     // ClickHouse'ta transaction ve birincil anahtar tekilliği yoktur.
-    supports: { rowEditing: false, routines: false, cancel: true, ssl: true, explain: true },
+    supports: { rowEditing: false, routines: false, cancel: true, ssl: true, explain: true, transactions: false },
   },
   oracle: {
     label: 'Oracle',
@@ -125,7 +127,7 @@ export const databases: Record<DatabaseType, DatabaseInfo> = {
     defaultUsername: 'system',
     color: 'text-rose-400',
     server: true,
-    supports: { rowEditing: true, routines: true, cancel: true, ssl: true, explain: true },
+    supports: { rowEditing: true, routines: true, cancel: true, ssl: true, explain: true, transactions: true },
   },
   db2i: {
     label: 'IBM i (AS400)',
@@ -142,7 +144,7 @@ export const databases: Record<DatabaseType, DatabaseInfo> = {
     color: 'text-teal-400',
     server: true,
     // Satır düzenleme commitment control ister: tablolar günlüklenmiş olmalı.
-    supports: { rowEditing: true, routines: true, cancel: true, ssl: true, explain: false },
+    supports: { rowEditing: true, routines: true, cancel: true, ssl: true, explain: false, transactions: true },
   },
   sqlite: {
     label: 'SQLite',
@@ -155,7 +157,7 @@ export const databases: Record<DatabaseType, DatabaseInfo> = {
     defaultUsername: '',
     color: 'text-purple-400',
     server: false,
-    supports: { rowEditing: true, routines: false, cancel: false, ssl: false, explain: true },
+    supports: { rowEditing: true, routines: false, cancel: false, ssl: false, explain: true, transactions: true },
   },
 };
 

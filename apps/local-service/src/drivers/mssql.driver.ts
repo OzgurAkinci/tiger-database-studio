@@ -5,6 +5,7 @@ import type { config as MssqlConfig, IRecordSet } from 'mssql';
 
 import { ConnectionProfile } from '../connections/connections.service';
 import {
+  DriverSession,
   assertAffectedRows,
   CompletionData,
   DatabaseColumn,
@@ -173,6 +174,23 @@ export class MssqlDriver implements DatabaseDriver {
     parameters: unknown[],
     options: QueryOptions,
   ): Promise<QueryResult> {
+    const pool = await this.getPool(connection, password);
+    return this.runRequest(connection, password, () => pool.request(), text, parameters, options, false);
+  }
+
+  /**
+   * Sorguyu bir istekte çalıştırır. Havuz modunda bağlantı havuza dönmeden
+   * açık transaction geri alınır; oturum modunda (manual transaction) alınmaz.
+   */
+  private async runRequest(
+    connection: ConnectionProfile,
+    password: string | null,
+    newRequest: () => sql.Request,
+    text: string,
+    parameters: unknown[],
+    options: QueryOptions,
+    session: boolean,
+  ): Promise<QueryResult> {
     // SQL Server'da varsayılan şema kullanıcıya bağlıdır, oturumda
     // değiştirilemez: seçilen şemadaki tabloların adları nitelenir.
     if (options.schema) {
@@ -185,8 +203,7 @@ export class MssqlDriver implements DatabaseDriver {
       );
     }
 
-    const pool = await this.getPool(connection, password);
-    const request = pool.request();
+    const request = newRequest();
 
     parameters.forEach((value, index) => request.input(`p${index + 1}`, value));
 
@@ -203,7 +220,7 @@ export class MssqlDriver implements DatabaseDriver {
     try {
       // Havuza dönen bağlantıda açık transaction kalmasın.
       const result = await request.query<Row>(
-        `${text}\n;IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;`,
+        session ? text : `${text}\n;IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;`,
       );
 
       const durationMs = Math.round(performance.now() - startedAt);
@@ -229,6 +246,95 @@ export class MssqlDriver implements DatabaseDriver {
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  /**
+   * Manual transaction oturumu (mssql Transaction). SQL'in kendisi COMMIT
+   * yaparsa aynı bağlantıda yeni transaction başlatılır; ROLLBACK ya da
+   * sunucunun geri aldığı (XACT_ABORT, "uncommittable") transaction'dan sonra
+   * bir sonraki çalıştırma yeni bir transaction açar.
+   */
+  async openSession(connection: ConnectionProfile, password: string | null): Promise<DriverSession> {
+    const pool = await this.getPool(connection, password);
+    let tx: sql.Transaction | null = null;
+    let aborted = false;
+
+    const begin = async () => {
+      const next = new sql.Transaction(pool);
+      next.on('rollback', (wasAborted: boolean) => {
+        if (wasAborted && tx === next) aborted = true;
+      });
+      tx = next;
+      aborted = false;
+      await next.begin();
+    };
+
+    const current = async (): Promise<sql.Transaction> => {
+      if (!tx || aborted) await begin();
+      return tx!;
+    };
+
+    await begin();
+
+    return {
+      execute: async (text, parameters, options) => {
+        const transaction = await current();
+        let failure: unknown = null;
+
+        try {
+          return await this.runRequest(
+            connection,
+            password,
+            () => transaction.request(),
+            text,
+            parameters,
+            options,
+            true,
+          );
+        } catch (error) {
+          failure = error;
+          throw error;
+        } finally {
+          if (!aborted) {
+            const state = await transaction
+              .request()
+              .query<{ xact: number; count: number }>('SELECT XACT_STATE() AS xact, @@TRANCOUNT AS count')
+              .then((result) => result.recordset[0])
+              .catch(() => null);
+
+            if (state?.xact === -1) {
+              // Geri alınamaz duruma düşen transaction: geri al, yenisini aç.
+              await transaction.rollback().catch(() => undefined);
+              tx = null;
+              if (failure && typeof failure === 'object') {
+                Object.assign(failure, { transactionRolledBack: true });
+              }
+            } else if (state?.count === 0) {
+              // SQL kendi COMMIT'ini yaptı: aynı bağlantıda devam et.
+              await transaction.request().batch('BEGIN TRANSACTION').catch(() => undefined);
+            }
+          } else if (failure && typeof failure === 'object') {
+            Object.assign(failure, { transactionRolledBack: true });
+          }
+        }
+      },
+      commit: async () => {
+        const transaction = await current();
+        await transaction.commit();
+        tx = null;
+        await begin();
+      },
+      rollback: async () => {
+        const transaction = await current();
+        await transaction.rollback();
+        tx = null;
+        await begin();
+      },
+      close: async () => {
+        if (tx && !aborted) await tx.rollback().catch(() => undefined);
+        tx = null;
+      },
+    };
   }
 
   async getSchemas(connection: ConnectionProfile, password: string | null): Promise<DatabaseSchema[]> {

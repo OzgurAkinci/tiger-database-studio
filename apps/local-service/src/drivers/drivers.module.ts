@@ -18,6 +18,7 @@ import { SchemaObjectsService } from './schema-objects.service';
 import { SshController } from './ssh.controller';
 import { SshTunnelService } from './ssh-tunnel.service';
 import { TableDataService } from './table-data/table-data.service';
+import { TransactionSessionsService } from './transaction-sessions.service';
 
 @Module({
   imports: [ConnectionsModule, CredentialModule, QueriesModule, JdbcDriversModule],
@@ -32,6 +33,7 @@ import { TableDataService } from './table-data/table-data.service';
     SchemaObjectsService,
     SshTunnelService,
     TableDataService,
+    TransactionSessionsService,
   ],
   exports: [
     DriverFactory,

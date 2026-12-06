@@ -55,4 +55,9 @@ export class ExecuteQueryDto {
   @IsNotEmpty()
   @MaxLength(256)
   schema?: string;
+
+  /** Manual transaction oturumu (sekme başına istemcinin ürettiği kimlik). */
+  @IsOptional()
+  @IsUUID()
+  sessionId?: string;
 }

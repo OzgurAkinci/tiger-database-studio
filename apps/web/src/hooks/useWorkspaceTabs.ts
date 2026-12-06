@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type {
+  TransactionState,
   DatabaseType,
   ExecuteQueryResponse,
   ExplainResponse,
@@ -42,6 +43,19 @@ export interface QueryTab {
   explaining: boolean;
   plan: ExplainResponse | null;
   planError: string | null;
+  /** Manual commit: sorgular ayrılmış oturumda çalışır, commit edilene kadar kalıcı olmaz. */
+  manualCommit: boolean;
+  /** Manual modun servis tarafındaki oturum kimliği (ilk çalıştırmada oluşur). */
+  txSessionId: string | null;
+  /** Oturumun son bilinen durumu. */
+  tx: TransactionState | null;
+  /** Commit / rollback sürüyor. */
+  txBusy: boolean;
+}
+
+/** Sekmede commit edilmemiş değişiklik olabilir mi? */
+export function hasPendingTransaction(tab: WorkspaceTab): boolean {
+  return tab.kind === 'query' && tab.manualCommit && Boolean(tab.tx?.open && tab.tx.pending);
 }
 
 export interface TableTab {
@@ -69,7 +83,7 @@ type PersistedTab =
   | Pick<
       QueryTab,
       'kind' | 'id' | 'title' | 'connectionId' | 'sql' | 'savedQueryId' | 'savedSql'
-    > & { schema?: string | null }
+    > & { schema?: string | null; manualCommit?: boolean; txSessionId?: string | null }
   | Pick<
       TableTab,
       'kind' | 'id' | 'connectionId' | 'schema' | 'table' | 'tableType' | 'view'
@@ -104,6 +118,10 @@ function createQueryTab(
     explaining: false,
     plan: null,
     planError: null,
+    manualCommit: false,
+    txSessionId: null,
+    tx: null,
+    txBusy: false,
     ...init,
   };
 }
@@ -114,7 +132,13 @@ function restore(): { tabs: WorkspaceTab[]; activeTabId: string | null } {
   const tabs: WorkspaceTab[] = (stored?.tabs ?? []).flatMap(
     (tab): WorkspaceTab[] => {
       if (tab?.kind === 'query') {
-        return [createQueryTab({ ...tab })];
+        return [
+          createQueryTab({
+            ...tab,
+            manualCommit: tab.manualCommit === true,
+            txSessionId: typeof tab.txSessionId === 'string' ? tab.txSessionId : null,
+          }),
+        ];
       }
 
       if (tab?.kind === 'table' || tab?.kind === 'er') {
@@ -157,6 +181,9 @@ function persist(tabs: WorkspaceTab[], activeTabId: string | null) {
             sql: tab.sql,
             savedQueryId: tab.savedQueryId,
             savedSql: tab.savedSql,
+            // Yeniden yüklemede açık oturuma yeniden bağlanmak için.
+            manualCommit: tab.manualCommit,
+            txSessionId: tab.txSessionId,
           }
         : {
             kind: 'table',
@@ -196,6 +223,8 @@ interface WorkspaceOptions {
   databaseTypeOf?: (connectionId: string) => DatabaseType | null;
   /** Bağlantının ortam etiketi; production'da riskli ifade onayı her zaman sorulur. */
   environmentOf?: (connectionId: string) => EnvironmentInfo | null;
+  /** Bağlantı manual transaction destekliyor mu (ClickHouse desteklemez)? */
+  supportsTransactions?: (connectionId: string) => boolean;
 }
 
 /** Riskli ifadeler için kullanıcı onayı (Settings → Execution). */
@@ -221,10 +250,22 @@ function confirmDangerous(
 export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOptions = {}) {
   const databaseTypeOf = useRef(options.databaseTypeOf);
   const environmentOf = useRef(options.environmentOf);
+  const supportsTransactions = useRef(options.supportsTransactions);
+  const transactionMode = useRef(settings.transactionMode);
   useLayoutEffect(() => {
     databaseTypeOf.current = options.databaseTypeOf;
     environmentOf.current = options.environmentOf;
+    supportsTransactions.current = options.supportsTransactions;
+    transactionMode.current = settings.transactionMode;
   });
+
+  /** Ayara göre bağlantının yeni sekmelerdeki varsayılan modu. */
+  const defaultManualCommit = useCallback((connectionId: string | null | undefined) => {
+    if (!connectionId || supportsTransactions.current?.(connectionId) === false) return false;
+    const mode = transactionMode.current;
+    if (mode === 'manual') return true;
+    return mode === 'production' && environmentOf.current?.(connectionId) === ENVIRONMENTS.production;
+  }, []);
 
   const [initial] = useState(restore);
   const [tabs, setTabs] = useState<WorkspaceTab[]>(initial.tabs);
@@ -262,6 +303,7 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
     (init: Partial<Omit<QueryTab, 'kind' | 'id'>> = {}) => {
       const tab = createQueryTab({
         title: init.title ?? nextQueryTitle(tabsRef.current),
+        manualCommit: defaultManualCommit(init.connectionId),
         ...init,
       });
 
@@ -270,7 +312,7 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
 
       return tab.id;
     },
-    [],
+    [defaultManualCommit],
   );
 
   const openSavedQuery = useCallback(
@@ -361,6 +403,13 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
       void queriesApi.cancel(closing.queryId).catch(() => undefined);
     }
 
+    // Açık transaction oturumu kapatılır (commit edilmemişse geri alınır).
+    if (closing.kind === 'query' && closing.connectionId && closing.txSessionId) {
+      void connectionsApi
+        .endTransaction(closing.connectionId, closing.txSessionId)
+        .catch(() => undefined);
+    }
+
     let remaining = current.filter((tab) => tab.id !== id);
 
     // Her zaman en az bir sorgu sekmesi açık kalsın.
@@ -422,6 +471,8 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
       }
 
       const queryId = newId();
+      // Manual commit: oturum kimliği ilk çalıştırmada oluşur.
+      const sessionId = tab.manualCommit ? (tab.txSessionId ?? newId()) : null;
 
       updateQueryTab(tabId, {
         running: true,
@@ -429,6 +480,7 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
         lastRunSql: sql,
         error: null,
         notice: null,
+        ...(sessionId && { txSessionId: sessionId }),
       });
 
       try {
@@ -436,6 +488,7 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
           sql,
           queryId,
           ...(tab.schema ? { schema: tab.schema } : {}),
+          ...(sessionId ? { sessionId } : {}),
           maxRows: settings.maxRows,
           timeoutMs: settings.timeoutSeconds * 1000,
         });
@@ -444,6 +497,7 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
           result,
           error: null,
           panel: result.columns.length > 0 ? 'results' : 'messages',
+          ...(result.transaction && { tx: result.transaction }),
         });
       } catch (error) {
         updateQueryTab(tabId, {
@@ -451,6 +505,14 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
           error: errorMessage(error, 'Query execution failed.'),
           panel: 'messages',
         });
+
+        // Hata transaction'ı etkilemiş olabilir (geri alındı, bağlantı koptu).
+        if (sessionId) {
+          void connectionsApi
+            .transactionState(tab.connectionId, sessionId)
+            .then((tx) => updateQueryTab(tabId, { tx }))
+            .catch(() => undefined);
+        }
       } finally {
         updateQueryTab(tabId, { running: false, queryId: null });
       }
@@ -518,6 +580,102 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
     [updateQueryTab],
   );
 
+  const queryTab = (tabId: string) =>
+    tabsRef.current.find((item): item is QueryTab => item.id === tabId && item.kind === 'query');
+
+  /** Manual transaction'ı commit eder ya da geri alır; oturum açık kalır. */
+  const finishTransaction = useCallback(
+    async (tabId: string, action: 'commit' | 'rollback'): Promise<boolean> => {
+      const tab = queryTab(tabId);
+      if (!tab?.connectionId || !tab.txSessionId || tab.txBusy || tab.running) return false;
+
+      updateQueryTab(tabId, { txBusy: true, error: null, notice: null });
+      try {
+        const tx =
+          action === 'commit'
+            ? await connectionsApi.commitTransaction(tab.connectionId, tab.txSessionId)
+            : await connectionsApi.rollbackTransaction(tab.connectionId, tab.txSessionId);
+        updateQueryTab(tabId, {
+          tx,
+          notice: action === 'commit' ? 'Transaction committed.' : 'Transaction rolled back.',
+          panel: 'messages',
+        });
+        return true;
+      } catch (error) {
+        updateQueryTab(tabId, {
+          error: errorMessage(
+            error,
+            action === 'commit' ? 'Commit failed.' : 'Rollback failed.',
+          ),
+          panel: 'messages',
+        });
+        return false;
+      } finally {
+        updateQueryTab(tabId, { txBusy: false });
+      }
+    },
+    [updateQueryTab],
+  );
+
+  /**
+   * Sekmenin modunu değiştirir. Auto-commit'e geçerken oturum kapatılır
+   * (bekleyen değişiklik varsa çağıran önce commit/rollback sormalıdır).
+   */
+  const setManualCommit = useCallback(
+    (tabId: string, manual: boolean) => {
+      const tab = queryTab(tabId);
+      if (!tab || tab.manualCommit === manual) return;
+
+      if (!manual && tab.connectionId && tab.txSessionId) {
+        void connectionsApi.endTransaction(tab.connectionId, tab.txSessionId).catch(() => undefined);
+      }
+      updateQueryTab(tabId, { manualCommit: manual, txSessionId: null, tx: null });
+    },
+    [updateQueryTab],
+  );
+
+  /**
+   * Sekmenin bağlantısını değiştirir; açık oturum kapatılır (bekleyen
+   * değişiklik varsa çağıran önce sormalıdır).
+   */
+  const changeConnection = useCallback(
+    (tabId: string, connectionId: string | null) => {
+      const tab = queryTab(tabId);
+      if (!tab || tab.connectionId === connectionId) return;
+
+      if (tab.connectionId && tab.txSessionId) {
+        void connectionsApi.endTransaction(tab.connectionId, tab.txSessionId).catch(() => undefined);
+      }
+      updateQueryTab(tabId, {
+        connectionId,
+        schema: null,
+        txSessionId: null,
+        tx: null,
+        manualCommit:
+          connectionId && supportsTransactions.current?.(connectionId) === false
+            ? false
+            : tab.manualCommit || defaultManualCommit(connectionId),
+      });
+    },
+    [defaultManualCommit, updateQueryTab],
+  );
+
+  /** Manual sekmelerin oturum durumunu servisten yeniler (ör. bağlantı düzenlendi). */
+  const refreshTransactions = useCallback(
+    (connectionId?: string) => {
+      for (const tab of tabsRef.current) {
+        if (tab.kind !== 'query' || !tab.connectionId || !tab.txSessionId) continue;
+        if (connectionId && tab.connectionId !== connectionId) continue;
+        const tabId = tab.id;
+        void connectionsApi
+          .transactionState(tab.connectionId, tab.txSessionId)
+          .then((tx) => updateQueryTab(tabId, { tx }))
+          .catch(() => undefined);
+      }
+    },
+    [updateQueryTab],
+  );
+
   /** Silinen bağlantının tablo sekmelerini kapatır, sorgu sekmelerini ayırır. */
   const handleConnectionRemoved = useCallback((connectionId: string) => {
     setTabs((previous) => {
@@ -527,7 +685,7 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
         )
         .map((tab) =>
           tab.kind === 'query' && tab.connectionId === connectionId
-            ? { ...tab, connectionId: null, schema: null }
+            ? { ...tab, connectionId: null, schema: null, txSessionId: null, tx: null }
             : tab,
         );
 
@@ -566,6 +724,10 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
     runQuery,
     explainQuery,
     cancelQuery,
+    finishTransaction,
+    setManualCommit,
+    changeConnection,
+    refreshTransactions,
     handleConnectionRemoved,
   };
 }

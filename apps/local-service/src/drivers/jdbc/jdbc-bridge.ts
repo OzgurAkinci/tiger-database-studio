@@ -29,6 +29,15 @@ export function explainBridgeError(message: string): string {
     );
   }
 
+  // IBM i: commitment control altında günlüğe alınmamış (journal) dosyaya yazma.
+  if (/\bSQL7008\b/.test(message)) {
+    return (
+      'This file is not journaled, so it cannot be changed inside a transaction (commitment control). ' +
+      'Switch the tab to auto-commit, or start journaling the file (STRJRNPF). ' +
+      message
+    );
+  }
+
   // IBM i: çok üyeli / kaynak fiziksel dosyanın hiç üyesi yok.
   if (/\bSQL0204\b.*\btype \*MEM not found/i.test(message)) {
     return (
@@ -277,8 +286,28 @@ export class JdbcBridge {
     queryId?: string;
     /** Varsayılan şema (JDBC setSchema); sorgudan sonra geri alınır. */
     schema?: string;
+    /** Manual transaction oturumu (begin ile açılır); verilirse onun bağlantısı kullanılır. */
+    session?: string;
   }) {
     return this.request<JdbcQueryResult>('query', options);
+  }
+
+  /** Auto-commit'i kapalı, ayrılmış bir bağlantı açar (manual transaction). */
+  begin(handle: string) {
+    return this.request<{ session: string }>('begin', { handle });
+  }
+
+  commit(session: string) {
+    return this.request<Record<string, never>>('commit', { session });
+  }
+
+  rollback(session: string) {
+    return this.request<Record<string, never>>('rollback', { session });
+  }
+
+  /** Oturumu kapatır; commit edilmemiş değişiklikler geri alınır. */
+  end(session: string) {
+    return this.request<Record<string, never>>('end', { session });
   }
 
   batch(options: {

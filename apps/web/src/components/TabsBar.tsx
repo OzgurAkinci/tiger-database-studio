@@ -1,6 +1,6 @@
 import { FileCode2, Loader2, Network, Plus, Table2, X } from '../icons';
 
-import { isDirty, type WorkspaceTab } from '../hooks/useWorkspaceTabs';
+import { hasPendingTransaction, isDirty, type WorkspaceTab } from '../hooks/useWorkspaceTabs';
 import type { ConnectionSafety } from '../lib/environments';
 
 interface TabsBarProps {
@@ -100,6 +100,15 @@ export default function TabsBar({
                   style={{ color: safety.info.color, background: `${safety.info.color}26` }}
                 >
                   {safety.info.short}
+                </span>
+              )}
+
+              {hasPendingTransaction(tab) && (
+                <span
+                  className="rounded bg-amber-500/15 px-1 text-[9px] font-semibold leading-4 text-amber-400"
+                  title="Uncommitted transaction"
+                >
+                  TX
                 </span>
               )}
 

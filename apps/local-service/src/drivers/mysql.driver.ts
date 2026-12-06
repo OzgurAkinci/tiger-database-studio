@@ -10,6 +10,7 @@ import type {
 
 import { ConnectionProfile } from '../connections/connections.service';
 import {
+  DriverSession,
   CompletionData,
   DatabaseColumn,
   DatabaseDriver,
@@ -288,80 +289,17 @@ export class MySqlDriver implements DatabaseDriver {
   ): Promise<QueryResult> {
     const pool = await this.getPool(connection, password);
     const poolConnection = await pool.getConnection();
-
-    const startedAt = performance.now();
     let destroyConnection = false;
-    let active = true;
-
-    if (options.onCancelAvailable) {
-      const threadId = poolConnection.threadId;
-
-      // İptal, havuzdaki başka bir bağlantı üzerinden gönderilir.
-      options.onCancelAvailable(async () => {
-        if (active) {
-          await pool.query('KILL QUERY ?', [threadId]);
-        }
-      });
-    }
 
     // Varsayılan şema bağlantının oturumunu değiştirir; sonunda geri alınır.
-    let schemaChanged = false;
+    const schemaChanged = Boolean(options.schema && options.schema !== connection.database);
 
     try {
-      if (options.schema && options.schema !== connection.database) {
-        schemaChanged = true;
-        await poolConnection.query(`USE ${this.dialect.quoteIdentifier(options.schema)}`);
-      }
-
-      const [result, fields] = await poolConnection.query(
-        { sql, timeout: options.timeoutMs },
-        parameters as any[],
-      );
-
-      const durationMs = Math.round(performance.now() - startedAt);
-
-      const results = normalizeResults(result, fields);
-
-      const statement =
-        [...results].reverse().find((item) => item.fields?.length) ??
-        results[results.length - 1];
-
-      const isRead = Boolean(statement.fields?.length);
-      const rows = statement.rows.slice(0, options.maxRows);
-
-      return {
-        columns: statement.fields?.map((field) => field.name) ?? [],
-        rows,
-        rowCount: isRead ? rows.length : statement.affectedRows,
-        durationMs,
-        truncated: statement.rows.length > rows.length,
-        statementCount: results.length,
-      };
+      return await this.runOn(pool, poolConnection, connection, sql, parameters, options, false);
     } catch (error) {
-      const { code, fatal } = error as { code?: string; fatal?: boolean };
-
-      if (code === 'PROTOCOL_SEQUENCE_TIMEOUT') {
-        destroyConnection = true;
-
-        // İstemci tarafı zaman aşımı sunucudaki sorguyu durdurmaz;
-        // başka bir bağlantıdan sorguyu sonlandır.
-        await pool
-          .query('KILL QUERY ?', [poolConnection.threadId])
-          .catch(() => undefined);
-
-        throw new Error(
-          `Query timed out after ${options.timeoutMs} ms and was cancelled.`,
-        );
-      }
-
-      if (fatal) {
-        destroyConnection = true;
-      }
-
+      if ((error as { fatal?: boolean }).fatal) destroyConnection = true;
       throw error;
     } finally {
-      active = false;
-
       if (!destroyConnection) {
         // Açık kalan transaction'ı geri al.
         await poolConnection.query('ROLLBACK').catch(() => {
@@ -389,6 +327,130 @@ export class MySqlDriver implements DatabaseDriver {
         poolConnection.release();
       }
     }
+  }
+
+  /**
+   * Sorguyu verilen bağlantıda çalıştırır. Bağlantıyı kullanılamaz bırakan
+   * hatalar `fatal: true` ile fırlatılır.
+   */
+  private async runOn(
+    pool: Pool,
+    poolConnection: PoolConnection,
+    connection: ConnectionProfile,
+    sql: string,
+    parameters: unknown[],
+    options: QueryOptions,
+    session: boolean,
+  ): Promise<QueryResult> {
+    const startedAt = performance.now();
+    let active = true;
+
+    if (options.onCancelAvailable) {
+      const threadId = poolConnection.threadId;
+
+      // İptal, havuzdaki başka bir bağlantı üzerinden gönderilir.
+      options.onCancelAvailable(async () => {
+        if (active) {
+          await pool.query('KILL QUERY ?', [threadId]);
+        }
+      });
+    }
+
+    try {
+      const target =
+        options.schema && options.schema !== connection.database
+          ? options.schema
+          : session
+            ? connection.database
+            : null;
+      if (target) {
+        await poolConnection.query(`USE ${this.dialect.quoteIdentifier(target)}`);
+      }
+
+      const [result, fields] = await poolConnection.query(
+        { sql, timeout: options.timeoutMs },
+        parameters as any[],
+      );
+
+      const durationMs = Math.round(performance.now() - startedAt);
+
+      const results = normalizeResults(result, fields);
+
+      const statement =
+        [...results].reverse().find((item) => item.fields?.length) ??
+        results[results.length - 1];
+
+      const isRead = Boolean(statement.fields?.length);
+      const rows = statement.rows.slice(0, options.maxRows);
+
+      return {
+        columns: statement.fields?.map((field) => field.name) ?? [],
+        rows,
+        rowCount: isRead ? rows.length : statement.affectedRows,
+        durationMs,
+        truncated: statement.rows.length > rows.length,
+        statementCount: results.length,
+      };
+    } catch (error) {
+      const { code } = error as { code?: string };
+
+      if (code === 'PROTOCOL_SEQUENCE_TIMEOUT') {
+        // İstemci tarafı zaman aşımı sunucudaki sorguyu durdurmaz;
+        // başka bir bağlantıdan sorguyu sonlandır. Bağlantı artık kullanılamaz.
+        await pool
+          .query('KILL QUERY ?', [poolConnection.threadId])
+          .catch(() => undefined);
+
+        throw Object.assign(
+          new Error(`Query timed out after ${options.timeoutMs} ms and was cancelled.`),
+          { fatal: true },
+        );
+      }
+
+      throw error;
+    } finally {
+      active = false;
+    }
+  }
+
+  /**
+   * Manual transaction oturumu: `autocommit = 0` ile her ifade açık
+   * transaction'a girer; COMMIT/ROLLBACK sonrası yenisi kendiliğinden başlar.
+   * Not: DDL (CREATE, ALTER, DROP…) MySQL'de örtük commit yapar.
+   */
+  async openSession(connection: ConnectionProfile, password: string | null): Promise<DriverSession> {
+    const pool = await this.getPool(connection, password);
+    const poolConnection = await pool.getConnection();
+
+    try {
+      await poolConnection.query('SET autocommit = 0');
+    } catch (error) {
+      poolConnection.destroy();
+      throw error;
+    }
+
+    return {
+      execute: (sql, parameters, options) =>
+        this.runOn(pool, poolConnection, connection, sql, parameters, options, true),
+      commit: async () => {
+        await poolConnection.query('COMMIT');
+      },
+      rollback: async () => {
+        await poolConnection.query('ROLLBACK');
+      },
+      close: async () => {
+        try {
+          await poolConnection.query('ROLLBACK');
+          await poolConnection.query('SET autocommit = 1');
+          if (connection.database) {
+            await poolConnection.query(`USE ${this.dialect.quoteIdentifier(connection.database)}`);
+          }
+          poolConnection.release();
+        } catch {
+          poolConnection.destroy();
+        }
+      },
+    };
   }
 
   async getSchemas(

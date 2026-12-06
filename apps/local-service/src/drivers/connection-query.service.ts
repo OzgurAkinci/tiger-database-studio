@@ -8,6 +8,7 @@ import { DEFAULT_QUERY_OPTIONS, QueryOptions } from './database-driver.interface
 import { ExecuteQueryDto } from './dto/execute-query.dto';
 import { assertReadOnlySql } from './read-only';
 import { RunningQueriesService } from './running-queries.service';
+import { TransactionSessionsService } from './transaction-sessions.service';
 
 @Injectable()
 export class ConnectionQueryService {
@@ -17,14 +18,15 @@ export class ConnectionQueryService {
     private readonly contextService: ConnectionContextService,
     private readonly runningQueries: RunningQueriesService,
     private readonly history: QueryHistoryService,
+    private readonly sessions: TransactionSessionsService,
   ) {}
 
   async executeQuery(
     connectionId: string,
     dto: ExecuteQueryDto,
   ): Promise<ExecuteQueryResponse> {
-    const { connection, password, driver } =
-      await this.contextService.resolve(connectionId);
+    const context = await this.contextService.resolve(connectionId);
+    const { connection, password, driver } = context;
 
     assertReadOnlySql(connection, dto.sql);
 
@@ -48,13 +50,27 @@ export class ConnectionQueryService {
     const startedAt = performance.now();
 
     try {
-      const result = await driver.executeQuery(
-        connection,
-        password,
-        dto.sql,
-        dto.parameters ?? [],
-        options,
-      );
+      let transaction: ExecuteQueryResponse['transaction'];
+      let result;
+
+      if (dto.sessionId) {
+        // Manual transaction: ayrılmış oturumda, commit edilmeden çalışır.
+        ({ result, state: transaction } = await this.sessions.execute(
+          dto.sessionId,
+          context,
+          dto.sql,
+          dto.parameters ?? [],
+          options,
+        ));
+      } else {
+        result = await driver.executeQuery(
+          connection,
+          password,
+          dto.sql,
+          dto.parameters ?? [],
+          options,
+        );
+      }
 
       this.contextService.markConnected(connectionId);
 
@@ -75,6 +91,7 @@ export class ConnectionQueryService {
         success: true,
         connectionId,
         ...result,
+        ...(transaction && { transaction }),
       };
     } catch (error) {
       const message = handle?.cancelRequested

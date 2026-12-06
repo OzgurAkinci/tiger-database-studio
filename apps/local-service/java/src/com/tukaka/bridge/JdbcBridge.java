@@ -52,6 +52,8 @@ public final class JdbcBridge {
 
     private static final Map<String, DataSource> SOURCES = new ConcurrentHashMap<>();
     private static final Map<String, Statement> RUNNING = new ConcurrentHashMap<>();
+    /** Manual transaction oturumları: auto-commit'i kapalı, ayrılmış bağlantılar. */
+    private static final Map<String, Session> SESSIONS = new ConcurrentHashMap<>();
     private static final AtomicLong HANDLES = new AtomicLong();
     private static final Object OUTPUT_LOCK = new Object();
     private static PrintStream out;
@@ -221,14 +223,87 @@ public final class JdbcBridge {
                 result.put("cancelled", statement != null);
                 return result;
             }
+            case "begin": {
+                DataSource source = source(request);
+                Connection connection = source.acquire();
+                try {
+                    connection.setAutoCommit(false);
+                } catch (SQLException error) {
+                    source.release(connection, true);
+                    throw error;
+                }
+                String id = "t" + HANDLES.incrementAndGet();
+                SESSIONS.put(id, new Session(source, connection));
+                Map<String, Object> result = new LinkedHashMap<>();
+                result.put("session", id);
+                return result;
+            }
+            case "commit": {
+                Session session = session(request);
+                try {
+                    session.connection.commit();
+                } catch (SQLException error) {
+                    if (isConnectionError(error)) session.broken = true;
+                    throw error;
+                }
+                return new LinkedHashMap<String, Object>();
+            }
+            case "rollback": {
+                Session session = session(request);
+                try {
+                    session.connection.rollback();
+                } catch (SQLException error) {
+                    if (isConnectionError(error)) session.broken = true;
+                    throw error;
+                }
+                return new LinkedHashMap<String, Object>();
+            }
+            case "end": {
+                // Commit edilmemiş değişiklikler geri alınır (release rollback yapar).
+                Session session = SESSIONS.remove(String.valueOf(request.get("session")));
+                if (session != null) session.source.release(session.connection, session.broken);
+                return new LinkedHashMap<String, Object>();
+            }
             case "close": {
                 DataSource source = SOURCES.remove(String.valueOf(request.get("handle")));
-                if (source != null) source.close();
+                if (source != null) {
+                    // Bu havuzun açık transaction oturumları geri alınıp kapatılır.
+                    SESSIONS.entrySet().removeIf(entry -> {
+                        if (entry.getValue().source != source) return false;
+                        entry.getValue().source.release(entry.getValue().connection, true);
+                        return true;
+                    });
+                    source.close();
+                }
                 return new LinkedHashMap<String, Object>();
             }
             default:
                 throw new IllegalArgumentException("Unknown operation: " + op);
         }
+    }
+
+    private static Session session(Map<String, Object> request) {
+        Session session = SESSIONS.get(String.valueOf(request.get("session")));
+        if (session == null) throw new IllegalStateException("The transaction session is closed.");
+        if (session.broken) throw new SessionLostException("The connection of this transaction was lost.");
+        return session;
+    }
+
+    /** Ayrılmış bağlantı ve ait olduğu havuz. */
+    static final class Session {
+        final DataSource source;
+        final Connection connection;
+        volatile boolean broken;
+
+        Session(DataSource source, Connection connection) {
+            this.source = source;
+            this.connection = connection;
+        }
+    }
+
+    /** Oturumun bağlantısı koptu: istemci oturumu kapatmalı. */
+    static final class SessionLostException extends IllegalStateException {
+        SessionLostException(String message) { super(message); }
     }
 
     private static DataSource source(Map<String, Object> request) {
@@ -250,7 +325,9 @@ public final class JdbcBridge {
 
         String schema = request.get("schema") != null ? String.valueOf(request.get("schema")) : null;
 
-        Connection connection = source.acquire();
+        // Manual transaction: oturumun bağlantısı kullanılır ve havuza dönmez.
+        Session session = request.get("session") != null ? session(request) : null;
+        Connection connection = session != null ? session.connection : source.acquire();
         boolean broken = false;
         Statement statement = null;
         // Varsayılan şema değiştirildiyse havuza dönmeden önce geri alınır.
@@ -328,7 +405,11 @@ public final class JdbcBridge {
                     broken = true;
                 }
             }
-            source.release(connection, broken);
+            if (session != null) {
+                if (broken) session.broken = true;
+            } else {
+                source.release(connection, broken);
+            }
         }
     }
 

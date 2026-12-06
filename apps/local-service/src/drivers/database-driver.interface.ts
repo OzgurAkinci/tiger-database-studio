@@ -83,6 +83,19 @@ export const DEFAULT_QUERY_OPTIONS = {
   timeoutMs: 30_000,
 } as const;
 
+/**
+ * Elle yönetilen transaction için ayrılmış bağlantı (auto-commit kapalı).
+ * İfadeler commit ya da rollback edilene kadar kalıcı olmaz. Aynı anda tek
+ * işlem çalıştırılmalıdır (çağıran taraf sıraya koyar).
+ */
+export interface DriverSession {
+  execute(sql: string, parameters: unknown[], options: QueryOptions): Promise<QueryResult>;
+  commit(): Promise<void>;
+  rollback(): Promise<void>;
+  /** Kaydedilmemiş değişiklikleri geri alır ve bağlantıyı bırakır. */
+  close(): Promise<void>;
+}
+
 export interface CompletionData {
   defaultSchema: string | null;
   schemas: Record<string, Record<string, string[]>>;
@@ -252,6 +265,15 @@ export interface DatabaseDriver {
     password: string | null,
     statements: ParameterizedStatement[],
   ): Promise<number[]>;
+
+  /**
+   * Elle commit edilecek bir oturum açar (Manual transaction modu). Transaction
+   * desteklemeyen sürücülerde (ClickHouse) tanımlı değildir.
+   */
+  openSession?(
+    connection: ConnectionProfile,
+    password: string | null,
+  ): Promise<DriverSession>;
 
   /**
    * Bağlantıya ait havuzu / açık handle'ı kapatır.

@@ -15,6 +15,7 @@ import {
   DatabaseForeignKey,
   DatabaseIndex,
   DatabaseRoutine,
+  DriverSession,
   ExplainPlanNode,
   ExplainResult,
   ParameterizedStatement,
@@ -179,9 +180,38 @@ export class PostgreSqlDriver implements DatabaseDriver {
   ): Promise<QueryResult> {
     const pool = await this.getPool(connection, password);
     const client = await pool.connect();
-
-    const startedAt = performance.now();
     let destroyClient = false;
+
+    try {
+      return await this.runOn(pool, client, sql, parameters, options, false);
+    } finally {
+      // Havuza dönen bağlantı, yeni açılmış bir bağlantı gibi temiz olmalı:
+      // açık kalan transaction geri alınır, oturum ayarları sıfırlanır.
+      try {
+        await client.query('ROLLBACK');
+        await client.query('DISCARD ALL');
+      } catch {
+        destroyClient = true;
+      }
+
+      client.release(destroyClient);
+    }
+  }
+
+  /**
+   * Sorguyu verilen bağlantıda çalıştırır. `session` modunda (manual
+   * transaction) varsayılan şema seçilmemişse sıfırlanır; havuz modunda
+   * bağlantı zaten her seferinde temizlenir.
+   */
+  private async runOn(
+    pool: Pool,
+    client: PoolClient,
+    sql: string,
+    parameters: unknown[],
+    options: QueryOptions,
+    session: boolean,
+  ): Promise<QueryResult> {
+    const startedAt = performance.now();
     let active = true;
 
     try {
@@ -190,10 +220,11 @@ export class PostgreSqlDriver implements DatabaseDriver {
       );
 
       if (options.schema) {
-        // Oturum ayarı; bağlantı havuza dönerken DISCARD ALL ile sıfırlanır.
         await client.query("SELECT set_config('search_path', $1, false)", [
           postgresSearchPath(options.schema),
         ]);
+      } else if (session) {
+        await client.query('RESET search_path');
       }
 
       const backendPid = (client as unknown as { processID?: number })
@@ -241,18 +272,63 @@ export class PostgreSqlDriver implements DatabaseDriver {
       };
     } finally {
       active = false;
-
-      // Havuza dönen bağlantı, yeni açılmış bir bağlantı gibi temiz olmalı:
-      // açık kalan transaction geri alınır, oturum ayarları sıfırlanır.
-      try {
-        await client.query('ROLLBACK');
-        await client.query('DISCARD ALL');
-      } catch {
-        destroyClient = true;
-      }
-
-      client.release(destroyClient);
     }
+  }
+
+  /**
+   * Manual transaction oturumu. Her çalıştırma bir savepoint içinde olur:
+   * hatalı bir sorgu yalnızca kendi etkisini geri alır, açık transaction
+   * "aborted" durumuna düşmez. SQL'in kendisi COMMIT/ROLLBACK içerirse
+   * ardından yeni bir transaction başlatılır.
+   */
+  async openSession(connection: ConnectionProfile, password: string | null): Promise<DriverSession> {
+    const pool = await this.getPool(connection, password);
+    const client = await pool.connect();
+
+    try {
+      await client.query('BEGIN');
+    } catch (error) {
+      client.release(true);
+      throw error;
+    }
+
+    // Zaten transaction içindeyse PostgreSQL yalnızca uyarı verir.
+    const ensureTransaction = () => client.query('BEGIN').catch(() => undefined);
+
+    return {
+      execute: async (sql, parameters, options) => {
+        await client.query('SAVEPOINT tukaka_run').catch(() => undefined);
+        try {
+          const result = await this.runOn(pool, client, sql, parameters, options, true);
+          await client.query('RELEASE SAVEPOINT tukaka_run').catch(() => undefined);
+          return result;
+        } catch (error) {
+          await client
+            .query('ROLLBACK TO SAVEPOINT tukaka_run; RELEASE SAVEPOINT tukaka_run')
+            .catch(() => undefined);
+          throw error;
+        } finally {
+          await ensureTransaction();
+        }
+      },
+      commit: async () => {
+        await client.query('COMMIT');
+        await ensureTransaction();
+      },
+      rollback: async () => {
+        await client.query('ROLLBACK');
+        await ensureTransaction();
+      },
+      close: async () => {
+        try {
+          await client.query('ROLLBACK');
+          await client.query('DISCARD ALL');
+          client.release();
+        } catch {
+          client.release(true);
+        }
+      },
+    };
   }
 
   async getSchemas(

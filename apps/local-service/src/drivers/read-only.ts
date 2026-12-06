@@ -165,3 +165,39 @@ export function assertWritable(profile: Pick<ConnectionProfile, 'options_json'>)
     throw new ForbiddenException('This connection is read-only: table data cannot be changed.');
   }
 }
+
+const TRANSACTION_END = new Set(['COMMIT', 'ROLLBACK', 'END', 'ABORT']);
+/** Veri değiştirmeyen oturum / transaction komutları. */
+const SESSION_COMMANDS = new Set(['BEGIN', 'START', 'SET', 'USE', 'SAVEPOINT', 'RELEASE']);
+
+/**
+ * Manual transaction modunda bir çalıştırmanın etkisi: SQL'in kendisi COMMIT /
+ * ROLLBACK içeriyorsa önceki bekleyen değişiklikler sonlanmış sayılır
+ * (`reset`); ardından gelen yazma ifadeleri `writes` ile sayılır.
+ *
+ * Yaklaşıktır: örneğin MySQL ve Oracle'da DDL örtük commit yapar ama burada
+ * bekleyen değişiklik sayılır (uyarı fazladan gösterilir, eksik değil).
+ */
+export function transactionEffect(sql: string): { reset: boolean; writes: number } {
+  let reset = false;
+  let writes = 0;
+
+  for (const tokens of statements(sql)) {
+    const first = tokens.find((token) => token.type === 'word');
+    if (!first) continue;
+
+    // `ROLLBACK TO SAVEPOINT x` transaction'ı bitirmez.
+    const words = tokens.filter((token) => token.type === 'word').map((token) => token.text);
+    if (first.text === 'ROLLBACK' && words.includes('TO')) continue;
+    if (TRANSACTION_END.has(first.text)) {
+      reset = true;
+      writes = 0;
+    } else if (SESSION_COMMANDS.has(first.text)) {
+      continue;
+    } else if (writeReason(tokens)) {
+      writes++;
+    }
+  }
+
+  return { reset, writes };
+}

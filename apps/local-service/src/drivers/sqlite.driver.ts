@@ -3,6 +3,7 @@ import Database from 'better-sqlite3';
 
 import { ConnectionProfile } from '../connections/connections.service';
 import {
+  DriverSession,
   CompletionData,
   DatabaseColumn,
   DatabaseDriver,
@@ -125,7 +126,61 @@ export class SqliteDriver implements DatabaseDriver {
     parameters: unknown[],
     options: QueryOptions,
   ): Promise<QueryResult> {
-    const db = await this.getDatabase(connection);
+    return this.runOn(await this.getDatabase(connection), connection, sql, parameters, options);
+  }
+
+  /**
+   * Manual transaction oturumu: dosyaya ayrı bir bağlantı açılır ve BEGIN ile
+   * transaction başlatılır. Commit edilene kadar yazma kilidi bu bağlantıda
+   * kalır; başka bağlantıların (Data Viewer, diğer uygulamalar) yazmaları
+   * kilit kalkana kadar bekler.
+   */
+  async openSession(connection: ConnectionProfile, _password: string | null): Promise<DriverSession> {
+    if (!connection.database) throw new Error('SQLite database file path is required.');
+
+    const db = new Database(connection.database, { readonly: false, fileMustExist: true, timeout: 10_000 });
+    db.pragma('foreign_keys = ON');
+    db.exec('BEGIN');
+
+    const ensureTransaction = () => {
+      if (db.open && !db.inTransaction) db.exec('BEGIN');
+    };
+
+    return {
+      execute: async (sql, parameters, options) => {
+        try {
+          return await this.runOn(db, connection, sql, parameters, options);
+        } finally {
+          ensureTransaction();
+        }
+      },
+      commit: async () => {
+        if (db.inTransaction) db.exec('COMMIT');
+        ensureTransaction();
+      },
+      rollback: async () => {
+        if (db.inTransaction) db.exec('ROLLBACK');
+        ensureTransaction();
+      },
+      close: async () => {
+        if (!db.open) return;
+        try {
+          if (db.inTransaction) db.exec('ROLLBACK');
+        } finally {
+          db.close();
+        }
+      },
+    };
+  }
+
+  private async runOn(
+    db: Database.Database,
+    connection: ConnectionProfile,
+    sql: string,
+    parameters: unknown[],
+    options: QueryOptions,
+  ): Promise<QueryResult> {
+    const _password = null;
 
     // SQLite'ta oturum düzeyinde varsayılan şema yoktur: eklenmiş (ATTACH)
     // bir veritabanı seçildiyse nitelenmemiş tablo adları ona yönlendirilir.

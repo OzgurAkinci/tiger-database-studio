@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Circle,
   Cpu,
@@ -40,16 +40,21 @@ import SettingsDialog from './components/SettingsDialog';
 import type { CursorPosition } from './components/SqlEditor';
 import TableTabView from './components/TableTabView';
 import TabsBar from './components/TabsBar';
+import TransactionPromptDialog, {
+  type TransactionChoice,
+} from './components/TransactionPromptDialog';
 import { useCompletion } from './hooks/useCompletion';
 import { useConnections } from './hooks/useConnections';
 import { useDrivers } from './hooks/useDrivers';
 import { useExplorer } from './hooks/useExplorer';
 import { SettingsContext, useApplyAppearance, useSettings } from './hooks/useSettings';
+import { databases } from './lib/databases';
 import { connectionSafety } from './lib/environments';
 import { formatShortcut, useMenuShortcuts, type MenuDefinition } from './lib/menu';
 import { resolveTableReference, type TableReference } from './lib/tableReference';
 import { ThemeContext, useResolvedTheme } from './lib/theme';
 import {
+  hasPendingTransaction,
   isDirty,
   useWorkspaceTabs,
   type QueryTab,
@@ -85,7 +90,63 @@ function App() {
     databaseTypeOf: (id) => connections.connections.find((item) => item.id === id)?.type ?? null,
     environmentOf: (id) =>
       connectionSafety(connections.connections.find((item) => item.id === id)).info,
+    supportsTransactions: (id) => {
+      const type = connections.connections.find((item) => item.id === id)?.type;
+      return type ? databases[type].supports.transactions : true;
+    },
   });
+
+  // ---------------------------------------------------------------------------
+  // Manual transaction: commit edilmemiş değişiklik sorusu
+  // ---------------------------------------------------------------------------
+
+  const [txPrompt, setTxPrompt] = useState<{ tabId: string; action: string } | null>(null);
+  const txPromptResolve = useRef<((proceed: boolean) => void) | null>(null);
+
+  /**
+   * Sekmede bekleyen değişiklik varsa commit / rollback / vazgeç sorar.
+   * true: işleme devam edilebilir (değişiklikler commit ya da geri alındı).
+   */
+  const settlePendingTransaction = (tabId: string, action: string): Promise<boolean> => {
+    const tab = workspace.tabs.find((item) => item.id === tabId);
+    if (!tab || !hasPendingTransaction(tab)) return Promise.resolve(true);
+
+    txPromptResolve.current?.(false);
+    setTxPrompt({ tabId, action });
+    return new Promise((resolve) => {
+      txPromptResolve.current = resolve;
+    });
+  };
+
+  const handleTxChoice = async (choice: TransactionChoice) => {
+    if (!txPrompt) return;
+    const resolve = txPromptResolve.current;
+    const proceed =
+      choice !== 'cancel' && (await workspace.finishTransaction(txPrompt.tabId, choice));
+    txPromptResolve.current = null;
+    setTxPrompt(null);
+    resolve?.(proceed);
+  };
+
+  const anyPendingTransaction = workspace.tabs.some(hasPendingTransaction);
+
+  // Commit edilmemiş değişiklik varken pencere/sayfa kapatılırken uyar.
+  // (Electron'da main süreci will-prevent-unload ile soru gösterir.)
+  useEffect(() => {
+    if (!anyPendingTransaction) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [anyPendingTransaction]);
+
+  // Bağlantı düzenlenince servis açık oturumları geri alır: durumu yenile.
+  const { refreshTransactions } = workspace;
+  useEffect(() => {
+    refreshTransactions();
+  }, [connections.connections, refreshTransactions]);
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [search, setSearch] = useState('');
@@ -140,7 +201,7 @@ function App() {
 
         // Yeni bağlantıyı, bağlantısı olmayan aktif sorgu sekmesine bağla.
         if (activeTab?.kind === 'query' && !activeTab.connectionId) {
-          workspace.updateQueryTab(activeTab.id, { connectionId: created.id });
+          workspace.changeConnection(activeTab.id, created.id);
         }
       }
 
@@ -308,8 +369,10 @@ function App() {
     setSaveDialogTabId(null);
   };
 
-  const closeTab = (id: string) => {
+  const closeTab = async (id: string) => {
     const tab = workspace.tabs.find((item) => item.id === id);
+
+    if (!(await settlePendingTransaction(id, 'closing the tab'))) return;
 
     if (
       tab?.kind === 'query' &&
@@ -410,7 +473,7 @@ function App() {
             global: true,
             disabled: !activeTab,
             onSelect: () => {
-              if (activeTab) closeTab(activeTab.id);
+              if (activeTab) void closeTab(activeTab.id);
             },
           },
           { separator: true },
@@ -726,7 +789,7 @@ function App() {
             tabs={workspace.tabs}
             activeTabId={workspace.activeTabId}
             onSelect={workspace.setActiveTabId}
-            onClose={closeTab}
+            onClose={(id) => void closeTab(id)}
             onNewQuery={() => newQueryTab()}
             safetyOf={(id) => connectionSafety(connections.connections.find((item) => item.id === id))}
           />
@@ -765,6 +828,23 @@ function App() {
                       if (tab.id === workspace.activeTabId) setCursor(position);
                     }}
                     onOpenTable={(reference) => openTableFromEditor(tab, reference)}
+                    onConnectionChange={(connectionId) => {
+                      void settlePendingTransaction(tab.id, 'changing the connection').then(
+                        (proceed) => {
+                          if (proceed) workspace.changeConnection(tab.id, connectionId);
+                        },
+                      );
+                    }}
+                    onManualCommitChange={(manual) => {
+                      void (manual
+                        ? Promise.resolve(true)
+                        : settlePendingTransaction(tab.id, 'switching to auto-commit')
+                      ).then((proceed) => {
+                        if (proceed) workspace.setManualCommit(tab.id, manual);
+                      });
+                    }}
+                    onCommit={() => void workspace.finishTransaction(tab.id, 'commit')}
+                    onRollback={() => void workspace.finishTransaction(tab.id, 'rollback')}
                   />
                 ) : tab.kind === 'er' ? (
                   <ErDiagramView
@@ -950,6 +1030,23 @@ function App() {
           onSave={saveQueryAs}
         />
       )}
+
+      {txPrompt &&
+        (() => {
+          const tab = workspace.tabs.find(
+            (item): item is QueryTab => item.id === txPrompt.tabId && item.kind === 'query',
+          );
+          return (
+            <TransactionPromptDialog
+              title={tab?.title ?? 'Query'}
+              action={txPrompt.action}
+              writeCount={tab?.tx?.writeCount ?? 0}
+              pendingSince={tab?.tx?.pendingSince ?? null}
+              busy={Boolean(tab?.txBusy)}
+              onChoose={(choice) => void handleTxChoice(choice)}
+            />
+          );
+        })()}
     </div>
     </ThemeContext.Provider>
     </SettingsContext.Provider>

@@ -1,6 +1,7 @@
 import { useCallback, useMemo } from 'react';
 import {
   AlertTriangle,
+  Check,
   CheckCircle2,
   Eraser,
   GitBranch,
@@ -12,6 +13,7 @@ import {
   Square,
   Table2,
   Terminal,
+  Undo2,
 } from '../icons';
 import type {
   CompletionMetadata,
@@ -44,6 +46,12 @@ interface QueryTabViewProps {
   onCursorChange: (position: CursorPosition) => void;
   /** Ctrl/Cmd+tıklanan tablo adını tablo sekmesinde açar. */
   onOpenTable: (reference: TableReference) => Promise<string | null>;
+  /** Bağlantı seçimi (açık transaction varsa App önce sorar). */
+  onConnectionChange: (connectionId: string | null) => void;
+  /** Auto-commit / manual commit geçişi. */
+  onManualCommitChange: (manual: boolean) => void;
+  onCommit: () => void;
+  onRollback: () => void;
 }
 
 export default function QueryTabView({
@@ -60,6 +68,10 @@ export default function QueryTabView({
   onSave,
   onCursorChange,
   onOpenTable,
+  onConnectionChange,
+  onManualCommitChange,
+  onCommit,
+  onRollback,
 }: QueryTabViewProps) {
   const connection = connections.find((item) => item.id === tab.connectionId);
   const result = tab.result;
@@ -91,6 +103,12 @@ export default function QueryTabView({
 
   const canCancel = connection ? databases[connection.type].supports.cancel : true;
   const canExplain = connection ? databases[connection.type].supports.explain : true;
+  const canTransact = connection ? databases[connection.type].supports.transactions : true;
+
+  const tx = tab.manualCommit ? tab.tx : null;
+  const pending = Boolean(tx?.open && tx.pending);
+  const pendingSince = tx?.pendingSince ? new Date(tx.pendingSince).toLocaleTimeString() : null;
+  const txLocked = tab.running || tab.txBusy;
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -104,9 +122,7 @@ export default function QueryTabView({
         <div className="flex items-center gap-2">
           <select
             value={tab.connectionId ?? ''}
-            onChange={(event) =>
-              onChange({ connectionId: event.target.value || null, schema: null })
-            }
+            onChange={(event) => onConnectionChange(event.target.value || null)}
             aria-label="Connection"
             className="px-3 py-1.5 rounded border border-(--c-303541) bg-(--c-1c2029) text-xs text-gray-200 outline-none"
           >
@@ -161,6 +177,69 @@ export default function QueryTabView({
               <Lock size={10} />
               Read-only
             </span>
+          )}
+
+          {connection && (
+            <div
+              role="group"
+              aria-label="Transaction mode"
+              className="flex shrink-0 overflow-hidden rounded border border-(--c-303541) text-[11px]"
+              title={
+                canTransact
+                  ? 'Auto-commit: every statement is saved immediately. Manual: changes stay in an open transaction until you commit or roll back (rolled back automatically after 60 minutes idle).'
+                  : 'This database does not support transactions'
+              }
+            >
+              {([false, true] as const).map((manual) => (
+                <button
+                  key={String(manual)}
+                  type="button"
+                  aria-pressed={tab.manualCommit === manual}
+                  disabled={txLocked || (manual && !canTransact)}
+                  onClick={() => onManualCommitChange(manual)}
+                  className={`whitespace-nowrap px-2 py-1 disabled:opacity-50 ${
+                    tab.manualCommit === manual
+                      ? 'bg-(--c-292e39) text-gray-100'
+                      : 'text-gray-500 hover:text-gray-300'
+                  }`}
+                >
+                  {manual ? 'Manual' : 'Auto'}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {connection && tab.manualCommit && (
+            <>
+              <button
+                type="button"
+                onClick={onCommit}
+                disabled={txLocked || !tx?.open}
+                title="Commit the open transaction"
+                className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded bg-emerald-600 px-2 py-1 text-[11px] font-medium text-[white] hover:bg-emerald-500 disabled:opacity-40"
+              >
+                {tab.txBusy ? <Loader2 size={11} className="animate-spin" /> : <Check size={11} />}
+                Commit
+              </button>
+              <button
+                type="button"
+                onClick={onRollback}
+                disabled={txLocked || !tx?.open}
+                title="Roll back the open transaction"
+                className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded border border-(--c-303541) px-2 py-1 text-[11px] text-gray-300 hover:bg-(--c-292e39) disabled:opacity-40"
+              >
+                <Undo2 size={11} />
+                Rollback
+              </button>
+              {pending && (
+                <span
+                  className="shrink-0 whitespace-nowrap rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-400"
+                  title={`Uncommitted changes${pendingSince ? ` since ${pendingSince}` : ''}. Other sessions do not see them, and locks may be held until you commit or roll back.`}
+                >
+                  {tx!.writeCount} pending
+                </span>
+              )}
+            </>
           )}
 
           {tab.connectionId && !connection && (
@@ -433,6 +512,16 @@ export default function QueryTabView({
               </span>
             )}
             {safety.readOnly && <span>read-only</span>}
+            {connection && tab.manualCommit && (
+              <span
+                className={pending ? 'font-semibold text-amber-400' : undefined}
+                title="Manual commit: changes are kept in a transaction until you commit. Idle transactions are rolled back after 60 minutes."
+              >
+                {pending
+                  ? `Transaction open · ${tx!.writeCount} uncommitted${pendingSince ? ` since ${pendingSince}` : ''}`
+                  : 'Manual commit'}
+              </span>
+            )}
             <span>{connection ? connection.type : 'SQL'}</span>
           </span>
         </div>
