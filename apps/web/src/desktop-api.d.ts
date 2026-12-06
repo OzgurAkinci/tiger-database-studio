@@ -19,6 +19,14 @@ declare global {
     | 'close'
     | 'quit';
 
+  interface DesktopProcessMemory {
+    pid: number;
+    /** Electron süreç tipi: Browser (ana), Tab (arayüz), GPU, Utility … */
+    type: string;
+    name: string | null;
+    workingSetBytes: number;
+  }
+
   /** Kökteki package.json sürümü (vite.config.ts `define`). */
   const __APP_VERSION__: string;
 
@@ -38,6 +46,8 @@ declare global {
       windowCommand?: (command: DesktopWindowCommand) => Promise<void>;
       /** Pencere düğmelerinin (küçült/büyüt/kapat) renklerini temaya uydurur. */
       setTheme?: (theme: 'dark' | 'light') => void;
+      /** Electron süreçlerinin bellek kullanımı (RAM göstergesi). */
+      memory?: () => Promise<DesktopProcessMemory[]>;
     };
   }
 }

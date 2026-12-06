@@ -593,6 +593,12 @@ export default function SettingsDialog({ settings, onClose, onSave }: SettingsDi
                 Use View → Zoom In / Zoom Out (Ctrl+= / Ctrl+-) to scale the whole interface. Fonts for
                 each part of the app are under <strong>Fonts</strong>.
               </p>
+              <Toggle
+                label="Show memory usage in the status bar"
+                hint="The app's RAM use, updated every 2 seconds. Click it for a breakdown by process."
+                checked={draft.showMemoryUsage}
+                onChange={(showMemoryUsage) => set({ showMemoryUsage })}
+              />
             </>
           )}
 

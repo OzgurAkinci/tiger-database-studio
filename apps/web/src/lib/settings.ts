@@ -85,6 +85,8 @@ export interface AppSettings {
   transactionMode: TransactionMode;
   /** :ad ve ? içeren sorgularda değerleri sor. */
   queryParameters: boolean;
+  /** Durum çubuğunda uygulamanın anlık bellek kullanımı. */
+  showMemoryUsage: boolean;
   snippets: Snippet[];
   /** Varsayılandan farklı kısayollar ('' = kapalı). */
   shortcuts: ShortcutOverrides;
@@ -127,6 +129,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   scriptOnError: 'stop',
   transactionMode: 'auto',
   queryParameters: true,
+  showMemoryUsage: true,
   snippets: DEFAULT_SNIPPETS,
   shortcuts: {},
 };
@@ -242,6 +245,7 @@ export function normalizeSettings(raw: unknown): AppSettings {
       d.transactionMode,
     ),
     queryParameters: bool(source.queryParameters, d.queryParameters),
+    showMemoryUsage: bool(source.showMemoryUsage, d.showMemoryUsage),
     snippets: normalizeSnippets(source.snippets),
     shortcuts: normalizeShortcutOverrides(source.shortcuts),
   };

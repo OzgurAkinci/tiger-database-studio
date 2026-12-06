@@ -38,6 +38,7 @@ import QueryTabView from './components/QueryTabView';
 import SchemaCompareView from './components/SchemaCompareView';
 import SaveQueryDialog from './components/SaveQueryDialog';
 import SettingsDialog from './components/SettingsDialog';
+import MemoryIndicator from './components/MemoryIndicator';
 import type { CursorPosition } from './components/SqlEditor';
 import TableTabView from './components/TableTabView';
 import ParametersDialog from './components/ParametersDialog';
@@ -1031,6 +1032,7 @@ function App() {
           )}
         </div>
         <div className="flex items-center gap-4">
+          {settings.showMemoryUsage && <MemoryIndicator />}
           <span>Limit {settings.maxRows.toLocaleString()} rows</span>
           {import.meta.env.DEV && (
             <span className="flex items-center gap-1">

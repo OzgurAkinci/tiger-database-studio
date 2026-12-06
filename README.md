@@ -128,6 +128,12 @@ veritabanı istemcisi (macOS ve Windows).
   `FOR UPDATE` / `FOR SHARE` gibi kilitleyen okumalarda transaction korunur. Data Viewer
   değişiklikleri kilitli bir satırı en fazla 10 sn bekler (Oracle'da çağrı 60 sn ile sınırlı), sonra
   geri alınır.
+- **Bellek göstergesi:** durum çubuğundaki "RAM" uygulamanın anlık bellek kullanımını 2 saniyede
+  bir gösterir (2 GB'ı aşınca sarıya döner); tıklayınca süreç süreç dağılım (arayüz, ana süreç, GPU,
+  local service, Java köprüsü), son 2 dakikanın grafiği ve en yüksek değer açılır. Değerler
+  fiziksel bellektir (Windows'ta working set); Görev Yöneticisi'nin varsayılan sütunu özel belleği
+  gösterdiği için biraz daha düşük görünebilir. Tarayıcıda çalışırken yalnızca local service ve
+  sekmenin JavaScript belleği ölçülür. Ayarlar → Appearance'tan kapatılır.
 - **Görselleştirme:** EXPLAIN plan ağacı (maliyet çubuklarıyla), ER diyagramı (SVG dışa aktarma).
 - **Tema:** koyu, açık ya da sistem.
 

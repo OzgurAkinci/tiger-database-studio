@@ -21,4 +21,6 @@ contextBridge.exposeInMainWorld('desktopAPI', {
   windowCommand: (command) => ipcRenderer.invoke('tukaka:window-command', command),
   /** Başlık çubuğu düğmelerinin renklerini temaya uydurur. */
   setTheme: (theme) => ipcRenderer.send('tukaka:set-theme', theme),
+  /** Electron süreçlerinin bellek kullanımı. */
+  memory: () => ipcRenderer.invoke('tukaka:memory'),
 });

@@ -663,3 +663,10 @@ export interface ErDiagramResponse {
   /** Tablo sayısı sınırı aşıldıysa true. */
   truncated: boolean;
 }
+
+/** GET /system/memory: local service ve Java köprüsü bellek kullanımı (bayt). */
+export interface ServiceMemory {
+  service: { pid: number; rss: number; heapUsed: number };
+  /** Çalışan JDBC köprüleri (Java süreçleri); `rss` okunamazsa null. */
+  javaBridges: Array<{ pid: number; rss: number | null }>;
+}

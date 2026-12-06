@@ -21,6 +21,11 @@ export class AppController {
     return this.appService.getHealth();
   }
 
+  @Get('system/memory')
+  getMemory() {
+    return this.appService.getMemory();
+  }
+
   /**
    * Electron kapanırken servisi düzgünce kapatır. Yalnızca oturum token'ı
    * tanımlıyken (uygulama başlattığında) vardır ve token ister.

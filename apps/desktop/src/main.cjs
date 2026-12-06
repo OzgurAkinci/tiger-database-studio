@@ -530,6 +530,21 @@ ipcMain.handle('tukaka:window-command', (event, command) => {
   run(event.sender, window);
 });
 
+/**
+ * Uygulamanın Electron süreçlerinin bellek kullanımı (durum çubuğundaki RAM
+ * göstergesi). workingSetSize KB'dir; Node'un process.memoryUsage().rss
+ * değeriyle aynı ölçüdür.
+ */
+ipcMain.handle('tukaka:memory', (event) => {
+  if (!senderWindow(event)) return [];
+  return app.getAppMetrics().map((metric) => ({
+    pid: metric.pid,
+    type: metric.type,
+    name: metric.serviceName || metric.name || null,
+    workingSetBytes: (metric.memory?.workingSetSize ?? 0) * 1024,
+  }));
+});
+
 ipcMain.on('tukaka:set-theme', (event, theme) => {
   const window = senderWindow(event);
   const colors = TITLE_BAR_THEMES[theme];

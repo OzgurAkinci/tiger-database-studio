@@ -127,6 +127,16 @@ export function locateBridge(env: NodeJS.ProcessEnv = process.env): JdbcBridgeLo
  * Süreç ilk istekte başlatılır; çökerse bir sonraki istekte yeniden başlatılır.
  */
 export class JdbcBridge {
+  /** Çalışan köprüler (bellek göstergesi tüm Java süreçlerini toplar). */
+  private static readonly instances = new Set<JdbcBridge>();
+
+  /** Çalışan köprülerin (Java süreçlerinin) kimlikleri; RAM göstergesi için. */
+  static runningPids(): number[] {
+    return [...JdbcBridge.instances]
+      .map((bridge) => bridge.child?.pid)
+      .filter((pid): pid is number => typeof pid === 'number');
+  }
+
   private readonly logger = new Logger(JdbcBridge.name);
 
   private child: ChildProcessWithoutNullStreams | null = null;
@@ -159,6 +169,7 @@ export class JdbcBridge {
       );
 
       this.child = child;
+      JdbcBridge.instances.add(this);
       let started = false;
 
       // Eski (durdurulmuş) bir sürecin gecikmeli olayları yeni süreci etkilemesin.

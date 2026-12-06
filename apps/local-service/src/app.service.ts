@@ -1,6 +1,9 @@
 
 import { Injectable } from '@nestjs/common';
+import type { ServiceMemory } from '@tukaka/contracts';
 import { DatabaseService } from './database/database.service';
+import { JdbcBridge } from './drivers/jdbc/jdbc-bridge';
+import { processMemory } from './process-memory';
 
 @Injectable()
 export class AppService {
@@ -10,6 +13,18 @@ export class AppService {
 
   getHello(): string {
     return 'TUKAKA Database Studio Local Service';
+  }
+
+  /** Servisin ve çalışan Java köprülerinin bellek kullanımı (RAM göstergesi). */
+  async getMemory(): Promise<ServiceMemory> {
+    const usage = process.memoryUsage();
+    const javaBridges = await Promise.all(
+      JdbcBridge.runningPids().map(async (pid) => ({ pid, rss: await processMemory(pid) })),
+    );
+    return {
+      service: { pid: process.pid, rss: usage.rss, heapUsed: usage.heapUsed },
+      javaBridges,
+    };
   }
 
   getHealth() {
