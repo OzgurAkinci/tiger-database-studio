@@ -21,7 +21,8 @@ import {
   QueryResult,
   SchemaColumnRow,
 } from './database-driver.interface';
-import type { ResultSet } from '@tukaka/contracts';
+import type { ActivityAction, ActivitySnapshot, ResultSet } from '@tukaka/contracts';
+import { CLICKHOUSE_ACTIVITY_SQL, clickhouseActivity } from './activity';
 import { readSet, withResultSets, writeSet } from './result-sets';
 import { PoolRegistry } from './pool-registry';
 import { clickhouseDialect } from './sql-dialects';
@@ -454,6 +455,24 @@ export class ClickHouseDriver implements DatabaseDriver {
     const lines = (await result.json<{ explain: string }>()).map((row) => row.explain);
 
     return { nodes: explainLinesToNodes(lines), raw: lines.join('\n') };
+  }
+
+  async getActivity(connection: ConnectionProfile, password: string | null): Promise<ActivitySnapshot> {
+    return clickhouseActivity(await this.rows(connection, password, CLICKHOUSE_ACTIVITY_SQL));
+  }
+
+  async activityAction(
+    connection: ConnectionProfile,
+    password: string | null,
+    queryId: string,
+    action: ActivityAction,
+  ): Promise<void> {
+    if (action !== 'cancel') throw new Error('ClickHouse has no sessions to end; cancel the query instead.');
+    const client = await this.getClient(connection, password);
+    await client.command({
+      query: 'KILL QUERY WHERE query_id = {queryId:String} ASYNC',
+      query_params: { queryId },
+    });
   }
 
   async executeInTransaction(

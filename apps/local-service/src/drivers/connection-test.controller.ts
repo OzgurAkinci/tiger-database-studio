@@ -1,5 +1,6 @@
 
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -10,9 +11,10 @@ import {
   Query,
   Res,
 } from '@nestjs/common';
-import type { ScriptEvent } from '@tukaka/contracts';
+import type { ActivityAction, ScriptEvent } from '@tukaka/contracts';
 import type { Response } from 'express';
 
+import { ActivityService } from './activity.service';
 import { ConnectionTestService } from './connection-test.service';
 import { ExecuteQueryDto } from './dto/execute-query.dto';
 import { ExecuteScriptDto } from './dto/execute-script.dto';
@@ -39,7 +41,27 @@ export class ConnectionTestController {
     private readonly schemaObjects: SchemaObjectsService,
     private readonly sessions: TransactionSessionsService,
     private readonly scriptRunner: ScriptRunnerService,
+    private readonly activity: ActivityService,
   ) {}
+
+  /** Activity Monitor: veritabanındaki oturumlar, sorgular ve kilit beklemeleri. */
+  @Get(':id/activity')
+  getActivity(@Param('id', ParseUUIDPipe) id: string) {
+    return this.activity.list(id);
+  }
+
+  @Post(':id/activity/:sessionId/:action')
+  activityAction(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('sessionId') sessionId: string,
+    @Param('action') action: string,
+  ) {
+    if (action !== 'cancel' && action !== 'terminate') {
+      throw new BadRequestException('Unknown action.');
+    }
+    if (sessionId.length > 100) throw new BadRequestException('Invalid session id.');
+    return this.activity.act(id, sessionId, action as ActivityAction).then(() => ({ success: true }));
+  }
 
   @Get(':id/transactions/:sessionId')
   transactionState(@Param('sessionId', ParseUUIDPipe) sessionId: string) {

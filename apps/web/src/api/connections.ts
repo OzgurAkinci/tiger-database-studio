@@ -1,4 +1,6 @@
 import type {
+  ActivityAction,
+  ActivitySnapshot,
   ApiMessage,
   ApplyChangesPayload,
   ApplyChangesResponse,
@@ -120,6 +122,13 @@ export const connectionsApi = {
 
   getErDiagram: (id: string, schema: string) =>
     request<ErDiagramResponse>(`/connections/${id}/schemas/${enc(schema)}/er`),
+
+  /** Activity Monitor: veritabanındaki oturumlar. */
+  getActivity: (id: string) => request<ActivitySnapshot>(`/connections/${id}/activity`),
+
+  /** Oturumun sorgusunu iptal eder ya da oturumu sonlandırır. */
+  activityAction: (id: string, sessionId: string, action: ActivityAction) =>
+    request<{ success: boolean }>(`/connections/${id}/activity/${enc(sessionId)}/${action}`, { method: 'POST' }),
 
   explain: (id: string, sql: string, schema?: string | null) =>
     request<ExplainResponse>(`/connections/${id}/explain`, {

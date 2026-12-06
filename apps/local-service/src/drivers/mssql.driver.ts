@@ -4,6 +4,8 @@ import sql from 'mssql';
 import type { config as MssqlConfig, IRecordSet } from 'mssql';
 
 import { ConnectionProfile } from '../connections/connections.service';
+import type { ActivityAction, ActivitySnapshot } from '@tukaka/contracts';
+import { type ActivityRow, integerId, MSSQL_ACTIVITY_SQL, mssqlActivity } from './activity';
 import { ACQUIRE_TIMEOUT_MS, EDIT_LOCK_TIMEOUT_MS, POOL_SIZE } from './connection-limits';
 import {
   DriverSession,
@@ -154,6 +156,48 @@ export class MssqlDriver implements DatabaseDriver {
       await pool.connect();
       return pool;
     });
+  }
+
+  /** Activity Monitor'ün tek bağlantılık havuzu (ana havuz doluyken de çalışır). */
+  private readonly monitorPools = new PoolRegistry<sql.ConnectionPool>((pool) => pool.close());
+
+  private monitorPool(connection: ConnectionProfile, password: string | null) {
+    return this.monitorPools.get(connection, password, async () => {
+      const pool = new sql.ConnectionPool({ ...this.config(connection, password, 1), requestTimeout: 15_000 });
+      pool.on('error', (error: Error) => {
+        this.logger.warn(`SQL Server monitor error (${connection.name}): ${error.message}`);
+      });
+      await pool.connect();
+      return pool;
+    });
+  }
+
+  async getActivity(connection: ConnectionProfile, password: string | null): Promise<ActivitySnapshot> {
+    const pool = await this.monitorPool(connection, password);
+    try {
+      const result = await pool.request().query<ActivityRow>(MSSQL_ACTIVITY_SQL);
+      return mssqlActivity(result.recordset ?? []);
+    } catch (error) {
+      if (/VIEW (SERVER|DATABASE) (PERFORMANCE )?STATE/i.test(String((error as Error)?.message))) {
+        throw new Error(
+          'Your login needs the VIEW SERVER STATE permission to list sessions (GRANT VIEW SERVER STATE TO <login>).',
+        );
+      }
+      throw error;
+    }
+  }
+
+  async activityAction(
+    connection: ConnectionProfile,
+    password: string | null,
+    sessionId: string,
+    action: ActivityAction,
+  ): Promise<void> {
+    if (action === 'cancel') {
+      throw new Error("SQL Server cannot cancel another session's query; terminate the session instead.");
+    }
+    const pool = await this.monitorPool(connection, password);
+    await pool.request().batch(`KILL ${integerId(sessionId)}`);
   }
 
   private async query<T extends Row>(
@@ -794,11 +838,11 @@ export class MssqlDriver implements DatabaseDriver {
     }
   }
 
-  release(connectionId: string): Promise<void> {
-    return this.pools.release(connectionId);
+  async release(connectionId: string): Promise<void> {
+    await Promise.all([this.pools.release(connectionId), this.monitorPools.release(connectionId)]);
   }
 
-  releaseAll(): Promise<void> {
-    return this.pools.releaseAll();
+  async releaseAll(): Promise<void> {
+    await Promise.all([this.pools.releaseAll(), this.monitorPools.releaseAll()]);
   }
 }

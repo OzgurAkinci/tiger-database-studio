@@ -670,3 +670,43 @@ export interface ServiceMemory {
   /** Çalışan JDBC köprüleri (Java süreçleri); `rss` okunamazsa null. */
   javaBridges: Array<{ pid: number; rss: number | null }>;
 }
+
+/** Activity Monitor: veritabanındaki bir oturum (bağlantı). */
+export interface ActivitySession {
+  /** Veritabanının oturum kimliği (PostgreSQL pid, MySQL thread id, SQL Server spid, Oracle "sid,serial#", ClickHouse query_id). */
+  id: string;
+  user: string | null;
+  database: string | null;
+  /** İstemci adresi / makine. */
+  client: string | null;
+  application: string | null;
+  /** Ortak durum: çalışıyor, boşta, boşta ama transaction açık, kilit bekliyor. */
+  status: 'active' | 'idle' | 'idleInTransaction' | 'waiting' | 'other';
+  /** Veritabanının kendi durum metni (ör. "idle in transaction", "Sleep", "suspended"). */
+  state: string | null;
+  /** Çalışan (ya da son çalışan) SQL. */
+  query: string | null;
+  /** Şu anki ifadenin ya da durumun süresi (ms). */
+  durationMs: number | null;
+  /** Açık transaction'ın süresi (ms); yoksa null. */
+  transactionMs: number | null;
+  /** Bekleme nedeni (kilit, G/Ç …). */
+  wait: string | null;
+  /** Bu oturumu bekleten oturumların kimlikleri. */
+  blockedBy: string[];
+  /** Bu uygulamanın (TUKAKA) açtığı bağlantı; bilinmiyorsa null. */
+  ownApp: boolean | null;
+}
+
+export interface ActivitySnapshot {
+  sessions: ActivitySession[];
+  /** Desteklenen işlemler. */
+  canCancel: boolean;
+  canTerminate: boolean;
+  /** Kilit bekleme ilişkileri gösteriliyor mu. */
+  showsLocks: boolean;
+  /** Yetki kısıtı gibi kullanıcıya gösterilecek not. */
+  notice: string | null;
+}
+
+export type ActivityAction = 'cancel' | 'terminate';

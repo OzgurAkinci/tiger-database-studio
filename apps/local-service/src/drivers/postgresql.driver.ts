@@ -9,6 +9,8 @@ import type {
 } from 'pg';
 
 import { ConnectionProfile } from '../connections/connections.service';
+import type { ActivityAction, ActivitySnapshot } from '@tukaka/contracts';
+import { APP_NAME, integerId, POSTGRES_ACTIVITY_SQL, postgresActivity } from './activity';
 import { EDIT_LOCK_TIMEOUT_MS, EDIT_STATEMENT_TIMEOUT_MS, POOL_SIZE } from './connection-limits';
 import {
   CompletionData,
@@ -100,6 +102,51 @@ export class PostgreSqlDriver implements DatabaseDriver {
     return this.pools.get(connection, password, () =>
       this.createPool(connection, password),
     );
+  }
+
+  /** Activity Monitor'ün tek bağlantılık havuzu (ana havuz doluyken de çalışır). */
+  private readonly monitorPools = new PoolRegistry<Pool>((pool) => pool.end());
+
+  private monitorPool(connection: ConnectionProfile, password: string | null): Promise<Pool> {
+    return this.monitorPools.get(connection, password, async () => {
+      // Ana havuzun doğrulanmış ayarları (SSL geri dönüşü dahil).
+      const config = poolConfigs.get(await this.getPool(connection, password));
+      if (!config) throw new Error('PostgreSQL connection settings are not available.');
+      const pool = new Pool({
+        ...config,
+        max: 1,
+        idleTimeoutMillis: 60_000,
+        statement_timeout: 15_000,
+        application_name: `${APP_NAME} (monitor)`,
+      });
+      pool.on('error', (error) => {
+        this.logger.warn(`Idle PostgreSQL monitor error (${connection.name}): ${error.message}`);
+      });
+      return pool;
+    });
+  }
+
+  async getActivity(connection: ConnectionProfile, password: string | null): Promise<ActivitySnapshot> {
+    const pool = await this.monitorPool(connection, password);
+    const result = await pool.query(POSTGRES_ACTIVITY_SQL);
+    return postgresActivity(result.rows);
+  }
+
+  async activityAction(
+    connection: ConnectionProfile,
+    password: string | null,
+    sessionId: string,
+    action: ActivityAction,
+  ): Promise<void> {
+    const pool = await this.monitorPool(connection, password);
+    const fn = action === 'cancel' ? 'pg_cancel_backend' : 'pg_terminate_backend';
+    const result = await pool.query(`SELECT ${fn}($1) AS ok`, [integerId(sessionId)]);
+    if (result.rows[0]?.ok !== true) {
+      throw new Error(
+        'The session could not be signalled: it has ended, or your user may not signal it ' +
+          '(the same role, a superuser or pg_signal_backend is required).',
+      );
+    }
   }
 
   private async createPool(
@@ -930,11 +977,11 @@ export class PostgreSqlDriver implements DatabaseDriver {
     });
   }
 
-  release(connectionId: string): Promise<void> {
-    return this.pools.release(connectionId);
+  async release(connectionId: string): Promise<void> {
+    await Promise.all([this.pools.release(connectionId), this.monitorPools.release(connectionId)]);
   }
 
-  releaseAll(): Promise<void> {
-    return this.pools.releaseAll();
+  async releaseAll(): Promise<void> {
+    await Promise.all([this.pools.releaseAll(), this.monitorPools.releaseAll()]);
   }
 }

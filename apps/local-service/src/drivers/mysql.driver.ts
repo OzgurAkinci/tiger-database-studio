@@ -10,6 +10,15 @@ import type {
 } from 'mysql2/promise';
 
 import { ConnectionProfile } from '../connections/connections.service';
+import type { ActivityAction, ActivitySnapshot } from '@tukaka/contracts';
+import {
+  type ActivityRow,
+  integerId,
+  MYSQL_ACTIVITY_FALLBACK_SQL,
+  MYSQL_ACTIVITY_SQL,
+  MYSQL_LOCK_WAIT_SQL,
+  mysqlActivity,
+} from './activity';
 import { acquireWithTimeout, EDIT_LOCK_TIMEOUT_MS, POOL_SIZE } from './connection-limits';
 import {
   DriverSession,
@@ -222,6 +231,66 @@ export class MySqlDriver implements DatabaseDriver {
     return this.pools.get(connection, password, () =>
       this.createPool(connection, password),
     );
+  }
+
+  /** Activity Monitor'ün tek bağlantılık havuzu (ana havuz doluyken de çalışır). */
+  private readonly monitorPools = new PoolRegistry<Pool>((pool) => pool.end());
+
+  private monitorPool(connection: ConnectionProfile, password: string | null): Promise<Pool> {
+    return this.monitorPools.get(connection, password, async () => {
+      const options = poolOptions.get(await this.getPool(connection, password));
+      if (!options) throw new Error('MySQL connection settings are not available.');
+      return createPool({ ...options, connectionLimit: 1, maxIdle: 1 });
+    });
+  }
+
+  private async monitorQuery(pool: Pool, sql: string): Promise<ActivityRow[]> {
+    const poolConnection = await acquire(pool);
+    try {
+      const [rows] = await poolConnection.query({ sql, timeout: 15_000 });
+      return rows as ActivityRow[];
+    } finally {
+      poolConnection.release();
+    }
+  }
+
+  async getActivity(connection: ConnectionProfile, password: string | null): Promise<ActivitySnapshot> {
+    const pool = await this.monitorPool(connection, password);
+
+    let rows: ActivityRow[];
+    let limited = false;
+    try {
+      rows = await this.monitorQuery(pool, MYSQL_ACTIVITY_SQL);
+    } catch {
+      // INNODB_TRX için PROCESS yetkisi gerekir.
+      rows = await this.monitorQuery(pool, MYSQL_ACTIVITY_FALLBACK_SQL);
+      limited = true;
+    }
+
+    let lockWaits: ActivityRow[] | null = null;
+    if (!limited) {
+      for (const sql of MYSQL_LOCK_WAIT_SQL) {
+        try {
+          lockWaits = await this.monitorQuery(pool, sql);
+          break;
+        } catch {
+          // Sürüm ya da yetki: sıradaki kaynağı dene.
+        }
+      }
+    }
+
+    return mysqlActivity(rows, lockWaits, limited);
+  }
+
+  async activityAction(
+    connection: ConnectionProfile,
+    password: string | null,
+    sessionId: string,
+    action: ActivityAction,
+  ): Promise<void> {
+    const pool = await this.monitorPool(connection, password);
+    const id = integerId(sessionId);
+    await this.monitorQuery(pool, action === 'cancel' ? `KILL QUERY ${id}` : `KILL ${id}`);
   }
 
   private async createPool(
@@ -950,11 +1019,11 @@ export class MySqlDriver implements DatabaseDriver {
     });
   }
 
-  release(connectionId: string): Promise<void> {
-    return this.pools.release(connectionId);
+  async release(connectionId: string): Promise<void> {
+    await Promise.all([this.pools.release(connectionId), this.monitorPools.release(connectionId)]);
   }
 
-  releaseAll(): Promise<void> {
-    return this.pools.releaseAll();
+  async releaseAll(): Promise<void> {
+    await Promise.all([this.pools.releaseAll(), this.monitorPools.releaseAll()]);
   }
 }

@@ -1,5 +1,7 @@
 
 import type {
+  ActivityAction,
+  ActivitySnapshot,
   ConnectionProfile,
   DatabaseColumn,
   DatabaseForeignKey,
@@ -283,6 +285,20 @@ export interface DatabaseDriver {
     connection: ConnectionProfile,
     password: string | null,
   ): Promise<DriverSession>;
+
+  /**
+   * Activity Monitor: veritabanındaki oturumlar ve kilit beklemeleri. Havuz
+   * doluyken de çalışsın diye ayrı, tek bağlantılık bir izleme havuzu kullanır.
+   */
+  getActivity?(connection: ConnectionProfile, password: string | null): Promise<ActivitySnapshot>;
+
+  /** Bir oturumun sorgusunu iptal eder ya da oturumu sonlandırır. */
+  activityAction?(
+    connection: ConnectionProfile,
+    password: string | null,
+    sessionId: string,
+    action: ActivityAction,
+  ): Promise<void>;
 
   /**
    * Bağlantıya ait havuzu / açık handle'ı kapatır.

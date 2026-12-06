@@ -39,6 +39,8 @@ import SchemaCompareView from './components/SchemaCompareView';
 import SaveQueryDialog from './components/SaveQueryDialog';
 import SettingsDialog from './components/SettingsDialog';
 import MemoryIndicator from './components/MemoryIndicator';
+import ActivityMonitorView from './components/ActivityMonitorView';
+import { supportsActivity } from './lib/activity';
 import type { CursorPosition } from './components/SqlEditor';
 import TableTabView from './components/TableTabView';
 import ParametersDialog from './components/ParametersDialog';
@@ -531,7 +533,9 @@ function App() {
         ? `ER · ${activeTab.schema}`
         : activeTab?.kind === 'compare'
           ? 'Compare Schemas'
-          : activeTab?.table;
+          : activeTab?.kind === 'activity'
+            ? 'Activity Monitor'
+            : activeTab?.table;
 
   // ---------------------------------------------------------------------------
   // Menü (File / Edit / View / Window / Help)
@@ -633,6 +637,13 @@ function App() {
             onSelect: () => setQueriesPanel('history'),
           },
           { label: 'Compare Schemas', onSelect: () => workspace.openCompareTab() },
+          {
+            label: 'Activity Monitor',
+            disabled: !activeConnectionId || !supportsActivity(activeConnection?.type),
+            onSelect: () => {
+              if (activeConnectionId) workspace.openActivityTab(activeConnectionId);
+            },
+          },
           { separator: true },
           { label: 'Zoom In', shortcut: 'Ctrl+=', global: true, onSelect: () => windowCommand('zoomIn') },
           { label: 'Zoom Out', shortcut: 'Ctrl+-', global: true, onSelect: () => windowCommand('zoomOut') },
@@ -853,6 +864,7 @@ function App() {
                 onOpenTable={workspace.openTableTab}
                 onOpenErDiagram={workspace.openErTab}
                 onCompareSchema={(connectionId, schema) => workspace.openCompareTab({ connectionId, schema })}
+                onOpenActivity={workspace.openActivityTab}
                 onCreateTable={(connectionId, schema) =>
                   setTableDesigner({ connectionId, schema })
                 }
@@ -988,6 +1000,13 @@ function App() {
                     onChange={(patch) => workspace.updateTab(tab.id, patch)}
                     onOpenScript={(connectionId, sql) => newQueryTab(connectionId, sql)}
                     onOpenTable={workspace.openTableTab}
+                  />
+                ) : tab.kind === 'activity' ? (
+                  <ActivityMonitorView
+                    connectionId={tab.connectionId}
+                    connection={connections.connections.find((item) => item.id === tab.connectionId)}
+                    active={tab.id === workspace.activeTabId}
+                    onOpenSql={(sql) => newQueryTab(tab.connectionId, sql)}
                   />
                 ) : tab.kind === 'er' ? (
                   <ErDiagramView

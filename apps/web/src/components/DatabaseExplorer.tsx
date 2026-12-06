@@ -29,6 +29,7 @@ import { schemaKey, type ExplorerState } from '../hooks/useExplorer';
 import { connectionsApi } from '../api/connections';
 import type { TableTab } from '../hooks/useWorkspaceTabs';
 import { databases, qualifiedName } from '../lib/databases';
+import { supportsActivity } from '../lib/activity';
 import { connectionSafety } from '../lib/environments';
 import { CONNECTION_DRAG_TYPE } from '../lib/dragTypes';
 import type { MenuEntry } from '../lib/menu';
@@ -61,6 +62,8 @@ export interface DatabaseExplorerProps {
   onOpenErDiagram: (connectionId: string, schema: string) => void;
   /** Şemayı kaynak seçerek karşılaştırma sekmesi açar. */
   onCompareSchema?: (connectionId: string, schema: string) => void;
+  /** Activity Monitor sekmesini açar. */
+  onOpenActivity?: (connectionId: string) => void;
   onCreateTable: (connectionId: string, schema: string) => void;
   onOpenRoutine: (connectionId: string, schema: string, routine: DatabaseRoutine) => void;
   /** Sağ tık menüsündeki "Move to Collection" için. */
@@ -87,6 +90,7 @@ export default function DatabaseExplorer({
   onOpenTable,
   onOpenErDiagram,
   onCompareSchema,
+  onOpenActivity,
   onCreateTable,
   onOpenRoutine,
   collections = [],
@@ -128,6 +132,9 @@ export default function DatabaseExplorer({
 
     return [
       { label: 'New Query', onSelect: () => onNewQuery(connection.id) },
+      ...(onOpenActivity && supportsActivity(connection.type)
+        ? [{ label: 'Activity Monitor', onSelect: () => onOpenActivity(connection.id) }]
+        : []),
       {
         label: expanded ? 'Collapse' : 'Show Database Objects',
         onSelect: () => explorer.toggleConnection(connection.id),

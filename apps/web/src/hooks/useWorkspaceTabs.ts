@@ -107,7 +107,14 @@ export interface CompareTab {
   target: SchemaRef | null;
 }
 
-export type WorkspaceTab = QueryTab | TableTab | ErTab | CompareTab;
+/** Activity Monitor: bağlantının veritabanındaki oturumlar ve kilitler. */
+export interface ActivityTab {
+  kind: 'activity';
+  id: string;
+  connectionId: string;
+}
+
+export type WorkspaceTab = QueryTab | TableTab | ErTab | CompareTab | ActivityTab;
 
 const STORAGE_KEY = 'tukaka.workspace';
 
@@ -121,7 +128,8 @@ type PersistedTab =
       'kind' | 'id' | 'connectionId' | 'schema' | 'table' | 'tableType' | 'view'
     >
   | ErTab
-  | CompareTab;
+  | CompareTab
+  | ActivityTab;
 
 interface PersistedWorkspace {
   tabs: PersistedTab[];
@@ -177,7 +185,7 @@ function restore(): { tabs: WorkspaceTab[]; activeTabId: string | null } {
         ];
       }
 
-      if (tab?.kind === 'table' || tab?.kind === 'er' || tab?.kind === 'compare') {
+      if (tab?.kind === 'table' || tab?.kind === 'er' || tab?.kind === 'compare' || tab?.kind === 'activity') {
         return [{ ...tab }];
       }
 
@@ -213,7 +221,7 @@ function persist(tabs: WorkspaceTab[], activeTabId: string | null) {
   const data: PersistedWorkspace = {
     activeTabId,
     tabs: tabs.map((tab): PersistedTab =>
-      tab.kind === 'er' || tab.kind === 'compare'
+      tab.kind === 'er' || tab.kind === 'compare' || tab.kind === 'activity'
         ? { ...tab }
         : tab.kind === 'query'
         ? {
@@ -454,6 +462,20 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
 
     const tab: ErTab = { kind: 'er', id: newId(), connectionId, schema };
 
+    setTabs((previous) => [...previous, tab]);
+    setActiveTabId(tab.id);
+  }, []);
+
+  /** Bağlantının Activity Monitor sekmesi (varsa ona geçilir). */
+  const openActivityTab = useCallback((connectionId: string) => {
+    const existing = tabsRef.current.find(
+      (tab) => tab.kind === 'activity' && tab.connectionId === connectionId,
+    );
+    if (existing) {
+      setActiveTabId(existing.id);
+      return;
+    }
+    const tab: ActivityTab = { kind: 'activity', id: newId(), connectionId };
     setTabs((previous) => [...previous, tab]);
     setActiveTabId(tab.id);
   }, []);
@@ -1021,6 +1043,7 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
     openTableTab,
     openErTab,
     openCompareTab,
+    openActivityTab,
     closeTab,
     runQuery,
     explainQuery,

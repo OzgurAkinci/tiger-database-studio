@@ -5,6 +5,8 @@ import type { Connection, Pool } from 'oracledb';
 import { randomBytes } from 'node:crypto';
 
 import { ConnectionProfile } from '../connections/connections.service';
+import type { ActivityAction, ActivitySnapshot } from '@tukaka/contracts';
+import { type ActivityRow, ORACLE_ACTIVITY_SQL, oracleActivity, oracleSessionId } from './activity';
 import { ACQUIRE_TIMEOUT_MS, EDIT_STATEMENT_TIMEOUT_MS, POOL_SIZE } from './connection-limits';
 import {
   DriverSession,
@@ -108,29 +110,84 @@ export class OracleDriver implements DatabaseDriver {
   private readonly pools = new PoolRegistry<Pool>((pool) => pool.close(0));
 
   private getPool(connection: ConnectionProfile, password: string | null) {
-    return this.pools.get(connection, password, async () => {
-      if (!connection.host || !connection.port || !connection.username) {
-        throw new Error('Invalid Oracle connection configuration.');
-      }
+    return this.pools.get(connection, password, () => this.createPool(connection, password, POOL_SIZE));
+  }
 
-      const pool = await oracledb.createPool({
-        user: connection.username,
-        password: password ?? '',
-        connectString: oracleConnectString(connection),
-        poolMin: 0,
-        poolMax: POOL_SIZE,
-        poolIncrement: 1,
-        poolTimeout: 60,
-        // Havuz doluyken bağlantı bekleme sınırı (varsayılan 60 sn).
-        queueTimeout: ACQUIRE_TIMEOUT_MS,
-      });
+  private async createPool(connection: ConnectionProfile, password: string | null, size: number) {
+    if (!connection.host || !connection.port || !connection.username) {
+      throw new Error('Invalid Oracle connection configuration.');
+    }
 
-      // Bağlantı bilgilerini havuz kurulurken doğrula.
-      const probe = await pool.getConnection();
-      await probe.close();
-
-      return pool;
+    const pool = await oracledb.createPool({
+      user: connection.username,
+      password: password ?? '',
+      connectString: oracleConnectString(connection),
+      poolMin: 0,
+      poolMax: size,
+      poolIncrement: 1,
+      poolTimeout: 60,
+      // Havuz doluyken bağlantı bekleme sınırı (varsayılan 60 sn).
+      queueTimeout: ACQUIRE_TIMEOUT_MS,
     });
+
+    // Bağlantı bilgilerini havuz kurulurken doğrula.
+    const probe = await pool.getConnection();
+    await probe.close();
+
+    return pool;
+  }
+
+  /** Activity Monitor'ün tek bağlantılık havuzu (ana havuz doluyken de çalışır). */
+  private readonly monitorPools = new PoolRegistry<Pool>((pool) => pool.close(0));
+
+  private async withMonitor<T>(
+    connection: ConnectionProfile,
+    password: string | null,
+    work: (conn: Connection) => Promise<T>,
+  ): Promise<T> {
+    const pool = await this.monitorPools.get(connection, password, () => this.createPool(connection, password, 1));
+    const conn = await pool.getConnection();
+    conn.callTimeout = 15_000;
+    try {
+      return await work(conn);
+    } catch (error) {
+      const message = String((error as Error)?.message);
+      if (/ORA-00942/.test(message)) {
+        throw new Error(
+          'Your user cannot read V$SESSION. Grant SELECT_CATALOG_ROLE (or SELECT on V_$SESSION, V_$SQL and V_$TRANSACTION).',
+        );
+      }
+      if (/ORA-01031/.test(message)) {
+        throw new Error('Your user needs the ALTER SYSTEM privilege to cancel queries or end sessions.');
+      }
+      throw error;
+    } finally {
+      conn.callTimeout = 0;
+      await conn.close().catch(() => undefined);
+    }
+  }
+
+  async getActivity(connection: ConnectionProfile, password: string | null): Promise<ActivitySnapshot> {
+    return this.withMonitor(connection, password, async (conn) => {
+      const result = await conn.execute<ActivityRow>(ORACLE_ACTIVITY_SQL, {}, {
+        outFormat: oracledb.OUT_FORMAT_OBJECT,
+      });
+      return oracleActivity(result.rows ?? []);
+    });
+  }
+
+  async activityAction(
+    connection: ConnectionProfile,
+    password: string | null,
+    sessionId: string,
+    action: ActivityAction,
+  ): Promise<void> {
+    const id = oracleSessionId(sessionId);
+    await this.withMonitor(connection, password, (conn) =>
+      conn.execute(
+        action === 'cancel' ? `ALTER SYSTEM CANCEL SQL '${id}'` : `ALTER SYSTEM KILL SESSION '${id}' IMMEDIATE`,
+      ),
+    );
   }
 
   private async withConnection<T>(
@@ -836,11 +893,11 @@ export class OracleDriver implements DatabaseDriver {
     });
   }
 
-  release(connectionId: string): Promise<void> {
-    return this.pools.release(connectionId);
+  async release(connectionId: string): Promise<void> {
+    await Promise.all([this.pools.release(connectionId), this.monitorPools.release(connectionId)]);
   }
 
-  releaseAll(): Promise<void> {
-    return this.pools.releaseAll();
+  async releaseAll(): Promise<void> {
+    await Promise.all([this.pools.releaseAll(), this.monitorPools.releaseAll()]);
   }
 }

@@ -128,6 +128,20 @@ veritabanı istemcisi (macOS ve Windows).
   `FOR UPDATE` / `FOR SHARE` gibi kilitleyen okumalarda transaction korunur. Data Viewer
   değişiklikleri kilitli bir satırı en fazla 10 sn bekler (Oracle'da çağrı 60 sn ile sınırlı), sonra
   geri alınır.
+- **Activity Monitor:** gezginde bağlantıya sağ tık → Activity Monitor (ya da View → Activity
+  Monitor). Veritabanındaki oturumları, çalışan sorguları, süreleri, açık transaction'ların yaşını ve
+  kilit beklemelerini gösterir; kim kimi bekletiyor ("blocks 2", "waits for 2288") ve zincirin başındaki
+  oturum kırmızıyla işaretlenir. 2/5/10/30 sn'de bir yenilenir (sekme görünürken). Bir oturum seçilince
+  tam SQL'i, "Open in Editor", "Cancel Query" (oturum bağlı kalır) ve "Terminate Session" (bağlantı
+  kapanır, transaction geri alınır) çıkar; ikisi de onay ister, salt okunur bağlantılarda kapalıdır,
+  yapılan işlemler servis günlüğüne yazılır. İzleyici ayrı, tek bağlantılık bir havuz kullanır: uygulamanın
+  bağlantıları dolu olsa da çalışır. Desteklenenler ve gereken yetkiler: PostgreSQL (`pg_stat_activity`;
+  başka kullanıcıların sorgu metni için superuser ya da `pg_read_all_stats`, sonlandırmak için aynı rol ya
+  da `pg_signal_backend`), MySQL / MariaDB (`PROCESSLIST`, `INNODB_TRX`, kilitler için `sys` şeması;
+  tüm oturumlar için PROCESS yetkisi), SQL Server (`VIEW SERVER STATE`; sorgu iptali yoktur, KILL ile
+  oturum sonlandırılır), Oracle (`V$SESSION`, `V$SQL`, `V$TRANSACTION` okuma; iptal/sonlandırma için
+  ALTER SYSTEM; sorgu iptali 18c+), ClickHouse (yalnızca çalışan sorgular ve iptal). SQLite ve IBM i
+  desteklenmez.
 - **Bellek göstergesi:** durum çubuğundaki "RAM" uygulamanın anlık bellek kullanımını 2 saniyede
   bir gösterir (2 GB'ı aşınca sarıya döner); tıklayınca süreç süreç dağılım (arayüz, ana süreç, GPU,
   local service, Java köprüsü), son 2 dakikanın grafiği ve en yüksek değer açılır. Değerler

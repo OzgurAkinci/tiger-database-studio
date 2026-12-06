@@ -1,6 +1,6 @@
-
 import { Module } from '@nestjs/common';
 
+import { ActivityService } from './activity.service';
 import { ConnectionsModule } from '../connections/connections.module';
 import { CredentialModule } from '../credentials/credential.module';
 import { JdbcDriversModule } from '../jdbc-drivers/jdbc-drivers.module';
@@ -25,6 +25,7 @@ import { TransactionSessionsService } from './transaction-sessions.service';
   imports: [ConnectionsModule, CredentialModule, QueriesModule, JdbcDriversModule],
   controllers: [ConnectionTestController, QueryCancelController, SshController],
   providers: [
+    ActivityService,
     DriverFactory,
     ConnectionContextService,
     ConnectionTestService,
