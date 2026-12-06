@@ -111,6 +111,7 @@ export default function QueryTabView({
     if (box && box.height > 0) setLayout({ resultsRatio: (box.bottom - clientY) / box.height });
   };
   const [hasSelection, setHasSelection] = useState(false);
+  const [searchSlot, setSearchSlot] = useState<HTMLDivElement | null>(null);
   const handleCursorChange = useCallback(
     (position: CursorPosition) => {
       setHasSelection(Boolean(position.selected));
@@ -385,8 +386,8 @@ export default function QueryTabView({
         style={{ height: `${resultsRatio * 100}%` }}
         className="min-h-[96px] flex flex-col border-t border-(--c-303541) bg-(--c-151820)"
       >
-        <div className="h-11 shrink-0 flex items-center justify-between px-4 border-b border-(--c-292d36)">
-          <div className="flex items-center h-full gap-5">
+        <div className="h-11 shrink-0 flex items-center justify-between gap-4 px-4 border-b border-(--c-292d36)">
+          <div className="flex shrink-0 items-center h-full gap-5">
             {(
               [
                 ['results', 'Results', Table2],
@@ -413,7 +414,9 @@ export default function QueryTabView({
             ))}
           </div>
 
-          <div className="flex items-center gap-3 text-gray-500">
+          <div className="flex min-w-0 items-center gap-3 text-gray-500">
+            {/* Sonuç arama çubuğu buraya çizilir (ResultGrid searchTarget). */}
+            <div ref={setSearchSlot} className="flex min-w-0 items-center" />
             <button
               type="button"
               title="Run last query again"
@@ -469,6 +472,7 @@ export default function QueryTabView({
                 columns={result.columns}
                 rows={result.rows}
                 searchable
+                searchTarget={searchSlot}
                 tableName={resultTable}
                 databaseType={connection?.type ?? null}
               />

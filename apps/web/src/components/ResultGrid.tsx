@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowDown,
   ArrowUp,
@@ -50,6 +51,11 @@ interface ResultGridProps {
    * çalıştırılmadan. Düzenlenebilir tablolarda kullanılmaz (satır sırası değişir).
    */
   searchable?: boolean;
+  /**
+   * Verilirse arama çubuğu tablonun üstü yerine bu öğenin içine (ör. sonuç
+   * panelinin başlık satırı) çizilir; tablo tüm yüksekliği kullanır.
+   */
+  searchTarget?: HTMLElement | null;
   /** "INSERT olarak kopyala" için tablo adı ve tırnaklama. */
   tableName?: string | null;
   databaseType?: DatabaseType | null;
@@ -155,6 +161,7 @@ export default function ResultGrid({
   primaryKey = [],
   children,
   searchable = false,
+  searchTarget = null,
   tableName,
   databaseType = null,
   getRowState,
@@ -501,72 +508,80 @@ export default function ResultGrid({
 
   const detailCell = f && detailOpen ? { pos: f, value: viewRows[f.row]?.[columns[f.col]] } : null;
 
+  const searchBar = searchable && (
+    <div
+      className={
+        searchTarget
+          ? 'flex min-w-0 items-center gap-2 text-[11px]'
+          : 'flex h-8 shrink-0 items-center gap-2 border-b border-(--c-292d36) bg-(--c-14171d) px-2 text-[11px]'
+      }
+    >
+      <div className="flex h-6 w-44 min-w-0 shrink items-center xl:w-64 gap-1.5 rounded border border-(--c-303541) bg-(--c-1c2029) px-2 focus-within:border-blue-500">
+        <Search size={11} className="shrink-0 text-gray-500" />
+        <input
+          ref={searchRef}
+          value={search}
+          onChange={(event) => changeSearch(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              event.preventDefault();
+              if (search) changeSearch('');
+              else scrollRef.current?.focus();
+            } else if (event.key === 'Enter' || event.key === 'ArrowDown') {
+              event.preventDefault();
+              scrollRef.current?.focus();
+              if (viewRows.length > 0) select({ row: 0, col: 0 }, false);
+            }
+          }}
+          placeholder={`Search in results (${formatShortcutLabel(shortcutFor('findInResults', settings.shortcuts))})`}
+          aria-label="Search in results"
+          className="min-w-0 flex-1 bg-transparent text-gray-200 outline-none placeholder:text-gray-600"
+        />
+        {search && (
+          <button
+            type="button"
+            onClick={() => changeSearch('')}
+            title="Clear (Esc)"
+            className="text-gray-500 hover:text-white"
+          >
+            <X size={11} />
+          </button>
+        )}
+      </div>
+      <select
+        value={searchColumn}
+        onChange={(event) => changeSearch(search, event.target.value)}
+        aria-label="Search column"
+        className="h-6 max-w-40 rounded border border-(--c-303541) bg-(--c-1c2029) px-1.5 text-gray-300 outline-none"
+      >
+        <option value="">All columns</option>
+        {columns.map((column) => (
+          <option key={column} value={column}>
+            {column}
+          </option>
+        ))}
+      </select>
+      {visible && (
+        <span className="whitespace-nowrap tabular-nums text-gray-500">
+          {visible.length.toLocaleString()} of {rows.length.toLocaleString()} rows
+        </span>
+      )}
+      {fixedLayout && (
+        <button
+          type="button"
+          onClick={() => setWidths({})}
+          className={`${searchTarget ? '' : 'ml-auto '}whitespace-nowrap text-gray-500 hover:text-white`}
+          title="Fit columns to their content again"
+        >
+          Reset widths
+        </button>
+      )}
+    </div>
+  );
+
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {searchable && (
-        <div className="flex h-8 shrink-0 items-center gap-2 border-b border-(--c-292d36) bg-(--c-14171d) px-2 text-[11px]">
-          <div className="flex h-6 w-64 items-center gap-1.5 rounded border border-(--c-303541) bg-(--c-1c2029) px-2 focus-within:border-blue-500">
-            <Search size={11} className="shrink-0 text-gray-500" />
-            <input
-              ref={searchRef}
-              value={search}
-              onChange={(event) => changeSearch(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Escape') {
-                  event.preventDefault();
-                  if (search) changeSearch('');
-                  else scrollRef.current?.focus();
-                } else if (event.key === 'Enter' || event.key === 'ArrowDown') {
-                  event.preventDefault();
-                  scrollRef.current?.focus();
-                  if (viewRows.length > 0) select({ row: 0, col: 0 }, false);
-                }
-              }}
-              placeholder={`Search in results (${formatShortcutLabel(shortcutFor('findInResults', settings.shortcuts))})`}
-              aria-label="Search in results"
-              className="min-w-0 flex-1 bg-transparent text-gray-200 outline-none placeholder:text-gray-600"
-            />
-            {search && (
-              <button
-                type="button"
-                onClick={() => changeSearch('')}
-                title="Clear (Esc)"
-                className="text-gray-500 hover:text-white"
-              >
-                <X size={11} />
-              </button>
-            )}
-          </div>
-          <select
-            value={searchColumn}
-            onChange={(event) => changeSearch(search, event.target.value)}
-            aria-label="Search column"
-            className="h-6 max-w-40 rounded border border-(--c-303541) bg-(--c-1c2029) px-1.5 text-gray-300 outline-none"
-          >
-            <option value="">All columns</option>
-            {columns.map((column) => (
-              <option key={column} value={column}>
-                {column}
-              </option>
-            ))}
-          </select>
-          {visible && (
-            <span className="tabular-nums text-gray-500">
-              {visible.length.toLocaleString()} of {rows.length.toLocaleString()} rows
-            </span>
-          )}
-          {fixedLayout && (
-            <button
-              type="button"
-              onClick={() => setWidths({})}
-              className="ml-auto text-gray-500 hover:text-white"
-              title="Fit columns to their content again"
-            >
-              Reset widths
-            </button>
-          )}
-        </div>
-      )}
+      {searchBar && (searchTarget ? createPortal(searchBar, searchTarget) : searchBar)}
 
       <div className="flex min-h-0 flex-1">
         <div
