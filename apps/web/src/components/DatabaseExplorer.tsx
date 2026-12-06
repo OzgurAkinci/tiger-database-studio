@@ -20,11 +20,14 @@ import type {
   ConnectionCollection,
   ConnectionProfile,
   DatabaseRoutine,
+  DatabaseTable,
 } from '@tukaka/contracts';
 
 import type { ConnectionTestStatus } from '../hooks/useConnections';
 import { schemaKey, type ExplorerState } from '../hooks/useExplorer';
-import { databases } from '../lib/databases';
+import { connectionsApi } from '../api/connections';
+import type { TableTab } from '../hooks/useWorkspaceTabs';
+import { databases, qualifiedName } from '../lib/databases';
 import { connectionSafety } from '../lib/environments';
 import { CONNECTION_DRAG_TYPE } from '../lib/dragTypes';
 import type { MenuEntry } from '../lib/menu';
@@ -52,6 +55,7 @@ export interface DatabaseExplorerProps {
     schema: string,
     table: string,
     type: 'table' | 'view',
+    view?: TableTab['view'],
   ) => void;
   onOpenErDiagram: (connectionId: string, schema: string) => void;
   onCreateTable: (connectionId: string, schema: string) => void;
@@ -151,6 +155,40 @@ export default function DatabaseExplorer({
       },
       { separator: true },
       { label: 'Delete Connection…', onSelect: () => onDelete(connection) },
+    ];
+  };
+
+  const tableMenu = (
+    connection: ConnectionProfile,
+    schema: string,
+    table: DatabaseTable,
+  ): MenuEntry[] => {
+    const open = (view: TableTab['view']) =>
+      onOpenTable(connection.id, schema, table.name, table.type, view);
+    const copyDdl = async () => {
+      try {
+        const details = await connectionsApi.getTableDetails(connection.id, schema, table.name);
+        if (details.ddl) {
+          await navigator.clipboard.writeText(details.ddl);
+          return;
+        }
+      } catch {
+        // Hata DDL sekmesinde gösterilir.
+      }
+      open('ddl');
+    };
+
+    return [
+      { label: 'Open Data', onSelect: () => open('data') },
+      { label: 'Show Structure', onSelect: () => open('structure') },
+      { label: 'Show DDL', onSelect: () => open('ddl') },
+      { separator: true },
+      { label: 'Copy DDL', onSelect: () => void copyDdl() },
+      {
+        label: 'Copy Name',
+        onSelect: () =>
+          void navigator.clipboard?.writeText(qualifiedName(connection.type, schema, table.name)),
+      },
     ];
   };
 
@@ -421,6 +459,14 @@ export default function DatabaseExplorer({
                                 onClick={() =>
                                   onOpenTable(connection.id, schema.name, table.name, table.type)
                                 }
+                                onContextMenu={(event) => {
+                                  event.preventDefault();
+                                  setMenu({
+                                    x: event.clientX,
+                                    y: event.clientY,
+                                    items: tableMenu(connection, schema.name, table),
+                                  });
+                                }}
                                 title={`${table.type}: ${table.name}`}
                                 className={`w-full flex items-center gap-2 px-2 py-1.5 rounded text-left ${
                                   isActive

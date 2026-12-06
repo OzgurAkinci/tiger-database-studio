@@ -20,6 +20,8 @@ import {
   SchemaColumnRow,
   SqlDialect,
 } from '../database-driver.interface';
+import type { ResultSet } from '@tukaka/contracts';
+import { withResultSets, writeSet } from '../result-sets';
 import { PoolRegistry } from '../pool-registry';
 import {
   clickhouseDialect,
@@ -218,6 +220,7 @@ export class GenericJdbcDriver implements DatabaseDriver {
     let last: JdbcQueryResult | null = null;
     let affected = 0;
     let statementCount = 0;
+    const sets: ResultSet[] = [];
 
     for (const statement of statements) {
       if (cancelled) break;
@@ -237,6 +240,16 @@ export class GenericJdbcDriver implements DatabaseDriver {
 
       affected += result.affected;
       statementCount += result.statementCount;
+      sets.push(
+        result.columns.length > 0
+          ? {
+              columns: result.columns,
+              rows: result.rows,
+              rowCount: result.rows.length,
+              truncated: result.truncated,
+            }
+          : writeSet(result.affected),
+      );
 
       if (result.columns.length > 0 || !last || last.columns.length === 0) {
         last = result;
@@ -249,14 +262,17 @@ export class GenericJdbcDriver implements DatabaseDriver {
 
     const isRead = last!.columns.length > 0;
 
-    return {
-      columns: last!.columns,
-      rows: last!.rows,
-      rowCount: isRead ? last!.rows.length : affected,
-      durationMs: Math.round(performance.now() - startedAt),
-      truncated: last!.truncated,
-      statementCount,
-    };
+    return withResultSets(
+      {
+        columns: last!.columns,
+        rows: last!.rows,
+        rowCount: isRead ? last!.rows.length : affected,
+        durationMs: Math.round(performance.now() - startedAt),
+        truncated: last!.truncated,
+        statementCount,
+      },
+      sets,
+    );
   }
 
   async getSchemas(connection: ConnectionProfile, password: string | null): Promise<DatabaseSchema[]> {

@@ -21,6 +21,8 @@ import {
   assertAffectedRows,
   groupCompletionRows,
 } from './database-driver.interface';
+import type { ResultSet } from '@tukaka/contracts';
+import { withResultSets, writeSet } from './result-sets';
 import { sqliteDialect } from './sql-dialects';
 import { qualifyTableNames } from './sql-qualify';
 import { PoolRegistry } from './pool-registry';
@@ -268,6 +270,7 @@ export class SqliteDriver implements DatabaseDriver {
         rows: Record<string, unknown>[];
         truncated: boolean;
       } | null = null;
+      const sets: ResultSet[] = [];
 
       for (const segment of segments) {
         pending += segment;
@@ -295,8 +298,11 @@ export class SqliteDriver implements DatabaseDriver {
 
         if (statement.reader) {
           lastRead = readRows(statement, [], options.maxRows);
+          sets.push({ ...lastRead, rowCount: lastRead.rows.length });
         } else {
-          changes += statement.run().changes;
+          const changed = statement.run().changes;
+          changes += changed;
+          sets.push(writeSet(changed));
         }
       }
 
@@ -307,21 +313,24 @@ export class SqliteDriver implements DatabaseDriver {
 
       const durationMs = Math.round(performance.now() - startedAt);
 
-      return lastRead
-        ? {
-            ...lastRead,
-            rowCount: lastRead.rows.length,
-            durationMs,
-            statementCount,
-          }
-        : {
-            columns: [],
-            rows: [],
-            rowCount: changes,
-            durationMs,
-            truncated: false,
-            statementCount,
-          };
+      return withResultSets(
+        lastRead
+          ? {
+              ...lastRead,
+              rowCount: lastRead.rows.length,
+              durationMs,
+              statementCount,
+            }
+          : {
+              columns: [],
+              rows: [],
+              rowCount: changes,
+              durationMs,
+              truncated: false,
+              statementCount,
+            },
+        sets,
+      );
     };
 
     return db.inTransaction || managesTransaction

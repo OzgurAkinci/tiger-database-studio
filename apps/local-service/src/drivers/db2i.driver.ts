@@ -19,6 +19,8 @@ import {
   QueryResult,
   SchemaColumnRow,
 } from './database-driver.interface';
+import type { ResultSet } from '@tukaka/contracts';
+import { withResultSets, writeSet } from './result-sets';
 import { JdbcBridge, type JdbcQueryResult } from './jdbc/jdbc-bridge';
 import { PoolRegistry } from './pool-registry';
 import { db2iDialect } from './sql-dialects';
@@ -232,6 +234,7 @@ export class Db2iDriver implements DatabaseDriver {
     const startedAt = performance.now();
     let last: JdbcQueryResult | null = null;
     let affected = 0;
+    const sets: ResultSet[] = [];
 
     for (const statement of statements) {
       if (cancelled) break;
@@ -250,6 +253,16 @@ export class Db2iDriver implements DatabaseDriver {
       });
 
       affected += result.affected;
+      sets.push(
+        result.columns.length > 0
+          ? {
+              columns: result.columns,
+              rows: result.rows,
+              rowCount: result.rows.length,
+              truncated: result.truncated,
+            }
+          : writeSet(result.affected),
+      );
 
       // Okuma sonucu varsa onu koru.
       if (result.columns.length > 0 || !last || last.columns.length === 0) {
@@ -263,14 +276,17 @@ export class Db2iDriver implements DatabaseDriver {
 
     const isRead = last!.columns.length > 0;
 
-    return {
-      columns: last!.columns,
-      rows: last!.rows,
-      rowCount: isRead ? last!.rows.length : affected,
-      durationMs: Math.round(performance.now() - startedAt),
-      truncated: last!.truncated,
-      statementCount: statements.length,
-    };
+    return withResultSets(
+      {
+        columns: last!.columns,
+        rows: last!.rows,
+        rowCount: isRead ? last!.rows.length : affected,
+        durationMs: Math.round(performance.now() - startedAt),
+        truncated: last!.truncated,
+        statementCount: statements.length,
+      },
+      sets,
+    );
   }
 
   async getSchemas(connection: ConnectionProfile, password: string | null): Promise<DatabaseSchema[]> {

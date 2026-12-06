@@ -24,6 +24,8 @@ import {
   QueryResult,
   SchemaColumnRow,
 } from './database-driver.interface';
+import type { ResultSet } from '@tukaka/contracts';
+import { readSet, withResultSets, writeSet } from './result-sets';
 import { PoolRegistry } from './pool-registry';
 import { oracleDialect } from './sql-dialects';
 import { splitOracleScript, stripTrailingSemicolons } from './sql-splitter';
@@ -251,6 +253,7 @@ export class OracleDriver implements DatabaseDriver {
     try {
       let last: QueryResult | null = null;
       let affectedTotal = 0;
+      const sets: ResultSet[] = [];
 
       for (const statement of statements) {
         const result = await conn
@@ -271,6 +274,13 @@ export class OracleDriver implements DatabaseDriver {
         if (result.metaData) {
           const allRows = result.rows ?? [];
           const rows = allRows.slice(0, options.maxRows);
+          sets.push(
+            readSet(
+              result.metaData.map((column) => column.name),
+              allRows,
+              options.maxRows,
+            ),
+          );
 
           last = {
             columns: result.metaData.map((column) => column.name),
@@ -282,6 +292,7 @@ export class OracleDriver implements DatabaseDriver {
           };
         } else {
           affectedTotal += result.rowsAffected ?? 0;
+          sets.push(writeSet(result.rowsAffected ?? 0));
 
           // Okuma sonucu varsa onu koru; yoksa toplam etkilenen satırı göster.
           if (last && last.columns.length > 0) continue;
@@ -297,7 +308,10 @@ export class OracleDriver implements DatabaseDriver {
         }
       }
 
-      return { ...last!, durationMs: Math.round(performance.now() - startedAt) };
+      return withResultSets(
+        { ...last!, durationMs: Math.round(performance.now() - startedAt) },
+        sets,
+      );
     } catch (error) {
       if (CALL_TIMEOUT.test(String((error as Error)?.message))) {
         throw Object.assign(

@@ -82,6 +82,21 @@ export default function QueryTabView({
   const result = tab.result;
   const safety = connectionSafety(connection);
 
+  // Betikte birden fazla ifade varsa her okuma sonucu ayrı bir sekmede.
+  const resultSets = result?.resultSets ?? null;
+  const readSets = useMemo(
+    () => (resultSets ?? []).flatMap((set, index) => (set.columns.length > 0 ? [index] : [])),
+    [resultSets],
+  );
+  // Seçim yalnızca aynı sonuç için geçerli; yeni çalıştırmada son okuma sonucuna döner.
+  const [pickedSet, setPickedSet] = useState<{ result: typeof result; index: number } | null>(null);
+  const activeSet =
+    pickedSet && pickedSet.result === result && readSets.includes(pickedSet.index)
+      ? pickedSet.index
+      : (readSets.at(-1) ?? null);
+  /** Izgarada, dışa aktarmada ve durum çubuğunda gösterilen sonuç. */
+  const shown = resultSets && activeSet !== null ? resultSets[activeSet] : result;
+
   // Otomatik tamamlama nitelenmemiş adları önce seçili şemada arar.
   const defaultSchemas = useMemo(() => [tab.schema], [tab.schema]);
 
@@ -133,7 +148,11 @@ export default function QueryTabView({
   const canCancel = connection ? databases[connection.type].supports.cancel : true;
   const canExplain = connection ? databases[connection.type].supports.explain : true;
   // INSERT kopyası / dışa aktarma için sonucun geldiği tablo (basit sorgularda).
-  const resultTable = useMemo(() => guessTableName(tab.lastRunSql), [tab.lastRunSql]);
+  const resultTable = useMemo(
+    // Çok ifadeli betikte hangi tablonun sonucu olduğu bilinmez.
+    () => (resultSets ? null : guessTableName(tab.lastRunSql)),
+    [resultSets, tab.lastRunSql],
+  );
   const canTransact = connection ? databases[connection.type].supports.transactions : true;
 
   const tx = tab.manualCommit ? tab.tx : null;
@@ -429,9 +448,9 @@ export default function QueryTabView({
 
             <ExportMenu
               fileBaseName={tab.title.replace(/\.sql$/, '') || 'result'}
-              columns={result?.columns ?? []}
-              rows={result?.rows ?? []}
-              disabled={!result || result.columns.length === 0}
+              columns={shown?.columns ?? []}
+              rows={shown?.rows ?? []}
+              disabled={!shown || shown.columns.length === 0}
               tableName={resultTable}
               databaseType={connection?.type ?? null}
             />
@@ -467,15 +486,49 @@ export default function QueryTabView({
               </div>
             )}
 
-            {result && result.columns.length > 0 ? (
-              <ResultGrid
-                columns={result.columns}
-                rows={result.rows}
-                searchable
-                searchTarget={searchSlot}
-                tableName={resultTable}
-                databaseType={connection?.type ?? null}
-              />
+            {shown && shown.columns.length > 0 ? (
+              <div className="flex h-full min-h-0 flex-col">
+                {readSets.length > 1 && (
+                  <div
+                    role="tablist"
+                    aria-label="Result sets"
+                    className="flex h-7 shrink-0 items-center gap-1 overflow-x-auto border-b border-(--c-292d36) bg-(--c-14171d) px-2"
+                  >
+                    {readSets.map((index, position) => (
+                      <button
+                        key={index}
+                        type="button"
+                        role="tab"
+                        aria-selected={index === activeSet}
+                        onClick={() => setPickedSet({ result, index })}
+                        title={`Statement ${index + 1} of ${resultSets!.length}`}
+                        className={`flex h-5 shrink-0 items-center gap-1.5 rounded px-2 text-[11px] ${
+                          index === activeSet
+                            ? 'bg-(--c-252b36) text-white'
+                            : 'text-gray-500 hover:text-gray-200'
+                        }`}
+                      >
+                        Result {position + 1}
+                        <span className="tabular-nums text-gray-500">
+                          {resultSets![index].rowCount.toLocaleString()}
+                          {resultSets![index].truncated && '+'}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <div className="min-h-0 flex-1">
+                  <ResultGrid
+                    key={activeSet ?? 'single'}
+                    columns={shown.columns}
+                    rows={shown.rows}
+                    searchable
+                    searchTarget={searchSlot}
+                    tableName={resultTable}
+                    databaseType={connection?.type ?? null}
+                  />
+                </div>
+              </div>
             ) : result ? (
               <div className="p-6 text-center">
                 <CheckCircle2
@@ -537,13 +590,26 @@ export default function QueryTabView({
                 <div className="text-gray-400">
                   Duration: {result.durationMs} ms
                 </div>
-                {result.statementCount !== null &&
+                {resultSets ? (
+                  <ol className="mt-2 space-y-0.5 text-gray-400">
+                    {resultSets.map((set, index) => (
+                      <li key={index}>
+                        {connection?.type === 'mssql' ? 'Result' : 'Statement'} {index + 1}:{' '}
+                        {set.columns.length > 0
+                          ? `${set.rowCount.toLocaleString()} row(s) returned${set.truncated ? ' (truncated)' : ''}`
+                          : `${set.rowCount.toLocaleString()} row(s) affected`}
+                      </li>
+                    ))}
+                  </ol>
+                ) : (
+                  result.statementCount !== null &&
                   result.statementCount > 1 && (
                     <div className="text-gray-400">
                       Statements: {result.statementCount} (showing result of
                       the last one)
                     </div>
-                  )}
+                  )
+                )}
                 {result.truncated && (
                   <div className="mt-2 text-amber-400">
                     Result truncated to the first {result.rowCount} rows. Change
@@ -569,10 +635,10 @@ export default function QueryTabView({
               )}
               {tab.running ? 'Running' : tab.error ? 'Error' : 'Ready'}
             </span>
-            <span>{result ? `${result.rowCount} rows` : '0 rows'}</span>
-            {result?.truncated && (
+            <span>{shown ? `${shown.rowCount} rows` : '0 rows'}</span>
+            {shown?.truncated && (
               <span className="text-amber-400">
-                Limited to first {result.rowCount} rows
+                Limited to first {shown.rowCount} rows
               </span>
             )}
             {result && <span>{result.durationMs} ms</span>}

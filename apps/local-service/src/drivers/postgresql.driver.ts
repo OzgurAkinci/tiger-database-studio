@@ -27,6 +27,7 @@ import {
   assertAffectedRows,
   groupCompletionRows,
 } from './database-driver.interface';
+import { readSet, withResultSets, writeSet } from './result-sets';
 import { postgresDialect } from './sql-dialects';
 import { stripTrailingSemicolons } from './sql-splitter';
 
@@ -262,14 +263,25 @@ export class PostgreSqlDriver implements DatabaseDriver {
       const isRead = fields.length > 0;
       const rows = allRows.slice(0, options.maxRows);
 
-      return {
-        columns: fields.map((field) => field.name),
-        rows,
-        rowCount: isRead ? rows.length : (result?.rowCount ?? 0),
-        durationMs,
-        truncated: allRows.length > rows.length,
-        statementCount: results.length,
-      };
+      return withResultSets(
+        {
+          columns: fields.map((field) => field.name),
+          rows,
+          rowCount: isRead ? rows.length : (result?.rowCount ?? 0),
+          durationMs,
+          truncated: allRows.length > rows.length,
+          statementCount: results.length,
+        },
+        results.map((item) =>
+          item.fields?.length > 0
+            ? readSet(
+                item.fields.map((field) => field.name),
+                item.rows as Record<string, unknown>[],
+                options.maxRows,
+              )
+            : writeSet(item.rowCount ?? 0),
+        ),
+      );
     } finally {
       active = false;
     }
@@ -690,9 +702,30 @@ export class PostgreSqlDriver implements DatabaseDriver {
         ),
       ];
 
+      // Tablo ve kolon açıklamaları (COMMENT ON …).
+      const comments = await client.query<{ name: string | null; comment: string }>(
+        `
+          SELECT NULL AS name, obj_description($1::oid, 'pg_class') AS comment
+          UNION ALL
+          SELECT a.attname, col_description(a.attrelid, a.attnum)
+          FROM pg_attribute a
+          WHERE a.attrelid = $1 AND a.attnum > 0 AND NOT a.attisdropped
+        `,
+        [target.oid],
+      );
+      const literal = (text: string) => `'${text.replace(/'/g, "''")}'`;
+      const commentLines = comments.rows
+        .filter((row) => row.comment !== null)
+        .map((row) =>
+          row.name === null
+            ? `COMMENT ON TABLE ${tableRef} IS ${literal(row.comment)};`
+            : `COMMENT ON COLUMN ${tableRef}.${quote(row.name)} IS ${literal(row.comment)};`,
+        );
+
       return [
         `CREATE TABLE ${tableRef} (\n${lines.join(',\n')}\n);`,
         ...indexes.rows.map((index) => `${index.definition};`),
+        ...(commentLines.length > 0 ? [commentLines.join('\n')] : []),
       ].join('\n\n');
     });
   }

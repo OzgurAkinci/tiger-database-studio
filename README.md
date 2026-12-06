@@ -84,6 +84,14 @@ veritabanı istemcisi (macOS ve Windows).
   güncellenen/silinen her satır tam olarak 1 satırı etkilemelidir, aksi halde hepsi geri alınır.
 - **Yapı:** kolonlar, indeksler, yabancı anahtarlar, DDL; fonksiyon/prosedür tanımları;
   tablo tasarımcısı (CREATE/ALTER SQL'i incelemek için editörde açılır, otomatik çalışmaz).
+- **DDL görüntüleme:** DDL sekmesi editörle aynı renklendirme, satır numarası, katlama ve Ctrl+F
+  araması sunar; "Format" SQL biçimlendirme ayarlarıyla düzenler (tek satır gelen SQLite DDL'i gibi).
+  Gezginde tabloya sağ tık: Open Data / Show Structure / Show DDL / Copy DDL / Copy Name.
+  PostgreSQL DDL'i tablo ve kolon açıklamalarını (`COMMENT ON`) da içerir.
+- **Çoklu sonuç:** Birden fazla ifade içeren betikte satır döndüren her ifade Results altında ayrı
+  bir sekmede (Result 1, Result 2…) gösterilir; arama, kopyalama ve dışa aktarma seçili sonuca
+  uygulanır. Messages her ifadenin döndürdüğü/etkilediği satır sayısını listeler. SQL Server'da
+  yalnızca satır döndüren sonuç kümeleri ayrı listelenir.
 - **Görselleştirme:** EXPLAIN plan ağacı (maliyet çubuklarıyla), ER diyagramı (SVG dışa aktarma).
 - **Tema:** koyu, açık ya da sistem.
 

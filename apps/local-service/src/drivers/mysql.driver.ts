@@ -28,6 +28,7 @@ import {
   assertAffectedRows,
   groupCompletionRows,
 } from './database-driver.interface';
+import { readSet, withResultSets, writeSet } from './result-sets';
 import { mysqlDialect } from './sql-dialects';
 import {
   isBlankSql,
@@ -383,14 +384,25 @@ export class MySqlDriver implements DatabaseDriver {
       const isRead = Boolean(statement.fields?.length);
       const rows = statement.rows.slice(0, options.maxRows);
 
-      return {
-        columns: statement.fields?.map((field) => field.name) ?? [],
-        rows,
-        rowCount: isRead ? rows.length : statement.affectedRows,
-        durationMs,
-        truncated: statement.rows.length > rows.length,
-        statementCount: results.length,
-      };
+      return withResultSets(
+        {
+          columns: statement.fields?.map((field) => field.name) ?? [],
+          rows,
+          rowCount: isRead ? rows.length : statement.affectedRows,
+          durationMs,
+          truncated: statement.rows.length > rows.length,
+          statementCount: results.length,
+        },
+        results.map((item) =>
+          item.fields?.length
+            ? readSet(
+                item.fields.map((field) => field.name),
+                item.rows,
+                options.maxRows,
+              )
+            : writeSet(item.affectedRows),
+        ),
+      );
     } catch (error) {
       const { code } = error as { code?: string };
 

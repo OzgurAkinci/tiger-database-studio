@@ -157,6 +157,29 @@ describe('SqliteDriver', () => {
     expect(result.rows).toEqual([{ name: 'semi;colon' }]);
   });
 
+  it('returns every statement result of a script', async () => {
+    const result = await driver.executeQuery(
+      profile,
+      null,
+      "SELECT id FROM users WHERE id <= 2 ORDER BY id; UPDATE users SET name = 'z' WHERE id <= 3; SELECT 1 AS one;",
+      [],
+      { ...options, maxRows: 1 },
+    );
+
+    expect(result.resultSets).toEqual([
+      { columns: ['id'], rows: [{ id: 1 }], rowCount: 1, truncated: true },
+      { columns: [], rows: [], rowCount: 3, truncated: false },
+      { columns: ['one'], rows: [{ one: 1 }], rowCount: 1, truncated: false },
+    ]);
+    // Üstteki alanlar son okuma sonucudur.
+    expect(result.columns).toEqual(['one']);
+  });
+
+  it('does not add result sets for a single statement', async () => {
+    const result = await driver.executeQuery(profile, null, 'SELECT 1 AS one', [], options);
+    expect(result.resultSets).toBeUndefined();
+  });
+
   it('keeps trigger bodies together in scripts', async () => {
     await driver.executeQuery(
       profile,

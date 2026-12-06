@@ -935,3 +935,61 @@ export default function SqlEditor({
     </div>
   );
 }
+
+interface SqlViewerProps {
+  value: string;
+  databaseType?: DatabaseType | null;
+}
+
+/**
+ * Salt okunur SQL görüntüleyici (ör. DDL): editörle aynı renkler, satır
+ * numaraları, katlama ve Ctrl+F araması.
+ */
+export function SqlViewer({ value, databaseType }: SqlViewerProps) {
+  const hostRef = useRef<HTMLDivElement>(null);
+  const viewRef = useRef<EditorView | null>(null);
+  const themeCompartment = useRef(new Compartment());
+  const languageCompartment = useRef(new Compartment());
+  const theme = useTheme();
+  const initial = useRef({ value, databaseType, theme });
+
+  useEffect(() => {
+    const { value: doc, databaseType: type, theme: initialTheme } = initial.current;
+    const view = new EditorView({
+      parent: hostRef.current!,
+      state: EditorState.create({
+        doc,
+        extensions: [
+          basicSetup,
+          EditorState.readOnly.of(true),
+          languageCompartment.current.of(sql({ dialect: type ? dialects[type] : StandardSQL })),
+          themeCompartment.current.of(themeExtension(initialTheme)),
+        ],
+      }),
+    });
+    viewRef.current = view;
+    return () => {
+      view.destroy();
+      viewRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view || view.state.doc.toString() === value) return;
+    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: value } });
+  }, [value]);
+
+  useEffect(() => {
+    viewRef.current?.dispatch({
+      effects: [
+        themeCompartment.current.reconfigure(themeExtension(theme)),
+        languageCompartment.current.reconfigure(
+          sql({ dialect: databaseType ? dialects[databaseType] : StandardSQL }),
+        ),
+      ],
+    });
+  }, [theme, databaseType]);
+
+  return <div ref={hostRef} className="h-full min-h-0 overflow-hidden" />;
+}

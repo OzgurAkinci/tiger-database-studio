@@ -372,7 +372,7 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
       schema: string,
       table: string,
       tableType: 'table' | 'view',
-      view: TableTab['view'] = 'data',
+      view?: TableTab['view'],
     ) => {
       const existing = tabsRef.current.find(
         (tab) =>
@@ -383,6 +383,12 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
       );
 
       if (existing) {
+        // Görünüm istendiyse (ör. sağ tık → Show DDL) açık sekmede ona geçilir.
+        if (view && existing.kind === 'table' && existing.view !== view) {
+          setTabs((previous) =>
+            previous.map((tab) => (tab.id === existing.id && tab.kind === 'table' ? { ...tab, view } : tab)),
+          );
+        }
         setActiveTabId(existing.id);
         return;
       }
@@ -394,7 +400,7 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
         schema,
         table,
         tableType,
-        view,
+        view: view ?? 'data',
       };
 
       setTabs((previous) => [...previous, tab]);

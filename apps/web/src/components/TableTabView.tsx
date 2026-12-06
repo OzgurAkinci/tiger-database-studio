@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Check, Copy, FileCode2, Lock, ScrollText, Settings2, Table2 } from '../icons';
 import type {
   ConnectionProfile,
@@ -10,9 +10,12 @@ import { errorMessage } from '../api/client';
 import { connectionsApi } from '../api/connections';
 import type { TableTab } from '../hooks/useWorkspaceTabs';
 import { databases, qualifiedName } from '../lib/databases';
+import { useAppSettings } from '../hooks/useSettings';
 import { dropColumnSql } from '../lib/ddl';
+import { formatSql } from '../lib/sqlFormat';
 import { connectionSafety } from '../lib/environments';
 import ColumnDesigner from './ColumnDesigner';
+import { SqlViewer } from './SqlEditor';
 import TableDataViewer from './TableDataViewer';
 import TableStructure from './TableStructure';
 
@@ -48,6 +51,12 @@ export default function TableTabView({
   } | null>(null);
   const [designerOpen, setDesignerOpen] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [formatDdl, setFormatDdl] = useState(false);
+  const settings = useAppSettings();
+
+  // Görünüm dışarıdan da değişebilir (ör. gezginde sağ tık → Show DDL).
+  if (tab.view === 'data' && !dataOpened) setDataOpened(true);
+  if (tab.view !== 'data' && !detailsWanted) setDetailsWanted(true);
 
   // İstek anahtarı değişince yeniden yükle; yükleniyor durumu anahtardan türetilir.
   const requestKey = `${tab.connectionId}|${tab.schema}|${tab.table}|${reloadToken}`;
@@ -120,11 +129,22 @@ export default function TableTabView({
     onQueryTable(`SELECT *\nFROM ${qualifiedName(type, tab.schema, tab.table)}\nLIMIT 100;`);
   };
 
+  // Veritabanının verdiği DDL tek satır olabilir (ör. SQLite); istenirse biçimlendirilir.
+  const rawDdl = currentDetails?.value?.ddl ?? null;
+  const ddl = useMemo(() => {
+    if (!rawDdl || !formatDdl) return rawDdl;
+    try {
+      return formatSql(rawDdl, type, settings.format, settings.editor.tabSize);
+    } catch {
+      return rawDdl;
+    }
+  }, [rawDdl, formatDdl, type, settings.format, settings.editor.tabSize]);
+
   const copyDdl = async () => {
-    if (!currentDetails?.value?.ddl) return;
+    if (!ddl) return;
 
     try {
-      await navigator.clipboard.writeText(currentDetails.value.ddl);
+      await navigator.clipboard.writeText(ddl);
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     } catch {
@@ -227,7 +247,20 @@ export default function TableTabView({
           <div className="flex h-9 shrink-0 items-center justify-end gap-3 border-b border-(--c-292d36) bg-(--c-14171d) px-4 text-[11px]">
             <button
               type="button"
-              disabled={!currentDetails?.value?.ddl}
+              aria-pressed={formatDdl}
+              disabled={!ddl}
+              onClick={() => setFormatDdl((value) => !value)}
+              title="Show the DDL formatted with your SQL format settings"
+              className={`flex items-center gap-1 hover:text-white disabled:opacity-40 ${
+                formatDdl ? 'text-blue-400' : 'text-gray-400'
+              }`}
+            >
+              <ScrollText size={12} />
+              Format
+            </button>
+            <button
+              type="button"
+              disabled={!ddl}
               onClick={() => void copyDdl()}
               className="flex items-center gap-1 text-gray-400 hover:text-white disabled:opacity-40"
             >
@@ -236,23 +269,29 @@ export default function TableTabView({
             </button>
             <button
               type="button"
-              disabled={!currentDetails?.value?.ddl}
-              onClick={() => currentDetails?.value?.ddl && onQueryTable(currentDetails.value.ddl)}
+              disabled={!ddl}
+              onClick={() => ddl && onQueryTable(ddl)}
               className="flex items-center gap-1 text-gray-400 hover:text-white disabled:opacity-40"
             >
               <FileCode2 size={12} />
               Open in editor
             </button>
           </div>
-          <pre className="flex-1 min-h-0 overflow-auto p-5 font-mono text-xs leading-relaxed text-gray-200 whitespace-pre">
-            {currentDetails?.error ? (
-              <span className="text-red-400">{currentDetails.error}</span>
-            ) : currentDetails ? (
-              (currentDetails.value?.ddl ?? '-- DDL is not available for this object.')
-            ) : (
-              <span className="text-gray-500">Loading…</span>
-            )}
-          </pre>
+          {currentDetails?.error ? (
+            <div className="p-5 text-xs text-red-400">{currentDetails.error}</div>
+          ) : currentDetails ? (
+            <div className="min-h-0 flex-1">
+              {/* Görünmezken ölçüm yapamayacağı için yalnızca DDL açıkken oluşturulur. */}
+              {tab.view === 'ddl' && (
+                <SqlViewer
+                  value={ddl ?? '-- DDL is not available for this object.'}
+                  databaseType={type ?? null}
+                />
+              )}
+            </div>
+          ) : (
+            <div className="p-5 text-xs text-gray-500">Loading…</div>
+          )}
         </div>
 
         {dataOpened && (

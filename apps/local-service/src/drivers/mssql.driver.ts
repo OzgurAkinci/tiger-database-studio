@@ -23,6 +23,7 @@ import {
   QueryResult,
   SchemaColumnRow,
 } from './database-driver.interface';
+import { readSet, withResultSets } from './result-sets';
 import { PoolRegistry } from './pool-registry';
 import { mssqlDialect } from './sql-dialects';
 import { qualifyTableNames } from './sql-qualify';
@@ -230,14 +231,21 @@ export class MssqlDriver implements DatabaseDriver {
       const rows = allRows.slice(0, options.maxRows);
       const affected = (result.rowsAffected ?? []).reduce((sum, count) => sum + count, 0);
 
-      return {
-        columns: recordsetColumns(last),
-        rows,
-        rowCount: last ? rows.length : affected,
-        durationMs,
-        truncated: allRows.length > rows.length,
-        statementCount: Math.max(recordsets.length, result.rowsAffected?.length ?? 0) || 1,
-      };
+      // Etkilenen satır sayıları (rowsAffected) ifadelerle eşleşmediğinden
+      // yalnızca kolon döndüren sonuç kümeleri listelenir.
+      return withResultSets(
+        {
+          columns: recordsetColumns(last),
+          rows,
+          rowCount: last ? rows.length : affected,
+          durationMs,
+          truncated: allRows.length > rows.length,
+          statementCount: Math.max(recordsets.length, result.rowsAffected?.length ?? 0) || 1,
+        },
+        recordsets
+          .filter((set) => recordsetColumns(set).length > 0)
+          .map((set) => readSet(recordsetColumns(set), [...set], options.maxRows)),
+      );
     } catch (error) {
       if (timedOut) {
         throw new Error(`Query timed out after ${options.timeoutMs} ms and was cancelled.`);

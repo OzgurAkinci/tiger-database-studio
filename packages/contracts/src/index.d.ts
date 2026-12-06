@@ -254,6 +254,22 @@ export interface QueryResult {
   truncated: boolean;
   /** Çalıştırılan ifade sayısı (bilinmiyorsa null). */
   statementCount: number | null;
+  /**
+   * Betikte birden fazla ifade çalıştıysa her birinin sonucu, sırayla
+   * (yazma ifadelerinde `columns` boş, `rowCount` etkilenen satır). Üstteki
+   * alanlar geriye uyumluluk için son okuma sonucunu taşır. SQL Server'da
+   * yalnızca satır döndüren ifadeler listelenir.
+   */
+  resultSets?: ResultSet[];
+}
+
+/** Betikteki tek bir ifadenin sonucu. */
+export interface ResultSet {
+  columns: string[];
+  rows: Record<string, unknown>[];
+  /** Okumada satır sayısı, yazmada etkilenen satır sayısı. */
+  rowCount: number;
+  truncated: boolean;
 }
 
 /**

@@ -21,6 +21,8 @@ import {
   QueryResult,
   SchemaColumnRow,
 } from './database-driver.interface';
+import type { ResultSet } from '@tukaka/contracts';
+import { readSet, withResultSets, writeSet } from './result-sets';
 import { PoolRegistry } from './pool-registry';
 import { clickhouseDialect } from './sql-dialects';
 import { isBlankSql, splitSqlSegments, stripTrailingSemicolons } from './sql-splitter';
@@ -182,6 +184,7 @@ export class ClickHouseDriver implements DatabaseDriver {
 
     const startedAt = performance.now();
     let last: QueryResult | null = null;
+    const sets: ResultSet[] = [];
 
     for (const statement of statements) {
       if (cancelled) break;
@@ -206,6 +209,9 @@ export class ClickHouseDriver implements DatabaseDriver {
         const body = await result.json<Row>();
         const allRows = body.data;
         const rows = allRows.slice(0, options.maxRows);
+        sets.push(
+          readSet(body.meta?.map((column) => column.name) ?? [], allRows, options.maxRows),
+        );
 
         last = {
           columns: body.meta?.map((column) => column.name) ?? [],
@@ -223,6 +229,7 @@ export class ClickHouseDriver implements DatabaseDriver {
           abort_signal: controller.signal,
           clickhouse_settings: settings,
         });
+        sets.push(writeSet(Number(summary.summary?.written_rows ?? 0)));
 
         // Okuma sonucu varsa onu koru; yoksa yazma özetini göster.
         if (!last || last.columns.length === 0) {
@@ -242,7 +249,10 @@ export class ClickHouseDriver implements DatabaseDriver {
       throw new Error('Query was cancelled.');
     }
 
-    return { ...last!, durationMs: Math.round(performance.now() - startedAt) };
+    return withResultSets(
+      { ...last!, durationMs: Math.round(performance.now() - startedAt) },
+      sets,
+    );
   }
 
   async getSchemas(connection: ConnectionProfile, password: string | null): Promise<DatabaseSchema[]> {
