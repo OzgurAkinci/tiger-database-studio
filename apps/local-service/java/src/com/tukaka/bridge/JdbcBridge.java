@@ -28,7 +28,10 @@ import java.util.Properties;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -584,18 +587,45 @@ public final class JdbcBridge {
 
     /** Basit bağlantı havuzu (en fazla `size` eşzamanlı bağlantı). */
     static final class DataSource {
+        /** Havuz doluysa bir bağlantı için en fazla bu kadar beklenir. */
+        static final long ACQUIRE_TIMEOUT_SECONDS = 15;
+        /** Bu süre kullanılmayan bağlantı kapatılır (Node tarafındaki havuzlarla aynı). */
+        static final long IDLE_TIMEOUT_MS = 60_000;
+        static final String BUSY_MESSAGE =
+            "All connections to this database are busy (long-running queries or open transactions). "
+                + "Try again when one finishes, or commit or roll back an open transaction.";
+
+        private static final ScheduledExecutorService SWEEPER = Executors.newSingleThreadScheduledExecutor(task -> {
+            Thread thread = new Thread(task, "jdbc-idle-sweeper");
+            thread.setDaemon(true);
+            return thread;
+        });
+
+        /** Boştaki bağlantı ve havuza dönüş zamanı. */
+        private static final class Idle {
+            final Connection connection;
+            final long since;
+            Idle(Connection connection, long since) {
+                this.connection = connection;
+                this.since = since;
+            }
+        }
+
         private final String url;
         private final Properties properties;
         private final Semaphore permits;
-        private final Deque<Connection> idle = new ArrayDeque<>();
+        /** Baştaki en son kullanılan; sondakiler en eski. */
+        private final Deque<Idle> idle = new ArrayDeque<>();
         /** Ayrı classloader'dan yüklenen sürücü; null ise DriverManager kullanılır. */
         private final Driver driver;
+        private final ScheduledFuture<?> sweep;
 
         DataSource(String url, Properties properties, int size, Driver driver) {
             this.url = url;
             this.properties = properties;
             this.permits = new Semaphore(Math.max(1, size));
             this.driver = driver;
+            this.sweep = SWEEPER.scheduleWithFixedDelay(this::closeStale, 30, 30, TimeUnit.SECONDS);
         }
 
         /** Metadata.detectMode sonucu (ilk kullanımda belirlenir). */
@@ -621,14 +651,16 @@ public final class JdbcBridge {
         }
 
         Connection acquire() throws SQLException, InterruptedException {
-            permits.acquire();
+            if (!permits.tryAcquire(ACQUIRE_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                throw new SQLException(BUSY_MESSAGE, "HYT00");
+            }
             try {
                 while (true) {
-                    Connection connection;
-                    synchronized (idle) { connection = idle.pollFirst(); }
-                    if (connection == null) return connect();
-                    if (isUsable(connection)) return connection;
-                    closeQuietly(connection);
+                    Idle entry;
+                    synchronized (idle) { entry = idle.pollFirst(); }
+                    if (entry == null) return connect();
+                    if (isUsable(entry.connection)) return entry.connection;
+                    closeQuietly(entry.connection);
                 }
             } catch (SQLException | RuntimeException error) {
                 permits.release();
@@ -646,7 +678,7 @@ public final class JdbcBridge {
                     connection.rollback();
                     connection.setAutoCommit(true);
                 }
-                synchronized (idle) { idle.addFirst(connection); }
+                synchronized (idle) { idle.addFirst(new Idle(connection, System.currentTimeMillis())); }
             } catch (SQLException error) {
                 closeQuietly(connection);
             } finally {
@@ -654,11 +686,26 @@ public final class JdbcBridge {
             }
         }
 
-        void close() {
+        /** Uzun süre boşta kalan bağlantıları kapatır: veritabanında oturum tutmasın. */
+        void closeStale() {
+            long cutoff = System.currentTimeMillis() - IDLE_TIMEOUT_MS;
+            List<Connection> stale = new ArrayList<>();
             synchronized (idle) {
-                for (Connection connection : idle) closeQuietly(connection);
+                while (!idle.isEmpty() && idle.peekLast().since < cutoff) {
+                    stale.add(idle.pollLast().connection);
+                }
+            }
+            for (Connection connection : stale) closeQuietly(connection);
+        }
+
+        void close() {
+            sweep.cancel(false);
+            List<Connection> all = new ArrayList<>();
+            synchronized (idle) {
+                for (Idle entry : idle) all.add(entry.connection);
                 idle.clear();
             }
+            for (Connection connection : all) closeQuietly(connection);
         }
 
         private static boolean isUsable(Connection connection) {

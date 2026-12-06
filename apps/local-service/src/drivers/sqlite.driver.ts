@@ -142,10 +142,18 @@ export class SqliteDriver implements DatabaseDriver {
 
     const db = new Database(connection.database, { readonly: false, fileMustExist: true, timeout: 10_000 });
     db.pragma('foreign_keys = ON');
-    db.exec('BEGIN');
+
+    // Transaction başındaki değişiklik sayacı: değişmediyse transaction temizdir.
+    const changes = () => (db.prepare('SELECT total_changes() AS n').get() as { n: number }).n;
+    let changesAtBegin = 0;
+    const begin = () => {
+      db.exec('BEGIN');
+      changesAtBegin = changes();
+    };
+    begin();
 
     const ensureTransaction = () => {
-      if (db.open && !db.inTransaction) db.exec('BEGIN');
+      if (db.open && !db.inTransaction) begin();
     };
 
     return {
@@ -162,6 +170,13 @@ export class SqliteDriver implements DatabaseDriver {
       },
       rollback: async () => {
         if (db.inTransaction) db.exec('ROLLBACK');
+        ensureTransaction();
+      },
+      endIfClean: async () => {
+        // Okuma yapılmış bir transaction dosyada paylaşımlı kilit tutar ve
+        // başka bağlantıların yazmasını engeller: değişiklik yoksa bırakılır.
+        if (!db.open || !db.inTransaction || changes() !== changesAtBegin) return;
+        db.exec('COMMIT');
         ensureTransaction();
       },
       close: async () => {

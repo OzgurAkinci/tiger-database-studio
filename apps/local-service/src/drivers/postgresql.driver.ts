@@ -1,13 +1,15 @@
 
 import { Logger } from '@nestjs/common';
-import { Pool } from 'pg';
+import { Client, Pool } from 'pg';
 import type {
+  PoolConfig,
   PoolClient,
   QueryConfig,
   QueryResult as PgQueryResult,
 } from 'pg';
 
 import { ConnectionProfile } from '../connections/connections.service';
+import { EDIT_LOCK_TIMEOUT_MS, EDIT_STATEMENT_TIMEOUT_MS, POOL_SIZE } from './connection-limits';
 import {
   CompletionData,
   DatabaseColumn,
@@ -62,6 +64,26 @@ export function postgresSearchPath(schema: string): string {
   return schema === 'public' ? quote(schema) : `${quote(schema)}, public`;
 }
 
+/** Havuzun kurulduğu ayarlar (iptal için ayrı bağlantı açmakta kullanılır). */
+const poolConfigs = new WeakMap<Pool, PoolConfig>();
+
+/** Çalışan sorguyu havuzun dışından, kısa ömürlü bir bağlantıyla iptal eder. */
+async function cancelBackend(pool: Pool, backendPid: number): Promise<void> {
+  const config = poolConfigs.get(pool);
+  if (!config) {
+    await pool.query('SELECT pg_cancel_backend($1)', [backendPid]);
+    return;
+  }
+  const client = new Client({ ...config, connectionTimeoutMillis: 5_000 });
+  client.on('error', () => undefined);
+  try {
+    await client.connect();
+    await client.query('SELECT pg_cancel_backend($1)', [backendPid]);
+  } finally {
+    await client.end().catch(() => undefined);
+  }
+}
+
 export class PostgreSqlDriver implements DatabaseDriver {
   private readonly logger = new Logger(PostgreSqlDriver.name);
 
@@ -95,18 +117,20 @@ export class PostgreSqlDriver implements DatabaseDriver {
     const { tls, allowFallback } = resolveSsl(connection.ssl_mode);
 
     const build = (ssl: typeof tls) => {
-      const pool = new Pool({
+      const config: PoolConfig = {
         host: connection.host!,
         port: connection.port!,
         database: connection.database,
         user: connection.username!,
         password,
         ssl,
-        max: 5,
+        max: POOL_SIZE,
         idleTimeoutMillis: 60_000,
         connectionTimeoutMillis: 10_000,
         application_name: 'TUKAKA Database Studio',
-      });
+      };
+      const pool = new Pool(config);
+      poolConfigs.set(pool, config);
 
       // Boştaki bir istemcide oluşan hata (ör. sunucu yeniden başladı)
       // yakalanmazsa tüm servisi düşürür.
@@ -232,11 +256,10 @@ export class PostgreSqlDriver implements DatabaseDriver {
         .processID;
 
       if (backendPid && options.onCancelAvailable) {
-        // İptal, havuzdaki başka bir bağlantı üzerinden gönderilir.
+        // İptal kısa ömürlü ayrı bir bağlantıdan gönderilir: havuz uzun
+        // sorgularla doluyken de çalışır.
         options.onCancelAvailable(async () => {
-          if (active) {
-            await pool.query('SELECT pg_cancel_backend($1)', [backendPid]);
-          }
+          if (active) await cancelBackend(pool, backendPid);
         });
       }
 
@@ -324,6 +347,28 @@ export class PostgreSqlDriver implements DatabaseDriver {
         }
       },
       commit: async () => {
+        await client.query('COMMIT');
+        await ensureTransaction();
+      },
+      endIfClean: async () => {
+        // Transaction kimliği atanmamışsa hiçbir satır yazılmamış ve satır
+        // kilidi alınmamıştır. READ COMMITTED dışında (kullanıcı tutarlı bir
+        // okuma görüntüsü istemiş olabilir) dokunulmaz. Sorgu hata verirse
+        // transaction bozulmasın diye savepoint içinde çalışır.
+        let clean = false;
+        try {
+          const results = (await client.query(
+            "SAVEPOINT tukaka_probe; SELECT txid_current_if_assigned() IS NULL AND current_setting('transaction_isolation') = 'read committed' AS clean; RELEASE SAVEPOINT tukaka_probe",
+          )) as unknown as PgQueryResult[];
+          clean = (results[1]?.rows[0] as { clean?: boolean } | undefined)?.clean === true;
+        } catch {
+          await client
+            .query('ROLLBACK TO SAVEPOINT tukaka_probe; RELEASE SAVEPOINT tukaka_probe')
+            .catch(() => undefined);
+          return;
+        }
+        if (!clean) return;
+        // Yazma yok: COMMIT yalnızca kilitleri bırakır (SET ayarları korunur).
         await client.query('COMMIT');
         await ensureTransaction();
       },
@@ -864,6 +909,10 @@ export class PostgreSqlDriver implements DatabaseDriver {
       await client.query('BEGIN');
 
       try {
+        // Kilitli satırı sonsuza dek bekleme (SET LOCAL transaction ile biter).
+        await client.query(
+          `SET LOCAL lock_timeout = ${EDIT_LOCK_TIMEOUT_MS}; SET LOCAL statement_timeout = ${EDIT_STATEMENT_TIMEOUT_MS}`,
+        );
         const affected: number[] = [];
 
         for (const [index, statement] of statements.entries()) {

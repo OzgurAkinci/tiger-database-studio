@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   Logger,
   OnModuleDestroy,
@@ -10,6 +11,7 @@ import type { Subscription } from 'rxjs';
 import { ConnectionEventsService } from '../connections/connection-events.service';
 import type { ConnectionContext } from './connection-context.service';
 import type { DriverSession, QueryOptions } from './database-driver.interface';
+import { MAX_DEDICATED_CONNECTIONS } from './connection-limits';
 import { transactionEffect } from './read-only';
 
 /** Bu süre boyunca kullanılmayan oturum geri alınıp kapatılır. */
@@ -23,6 +25,8 @@ interface SessionEntry {
   queue: Promise<unknown>;
   writeCount: number;
   pendingSince: Date | null;
+  /** Kullanıcı savepoint / BEGIN / SET TRANSACTION kullandı: transaction kendiliğinden bitirilmez. */
+  pinned: boolean;
   lastUsed: number;
   closed: boolean;
 }
@@ -37,6 +41,8 @@ interface SessionEntry {
 export class TransactionSessionsService implements OnModuleDestroy {
   private readonly logger = new Logger(TransactionSessionsService.name);
   private readonly sessions = new Map<string, SessionEntry>();
+  /** Betik çalıştırıcının bağlantı başına ayırdığı bağlantı sayısı. */
+  private readonly reserved = new Map<string, number>();
   private readonly subscription: Subscription;
   private readonly sweeper: NodeJS.Timeout;
 
@@ -50,6 +56,40 @@ export class TransactionSessionsService implements OnModuleDestroy {
 
     this.sweeper = setInterval(() => this.sweep(), SWEEP_INTERVAL_MS);
     this.sweeper.unref();
+  }
+
+  /**
+   * Bağlantı için havuzdan uzun süreli bir bağlantı ayırır (betik çalıştırma);
+   * dönen fonksiyon ayrımı bırakır. Sınır doluysa hata verir.
+   */
+  reserveDedicated(connectionId: string, type: string): () => void {
+    this.assertCapacity(connectionId, type);
+    this.reserved.set(connectionId, (this.reserved.get(connectionId) ?? 0) + 1);
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      const count = (this.reserved.get(connectionId) ?? 1) - 1;
+      if (count > 0) this.reserved.set(connectionId, count);
+      else this.reserved.delete(connectionId);
+    };
+  }
+
+  /** Manual transaction oturumları ve betikler havuzu tüketmesin. */
+  private assertCapacity(connectionId: string, type: string): void {
+    // SQLite oturumları dosyaya ayrı bağlantı açar; havuz sınırı yoktur.
+    if (type === 'sqlite') return;
+    let used = this.reserved.get(connectionId) ?? 0;
+    for (const entry of this.sessions.values()) {
+      if (entry.connectionId === connectionId && !entry.closed) used++;
+    }
+    if (used >= MAX_DEDICATED_CONNECTIONS) {
+      throw new ConflictException(
+        `${used} tabs already hold their own connection to this database (open manual transactions or running scripts). ` +
+          'Commit or roll back one of them, or wait for a script to finish. ' +
+          'The rest of the connections are kept free so that browsing and other queries are never blocked.',
+      );
+    }
   }
 
   state(sessionId: string): TransactionState {
@@ -75,17 +115,26 @@ export class TransactionSessionsService implements OnModuleDestroy {
 
     const result = await this.enqueue(entry, async () => {
       const session = await entry.session;
+      let output: QueryResult;
       try {
-        return await session.execute(sql, parameters, options);
+        output = await session.execute(sql, parameters, options);
       } finally {
         // Hata olsa bile SQL'in bir kısmı çalışmış olabilir: yazma sayılır.
         this.track(entry, sql);
       }
+      // Henüz hiç değişiklik yoksa transaction'ı bitir: okumaların tuttuğu
+      // kilitler (ör. PostgreSQL'de ALTER TABLE'ı bekleten tablo kilidi)
+      // kullanıcı Commit'e basmayı unutsa da açık kalmasın.
+      if (entry.writeCount === 0 && !entry.pinned && session.endIfClean) {
+        await session.endIfClean().catch(() => undefined);
+      }
+      return output;
     }).catch(async (error: unknown) => {
       if ((error as { transactionRolledBack?: boolean })?.transactionRolledBack) {
         // Sunucu transaction'ı geri aldı (ör. SQL Server XACT_ABORT).
         entry.writeCount = 0;
         entry.pendingSince = null;
+        entry.pinned = false;
         throw new BadRequestException(
           `${errorText(error)}\nThe database rolled back the open transaction after this error; uncommitted changes were lost.`,
         );
@@ -110,6 +159,7 @@ export class TransactionSessionsService implements OnModuleDestroy {
     await this.enqueue(entry, async () => (await entry.session).commit());
     entry.writeCount = 0;
     entry.pendingSince = null;
+    entry.pinned = false;
     return this.state(sessionId);
   }
 
@@ -120,6 +170,7 @@ export class TransactionSessionsService implements OnModuleDestroy {
     await this.enqueue(entry, async () => (await entry.session).rollback());
     entry.writeCount = 0;
     entry.pendingSince = null;
+    entry.pinned = false;
     return this.state(sessionId);
   }
 
@@ -167,12 +218,15 @@ export class TransactionSessionsService implements OnModuleDestroy {
       );
     }
 
+    this.assertCapacity(connection.id, connection.type);
+
     const entry: SessionEntry = {
       connectionId: connection.id,
       session: driver.openSession(connection, password),
       queue: Promise.resolve(),
       writeCount: 0,
       pendingSince: null,
+      pinned: false,
       lastUsed: Date.now(),
       closed: false,
     };
@@ -201,7 +255,9 @@ export class TransactionSessionsService implements OnModuleDestroy {
     if (effect.reset) {
       entry.writeCount = 0;
       entry.pendingSince = null;
+      entry.pinned = false;
     }
+    if (effect.pins) entry.pinned = true;
     if (effect.writes > 0) {
       entry.writeCount += effect.writes;
       entry.pendingSince ??= new Date();

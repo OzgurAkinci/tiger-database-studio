@@ -109,6 +109,18 @@ veritabanı istemcisi (macOS ve Windows).
   gönderilir (grup hata verirse geri alınıp tek tek çalıştırılır), böylece büyük veri dosyaları da
   hızlı yüklenir. Betik kendi transaction'ını yönetiyorsa (BEGIN/COMMIT) tek parça çalışır. Cancel,
   iptal desteklemeyen SQLite'ta da betiği sonraki ifadeden önce durdurur.
+- **Bağlantı ve kilit politikası:** her bağlantı profili için en fazla 5 bağlantı açılır, boştakiler
+  60 sn sonra kapanır (IBM i / JDBC köprüsü dahil). Manual transaction sekmeleri ve çalışan betikler
+  bunlardan en fazla 3'ünü ayırabilir; kalanı gezinti, otomatik tamamlama ve Data Viewer'a kalır
+  (fazlası açıklayıcı bir hatayla reddedilir). Bağlantılar doluysa istek en fazla 15 sn bekler,
+  sonra "bağlantılar meşgul" hatası verir. Cancel ayrı, kısa ömürlü bir bağlantıdan gönderilir, havuz
+  dolu olsa da çalışır. Manual transaction'da henüz değişiklik yokken yalnızca okuma yapan
+  sorgulardan sonra transaction kapatılıp yenisi açılır: SELECT'in tuttuğu kilitler (PostgreSQL
+  tablo kilidi, MySQL metadata kilidi, SQLite okuma kilidi) başkalarının ALTER TABLE ya da yazma
+  işlemini bekletmez. Kullanıcı `SAVEPOINT`, `BEGIN` ya da `SET TRANSACTION` kullandıysa ve
+  `FOR UPDATE` / `FOR SHARE` gibi kilitleyen okumalarda transaction korunur. Data Viewer
+  değişiklikleri kilitli bir satırı en fazla 10 sn bekler (Oracle'da çağrı 60 sn ile sınırlı), sonra
+  geri alınır.
 - **Görselleştirme:** EXPLAIN plan ağacı (maliyet çubuklarıyla), ER diyagramı (SVG dışa aktarma).
 - **Tema:** koyu, açık ya da sistem.
 

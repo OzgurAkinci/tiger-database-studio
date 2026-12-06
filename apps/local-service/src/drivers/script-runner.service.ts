@@ -55,6 +55,8 @@ export interface PreparedScript {
   batchReason: string | null;
   /** Auto-commit modunda betik için ayrılmış bağlantı. */
   session: DriverSession | null;
+  /** Ayrılmış bağlantı sayacını bırakır. */
+  releaseSlot: () => void;
 }
 
 const asSet = (result: QueryResult): ResultSet => ({
@@ -114,12 +116,20 @@ export class ScriptRunnerService {
           ? 'The script attaches databases, so it ran as a single batch.'
           : null;
 
-    const session =
-      !manual && !batchReason && driver.openSession
-        ? await driver.openSession(connection, password)
-        : null;
+    let session: DriverSession | null = null;
+    let releaseSlot = () => undefined as void;
+    if (!manual && !batchReason && driver.openSession) {
+      // Betik süresince havuzdan bir bağlantı tutulur: sınıra dahildir.
+      releaseSlot = this.sessions.reserveDedicated(connection.id, connection.type);
+      try {
+        session = await driver.openSession(connection, password);
+      } catch (error) {
+        releaseSlot();
+        throw error;
+      }
+    }
 
-    return { connectionId, context, dto, statements, batchReason, session };
+    return { connectionId, context, dto, statements, batchReason, session, releaseSlot };
   }
 
   async run(
@@ -181,6 +191,7 @@ export class ScriptRunnerService {
           `Script session could not be closed: ${errorText(error)}`,
         );
       });
+      script.releaseSlot();
     }
   }
 

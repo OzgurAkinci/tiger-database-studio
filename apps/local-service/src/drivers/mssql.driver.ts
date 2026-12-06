@@ -4,6 +4,7 @@ import sql from 'mssql';
 import type { config as MssqlConfig, IRecordSet } from 'mssql';
 
 import { ConnectionProfile } from '../connections/connections.service';
+import { ACQUIRE_TIMEOUT_MS, EDIT_LOCK_TIMEOUT_MS, POOL_SIZE } from './connection-limits';
 import {
   DriverSession,
   assertAffectedRows,
@@ -113,7 +114,7 @@ export class MssqlDriver implements DatabaseDriver {
   private config(
     connection: ConnectionProfile,
     password: string | null,
-    poolSize = 5,
+    poolSize = POOL_SIZE,
   ): MssqlConfig {
     if (!connection.host || !connection.port || !connection.username) {
       throw new Error('Invalid SQL Server connection configuration.');
@@ -128,7 +129,13 @@ export class MssqlDriver implements DatabaseDriver {
       connectionTimeout: 10_000,
       // Sorgu zaman aşımı istek başına uygulanır (bkz. executeQuery).
       requestTimeout: 0,
-      pool: { max: poolSize, min: 0, idleTimeoutMillis: 60_000 },
+      pool: {
+        max: poolSize,
+        min: 0,
+        idleTimeoutMillis: 60_000,
+        // Havuz doluyken bağlantı bekleme sınırı.
+        acquireTimeoutMillis: ACQUIRE_TIMEOUT_MS,
+      },
       options: {
         ...encryption(connection.ssl_mode),
         appName: 'TUKAKA Database Studio',
@@ -757,8 +764,11 @@ export class MssqlDriver implements DatabaseDriver {
     const transaction = new sql.Transaction(pool);
 
     await transaction.begin();
+    // Kilitli satırı sonsuza dek bekleme; bağlantı havuza dönmeden sıfırlanır.
+    const lockTimeout = (value: number) => new sql.Request(transaction).batch(`SET LOCK_TIMEOUT ${value}`);
 
     try {
+      await lockTimeout(EDIT_LOCK_TIMEOUT_MS);
       const affected: number[] = [];
 
       for (const [index, statement] of statements.entries()) {
@@ -774,9 +784,11 @@ export class MssqlDriver implements DatabaseDriver {
         affected.push(count);
       }
 
+      await lockTimeout(-1);
       await transaction.commit();
       return affected;
     } catch (error) {
+      await lockTimeout(-1).catch(() => undefined);
       await transaction.rollback().catch(() => undefined);
       throw error;
     }

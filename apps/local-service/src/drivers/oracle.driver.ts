@@ -5,6 +5,7 @@ import type { Connection, Pool } from 'oracledb';
 import { randomBytes } from 'node:crypto';
 
 import { ConnectionProfile } from '../connections/connections.service';
+import { ACQUIRE_TIMEOUT_MS, EDIT_STATEMENT_TIMEOUT_MS, POOL_SIZE } from './connection-limits';
 import {
   DriverSession,
   assertAffectedRows,
@@ -117,9 +118,11 @@ export class OracleDriver implements DatabaseDriver {
         password: password ?? '',
         connectString: oracleConnectString(connection),
         poolMin: 0,
-        poolMax: 5,
+        poolMax: POOL_SIZE,
         poolIncrement: 1,
         poolTimeout: 60,
+        // Havuz doluyken bağlantı bekleme sınırı (varsayılan 60 sn).
+        queueTimeout: ACQUIRE_TIMEOUT_MS,
       });
 
       // Bağlantı bilgilerini havuz kurulurken doğrula.
@@ -803,6 +806,10 @@ export class OracleDriver implements DatabaseDriver {
     statements: ParameterizedStatement[],
   ): Promise<number[]> {
     return this.withConnection(connection, password, async (conn) => {
+      // Oracle'da kilit bekleme süresi ayarı yoktur: kilitli satırı bekleyen
+      // çağrı bu süre dolunca kesilir. Bağlantı havuza dönmeden sıfırlanır.
+      const previousTimeout = conn.callTimeout;
+      conn.callTimeout = EDIT_STATEMENT_TIMEOUT_MS;
       try {
         const affected: number[] = [];
 
@@ -823,6 +830,8 @@ export class OracleDriver implements DatabaseDriver {
       } catch (error) {
         await conn.rollback().catch(() => undefined);
         throw error;
+      } finally {
+        conn.callTimeout = previousTimeout ?? 0;
       }
     });
   }

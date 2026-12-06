@@ -1,7 +1,8 @@
 
 import { Logger } from '@nestjs/common';
-import { createPool } from 'mysql2/promise';
+import { createConnection, createPool } from 'mysql2/promise';
 import type {
+  ConnectionOptions,
   FieldPacket,
   Pool,
   PoolConnection,
@@ -9,6 +10,7 @@ import type {
 } from 'mysql2/promise';
 
 import { ConnectionProfile } from '../connections/connections.service';
+import { acquireWithTimeout, EDIT_LOCK_TIMEOUT_MS, POOL_SIZE } from './connection-limits';
 import {
   DriverSession,
   CompletionData,
@@ -167,6 +169,43 @@ export function mysqlPlanToNode(
   };
 }
 
+/** Havuzun kurulduğu ayarlar (iptal için ayrı bağlantı açmakta kullanılır). */
+const poolOptions = new WeakMap<Pool, PoolOptions>();
+
+/**
+ * mysql2 havuzu dolduğunda süresiz bekler: bekleme sınırlanır ve sonradan
+ * gelen bağlantı havuza geri bırakılır.
+ */
+const acquire = (pool: Pool) =>
+  acquireWithTimeout(
+    () => pool.getConnection(),
+    (poolConnection) => poolConnection.release(),
+  );
+
+/** Çalışan sorguyu havuzun dışından, kısa ömürlü bir bağlantıyla iptal eder. */
+async function killQuery(pool: Pool, threadId: number): Promise<void> {
+  const options = poolOptions.get(pool);
+  if (!options) {
+    await pool.query('KILL QUERY ?', [threadId]);
+    return;
+  }
+  // Havuza özgü ayarlar tek bağlantıda geçersizdir (mysql2 uyarı verir).
+  const {
+    connectionLimit: _limit,
+    maxIdle: _maxIdle,
+    idleTimeout: _idle,
+    queueLimit: _queue,
+    waitForConnections: _wait,
+    ...single
+  } = options;
+  const killer = await createConnection({ ...(single as ConnectionOptions), connectTimeout: 5_000 });
+  try {
+    await killer.query('KILL QUERY ?', [threadId]);
+  } finally {
+    await killer.end().catch(() => undefined);
+  }
+}
+
 export class MySqlDriver implements DatabaseDriver {
   private readonly logger = new Logger(MySqlDriver.name);
 
@@ -196,7 +235,7 @@ export class MySqlDriver implements DatabaseDriver {
     const { tls, allowFallback } = resolveSsl(connection.ssl_mode);
 
     const build = (ssl: typeof tls) => {
-      const pool = createPool({
+      const options: PoolOptions = {
         host: connection.host!,
         port: connection.port!,
         database: connection.database,
@@ -204,15 +243,17 @@ export class MySqlDriver implements DatabaseDriver {
         password: password ?? '',
         ssl: ssl ? (ssl as PoolOptions['ssl']) : undefined,
         connectTimeout: 10_000,
-        connectionLimit: 5,
-        maxIdle: 5,
+        connectionLimit: POOL_SIZE,
+        maxIdle: POOL_SIZE,
         idleTimeout: 60_000,
         enableKeepAlive: true,
         multipleStatements: true,
         dateStrings: true,
         supportBigNumbers: true,
         bigNumberStrings: true,
-      });
+      };
+      const pool = createPool(options);
+      poolOptions.set(pool, options);
 
       pool.on('connection', (poolConnection) => {
         poolConnection.on('error', (error: Error) => {
@@ -226,7 +267,7 @@ export class MySqlDriver implements DatabaseDriver {
     };
 
     const verify = async (pool: Pool) => {
-      const poolConnection = await pool.getConnection();
+      const poolConnection = await acquire(pool);
       poolConnection.release();
     };
 
@@ -263,7 +304,7 @@ export class MySqlDriver implements DatabaseDriver {
     work: (poolConnection: PoolConnection) => Promise<T>,
   ): Promise<T> {
     const pool = await this.getPool(connection, password);
-    const poolConnection = await pool.getConnection();
+    const poolConnection = await acquire(pool);
 
     try {
       return await work(poolConnection);
@@ -289,7 +330,7 @@ export class MySqlDriver implements DatabaseDriver {
     options: QueryOptions,
   ): Promise<QueryResult> {
     const pool = await this.getPool(connection, password);
-    const poolConnection = await pool.getConnection();
+    const poolConnection = await acquire(pool);
     let destroyConnection = false;
 
     // Varsayılan şema bağlantının oturumunu değiştirir; sonunda geri alınır.
@@ -349,11 +390,10 @@ export class MySqlDriver implements DatabaseDriver {
     if (options.onCancelAvailable) {
       const threadId = poolConnection.threadId;
 
-      // İptal, havuzdaki başka bir bağlantı üzerinden gönderilir.
+      // İptal kısa ömürlü ayrı bir bağlantıdan gönderilir: havuz uzun
+      // sorgularla doluyken de çalışır.
       options.onCancelAvailable(async () => {
-        if (active) {
-          await pool.query('KILL QUERY ?', [threadId]);
-        }
+        if (active) await killQuery(pool, threadId);
       });
     }
 
@@ -432,7 +472,7 @@ export class MySqlDriver implements DatabaseDriver {
    */
   async openSession(connection: ConnectionProfile, password: string | null): Promise<DriverSession> {
     const pool = await this.getPool(connection, password);
-    const poolConnection = await pool.getConnection();
+    const poolConnection = await acquire(pool);
 
     try {
       await poolConnection.query('SET autocommit = 0');
@@ -449,6 +489,13 @@ export class MySqlDriver implements DatabaseDriver {
       },
       rollback: async () => {
         await poolConnection.query('ROLLBACK');
+      },
+      // Değişiklik olmadığına çağıran karar verir (yazma ifadesi çalışmadı):
+      // COMMIT, okumaların tuttuğu metadata kilitlerini bırakır. Aksi halde
+      // açık kalan bir SELECT, başkalarının ALTER TABLE'ını (ve arkasında
+      // sıraya giren tüm sorguları) bekletir.
+      endIfClean: async () => {
+        await poolConnection.query('COMMIT');
       },
       close: async () => {
         try {
@@ -834,7 +881,7 @@ export class MySqlDriver implements DatabaseDriver {
     if (schema && schema !== connection.database) {
       // USE bağlantıyı değiştirir; plan ayrı, tek kullanımlık bir bağlantıda alınır.
       const pool = await this.getPool(connection, password);
-      const poolConnection = await pool.getConnection();
+      const poolConnection = await acquire(pool);
 
       try {
         await poolConnection.query(`USE ${this.dialect.quoteIdentifier(schema)}`);
@@ -869,6 +916,12 @@ export class MySqlDriver implements DatabaseDriver {
     statements: ParameterizedStatement[],
   ): Promise<number[]> {
     return this.withConnection(connection, password, async (poolConnection) => {
+      // Satır kilidi (InnoDB) ve tablo metadata kilidi için bekleme sınırı;
+      // bağlantı havuza dönmeden varsayılana geri alınır.
+      const seconds = Math.ceil(EDIT_LOCK_TIMEOUT_MS / 1000);
+      await poolConnection.query(
+        `SET SESSION innodb_lock_wait_timeout = ${seconds}, lock_wait_timeout = ${seconds}`,
+      );
       await poolConnection.beginTransaction();
 
       try {
@@ -889,6 +942,10 @@ export class MySqlDriver implements DatabaseDriver {
       } catch (error) {
         await poolConnection.rollback().catch(() => undefined);
         throw error;
+      } finally {
+        await poolConnection
+          .query('SET SESSION innodb_lock_wait_timeout = DEFAULT, lock_wait_timeout = DEFAULT')
+          .catch(() => undefined);
       }
     });
   }

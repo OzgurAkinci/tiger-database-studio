@@ -132,6 +132,17 @@ function writeReason(tokens: Token[]): string | null {
     if (WRITE_WORDS.has(token.text)) return `${token.text} is not allowed`;
     if (token.text === 'INTO' && depth === 0) return 'SELECT … INTO is not allowed';
   }
+  // Satır kilidi alan okumalar (`FOR SHARE`, `FOR KEY SHARE`,
+  // `LOCK IN SHARE MODE`): transaction'ı yazma kadar bağlar.
+  const words = tokens.filter((token) => token.type === 'word').map((token) => token.text);
+  for (let index = 0; index < words.length - 1; index++) {
+    if (words[index] === 'FOR' && (words[index + 1] === 'SHARE' || words[index + 1] === 'KEY')) {
+      return 'Locking reads (FOR SHARE) are not allowed';
+    }
+    if (words[index] === 'LOCK' && words[index + 1] === 'IN') {
+      return 'Locking reads (LOCK IN SHARE MODE) are not allowed';
+    }
+  }
   return null;
 }
 
@@ -169,6 +180,7 @@ export function assertWritable(profile: Pick<ConnectionProfile, 'options_json'>)
 const TRANSACTION_END = new Set(['COMMIT', 'ROLLBACK', 'END', 'ABORT']);
 /** Veri değiştirmeyen oturum / transaction komutları. */
 const SESSION_COMMANDS = new Set(['BEGIN', 'START', 'SET', 'USE', 'SAVEPOINT', 'RELEASE']);
+const PIN_COMMANDS = new Set(['BEGIN', 'START', 'SAVEPOINT']);
 
 /**
  * Manual transaction modunda bir çalıştırmanın etkisi: SQL'in kendisi COMMIT /
@@ -178,9 +190,12 @@ const SESSION_COMMANDS = new Set(['BEGIN', 'START', 'SET', 'USE', 'SAVEPOINT', '
  * Yaklaşıktır: örneğin MySQL ve Oracle'da DDL örtük commit yapar ama burada
  * bekleyen değişiklik sayılır (uyarı fazladan gösterilir, eksik değil).
  */
-export function transactionEffect(sql: string): { reset: boolean; writes: number } {
+export function transactionEffect(sql: string): { reset: boolean; writes: number; pins: boolean } {
   let reset = false;
   let writes = 0;
+  // Kullanıcı transaction'ı kendisi yönetiyor (savepoint, açık BEGIN,
+  // yalıtım düzeyi): commit edilene kadar transaction kendiliğinden bitirilmez.
+  let pins = false;
 
   for (const tokens of statements(sql)) {
     const first = tokens.find((token) => token.type === 'word');
@@ -192,12 +207,16 @@ export function transactionEffect(sql: string): { reset: boolean; writes: number
     if (TRANSACTION_END.has(first.text)) {
       reset = true;
       writes = 0;
+      pins = false;
     } else if (SESSION_COMMANDS.has(first.text)) {
+      if (PIN_COMMANDS.has(first.text) || (first.text === 'SET' && words[1] === 'TRANSACTION')) {
+        pins = true;
+      }
       continue;
     } else if (writeReason(tokens)) {
       writes++;
     }
   }
 
-  return { reset, writes };
+  return { reset, writes, pins };
 }

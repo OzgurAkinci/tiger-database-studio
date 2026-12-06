@@ -18,8 +18,15 @@ describe('transactionEffect', () => {
     ['ROLLBACK TO SAVEPOINT a', { reset: false, writes: 0 }],
     ['BEGIN; SET x = 1; SAVEPOINT a; RELEASE SAVEPOINT a', { reset: false, writes: 0 }],
     ['CREATE TABLE x (a int)', { reset: false, writes: 1 }],
+    ['SELECT * FROM t FOR SHARE', { reset: false, writes: 1 }],
+    ['SELECT * FROM t LOCK IN SHARE MODE', { reset: false, writes: 1 }],
+    ['SELECT * FROM t FOR UPDATE', { reset: false, writes: 1 }],
+    ['SAVEPOINT a; SELECT 1', { pins: true }],
+    ['SET TRANSACTION ISOLATION LEVEL SERIALIZABLE', { pins: true }],
+    ['SAVEPOINT a; COMMIT', { reset: true, pins: false }],
+    ["SET search_path = x", { pins: false }],
   ])('%p', (sql, effect) => {
-    expect(transactionEffect(sql)).toEqual(effect);
+    expect(transactionEffect(sql)).toMatchObject(effect);
   });
 });
 
@@ -102,6 +109,39 @@ describe('TransactionSessionsService (SQLite)', () => {
     // Geri alma asenkron biter; kilit kalkınca diğer bağlantı boş tabloyu görür.
     await sessions.onModuleDestroy();
     expect(await committedCount()).toBe(0);
+  });
+
+  it('does not hold read locks while nothing is changed', async () => {
+    const other = () => {
+      const db = new Database(path.join(directory, 'test.sqlite'), { timeout: 0 });
+      try {
+        db.exec("INSERT INTO items (name) VALUES ('other')");
+      } finally {
+        db.close();
+      }
+    };
+
+    // Yalnızca okuyan oturum dosyada kilit bırakmaz: başkası hemen yazabilir.
+    await run('SELECT * FROM items');
+    expect(other).not.toThrow();
+
+    // Bekleyen değişiklik varken okuma yapmak transaction'ı bitirmez.
+    await run("INSERT INTO items (name) VALUES ('a')");
+    await run('SELECT * FROM items');
+    expect(other).toThrow(/locked|busy/i);
+    expect(await sessions.rollback(sessionId, profile.id)).toMatchObject({ pending: false });
+    expect(await committedCount()).toBe(1);
+  });
+
+  it('limits connections held by sessions and scripts', () => {
+    const releases = [1, 2, 3].map(() => sessions.reserveDedicated('c1', 'postgresql'));
+    expect(() => sessions.reserveDedicated('c1', 'postgresql')).toThrow(/transactions/i);
+    // Başka profil ve SQLite etkilenmez.
+    expect(() => sessions.reserveDedicated('c2', 'postgresql')()).not.toThrow();
+    expect(() => sessions.reserveDedicated('c1', 'sqlite')()).not.toThrow();
+    releases[0]();
+    expect(() => sessions.reserveDedicated('c1', 'postgresql')()).not.toThrow();
+    releases.slice(1).forEach((release) => release());
   });
 
   it('refuses another connection’s session', async () => {

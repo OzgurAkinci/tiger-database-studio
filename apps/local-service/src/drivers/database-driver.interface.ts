@@ -94,6 +94,15 @@ export interface DriverSession {
   rollback(): Promise<void>;
   /** Kaydedilmemiş değişiklikleri geri alır ve bağlantıyı bırakır. */
   close(): Promise<void>;
+  /**
+   * Transaction'da henüz hiçbir değişiklik yoksa onu bitirir: okumaların
+   * tuttuğu kilitler (PostgreSQL tablo kilidi, MySQL metadata kilidi, SQLite
+   * paylaşımlı kilit) ve okuma görüntüsü bırakılır. Sonraki ifade yeni bir
+   * transaction'da çalışır. Değişiklik varsa ya da bilinemiyorsa dokunmaz.
+   * Okumalar kilit tutmayan veritabanlarında (SQL Server READ COMMITTED,
+   * Oracle) tanımlı değildir.
+   */
+  endIfClean?(): Promise<void>;
 }
 
 export interface CompletionData {
