@@ -142,6 +142,14 @@ export default function QueryTabView({
     },
     [onCursorChange],
   );
+  // Boş editöre alınan dosya sekmeye adını verir (kayıtlı sorgular hariç).
+  const savedQueryId = tab.savedQueryId;
+  const handleFileLoaded = useCallback(
+    (name: string, replaced: boolean) => {
+      if (replaced && !savedQueryId) onChange({ title: name });
+    },
+    [onChange, savedQueryId],
+  );
   const runFromButton = () => {
     const selection = editorRef.current?.selection();
     onRun(selection?.text, selection?.from);
@@ -396,6 +404,7 @@ export default function QueryTabView({
           editorRef={editorRef}
           errorRange={tab.errorRange}
           statementMarks={tab.statementMarks}
+          onFileLoaded={handleFileLoaded}
         />
       </section>
 

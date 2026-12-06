@@ -64,6 +64,7 @@ import {
 } from '../lib/sql-completion';
 import { aliasTarget, tableReferenceAt, type TableReference } from '../lib/tableReference';
 import { formatSql } from '../lib/sqlFormat';
+import { hasFiles, pickSqlFile, readSqlFile } from '../lib/sqlFile';
 import type { StatementMarks, StatementStatus } from '../lib/scriptRun';
 import { useTheme, type ResolvedTheme } from '../lib/theme';
 import ContextMenu from './ContextMenu';
@@ -325,6 +326,48 @@ interface SqlEditorProps {
   errorRange?: EditorErrorRange | null;
   /** İfade ifade çalışan betiğin durumları (kenar çubuğu). */
   statementMarks?: StatementMarks | null;
+  /**
+   * Editöre bir SQL dosyası alındı (bırakma ya da "Insert SQL File…").
+   * `replaced`: editör boştu, dosya tüm içerik oldu (sekme adı değişebilir).
+   */
+  onFileLoaded?: (name: string, replaced: boolean) => void;
+}
+
+/**
+ * Dosyayı kodlamasını tespit ederek editöre alır: editör boşsa içeriğin
+ * tamamı olur, değilse `at` aralığına (bırakılan yer ya da seçim) eklenir.
+ */
+async function loadFileInto(
+  view: EditorView,
+  file: File,
+  at: { from: number; to: number } | null,
+  setNotice: (message: string) => void,
+  onLoaded?: (name: string, replaced: boolean) => void,
+): Promise<void> {
+  let loaded;
+  try {
+    loaded = await readSqlFile(file);
+  } catch (error) {
+    setNotice(error instanceof Error ? error.message : 'The file could not be opened.');
+    return;
+  }
+
+  const doc = view.state.doc;
+  const replaced = doc.length === 0 || (doc.length < 10_000 && !doc.toString().trim());
+  const range = at ?? view.state.selection.main;
+  const from = replaced ? 0 : Math.min(range.from, doc.length);
+  const to = replaced ? doc.length : Math.min(Math.max(range.to, from), doc.length);
+
+  view.dispatch({
+    changes: { from, to, insert: loaded.text },
+    selection: EditorSelection.cursor(replaced ? 0 : from + loaded.text.length),
+    scrollIntoView: true,
+    userEvent: 'input.drop',
+  });
+  view.focus();
+
+  if (!loaded.encoding.startsWith('UTF-8')) setNotice(`${loaded.name} was read as ${loaded.encoding}.`);
+  onLoaded?.(loaded.name, replaced);
 }
 
 const dialects: Record<DatabaseType, typeof StandardSQL> = {
@@ -683,6 +726,7 @@ function buildMenuItems(
   runFormat: (view: EditorView) => boolean,
   setNotice: (message: string) => void,
   overrides: ShortcutOverrides,
+  insertFile: () => void,
 ): MenuEntry[] {
   const selected = selectedText(view);
   const hasSelection = selected !== null;
@@ -751,6 +795,8 @@ function buildMenuItems(
     { label: 'Cut', shortcut: 'Ctrl+X', disabled: !hasSelection, onSelect: after(() => copy(true)) },
     { label: 'Copy', shortcut: 'Ctrl+C', disabled: !hasSelection, onSelect: after(() => copy(false)) },
     { label: 'Paste', shortcut: 'Ctrl+V', onSelect: after(paste) },
+    // Dosya seçici kullanıcı hareketi içinde açılmalı: odak sonradan verilir.
+    { label: 'Insert SQL File…', onSelect: insertFile },
     { separator: true },
     {
       label: 'Select All',
@@ -778,6 +824,7 @@ export default function SqlEditor({
   editorRef,
   errorRange,
   statementMarks,
+  onFileLoaded,
 }: SqlEditorProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -850,11 +897,11 @@ export default function SqlEditor({
   }, []);
 
   // Güncel callback'leri sakla (ref render sırasında değil, commit sonrası güncellenir).
-  const handlers = useRef({ onChange, onRun, onExplain, onSave, onOpenTable, onCursorChange });
+  const handlers = useRef({ onChange, onRun, onExplain, onSave, onOpenTable, onCursorChange, onFileLoaded });
 
   useLayoutEffect(() => {
-    handlers.current = { onChange, onRun, onExplain, onSave, onOpenTable, onCursorChange };
-  }, [onChange, onRun, onExplain, onSave, onOpenTable, onCursorChange]);
+    handlers.current = { onChange, onRun, onExplain, onSave, onOpenTable, onCursorChange, onFileLoaded };
+  }, [onChange, onRun, onExplain, onSave, onOpenTable, onCursorChange, onFileLoaded]);
 
   /** Ayarlardaki kısayollarla editör tuş haritası. */
   const buildKeymap = useCallback(
@@ -970,7 +1017,31 @@ export default function SqlEditor({
             }
 
             view.focus();
-            setMenu({ x: event.clientX, y: event.clientY, items: buildMenuItems(view, handlers.current, runFormat, setNotice, shortcutOverridesRef.current) });
+            const insertFile = () => {
+              const at = view.state.selection.main;
+              void pickSqlFile().then((file) => {
+                if (file) void loadFileInto(view, file, at, setNotice, handlers.current.onFileLoaded);
+                else view.focus();
+              });
+            };
+            setMenu({
+              x: event.clientX,
+              y: event.clientY,
+              items: buildMenuItems(view, handlers.current, runFormat, setNotice, shortcutOverridesRef.current, insertFile),
+            });
+            return true;
+          },
+          // Bırakılan dosya: kodlaması tespit edilerek bırakılan yere eklenir
+          // (CodeMirror'ın kendi bırakması dosyayı UTF-8 sayar). Pencere
+          // düzeyindeki bırakma (yeni sekmede açma) preventDefault ile atlanır.
+          drop: (event, view) => {
+            if (!hasFiles(event)) return false;
+            const file = event.dataTransfer?.files[0];
+            if (!file) return false;
+            event.preventDefault();
+            const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
+            const at = pos === null ? null : { from: pos, to: pos };
+            void loadFileInto(view, file, at, setNotice, handlers.current.onFileLoaded);
             return true;
           },
         }),

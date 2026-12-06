@@ -54,6 +54,13 @@ veritabanı istemcisi (macOS ve Windows).
   JSON, SQL INSERT, Markdown.
 - **Yerleşim:** Database Explorer'ın genişliği ve sorgu sekmesinde editör/sonuç ayrımı sürüklenerek
   değiştirilir (çift tık varsayılana döner); boyutlar cihazda saklanır.
+- **SQL dosyaları:** File → Open SQL File… (Ctrl+O) dosyayı açar: etkin sekme boşsa ona, değilse
+  yeni bir sekmeye (sekme adı dosya adı olur); Save SQL to File… (Ctrl+Shift+S) kaydeder. Pencereye
+  bırakılan dosya yeni sekmede açılır; editörün üstüne bırakılan dosya bırakılan yere eklenir (editör
+  boşsa içeriğin tamamı olur ve sekme dosyanın adını alır). Editörde sağ tık → "Insert SQL File…"
+  dosyayı imlecin olduğu yere ekler. Kodlama kendiliğinden bulunur (UTF-8, BOM'lu UTF-8, UTF-16
+  LE/BE, Türkçe Windows-1254); UTF-8 dışı kodlamalar bildirilir. En fazla 20 MB; ikili dosyalar
+  reddedilir. Ekleme tek Ctrl+Z ile geri alınır.
 - **Seçili SQL'i çalıştırma:** editörde seçim varsa Run düğmesi ("Run Selection") ve Explain yalnızca
   seçimi çalıştırır.
 - **Parametreli sorgular:** `:ad` ya da `?` içeren sorgular çalıştırılırken değerler bir pencerede
