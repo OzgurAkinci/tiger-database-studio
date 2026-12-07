@@ -24,7 +24,7 @@ import { reviewStatements, type StatementReview } from '../lib/sqlSafety';
 import { splitStatements } from '../lib/sqlStatements';
 import { ScriptProgress, type StatementMarks } from '../lib/scriptRun';
 import { ENVIRONMENTS, type EnvironmentInfo } from '../lib/environments';
-import { readStorage, writeStorage } from '../lib/storage';
+import { readStorage, writeStorageText } from '../lib/storage';
 import type { AppSettings } from './useSettings';
 
 export type ResultPanel = 'results' | 'messages' | 'plan';
@@ -220,6 +220,14 @@ function restore(): { tabs: WorkspaceTab[]; activeTabId: string | null } {
 const MAX_PERSISTED_SQL = 1_000_000;
 const persistableSql = (sql: string) => (sql.length > MAX_PERSISTED_SQL ? '' : sql);
 
+/**
+ * The workspace changes on every keystroke: it is written at most this often,
+ * and on close.
+ */
+const PERSIST_DELAY_MS = 600;
+/** Last JSON written; result-only changes (running, results) write nothing. */
+let lastPersisted: string | null = null;
+
 function persist(tabs: WorkspaceTab[], activeTabId: string | null) {
   const data: PersistedWorkspace = {
     activeTabId,
@@ -253,7 +261,10 @@ function persist(tabs: WorkspaceTab[], activeTabId: string | null) {
     ),
   };
 
-  writeStorage(STORAGE_KEY, data);
+  const json = JSON.stringify(data);
+  if (json === lastPersisted) return;
+  lastPersisted = json;
+  writeStorageText(STORAGE_KEY, json);
 }
 
 function nextQueryTitle(tabs: WorkspaceTab[]): string {
@@ -352,9 +363,24 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
     tabsRef.current = tabs;
   }, [tabs]);
 
+  const activeTabIdRef = useRef(activeTabId);
   useEffect(() => {
-    persist(tabs, activeTabId);
+    activeTabIdRef.current = activeTabId;
+    const timer = window.setTimeout(() => persist(tabs, activeTabId), PERSIST_DELAY_MS);
+    return () => window.clearTimeout(timer);
   }, [tabs, activeTabId]);
+
+  // Write pending changes when the window closes or reloads.
+  useEffect(() => {
+    const flush = () => persist(tabsRef.current, activeTabIdRef.current);
+    window.addEventListener('pagehide', flush);
+    window.addEventListener('beforeunload', flush);
+    return () => {
+      flush();
+      window.removeEventListener('pagehide', flush);
+      window.removeEventListener('beforeunload', flush);
+    };
+  }, []);
 
   const updateTab = useCallback(
     <T extends WorkspaceTab>(id: string, patch: Partial<T>) => {

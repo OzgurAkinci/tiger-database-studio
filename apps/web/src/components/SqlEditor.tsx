@@ -897,6 +897,9 @@ export default function SqlEditor({
     return true;
   }, []);
 
+  /** Text last reported through onChange: echoing it back needs no comparison. */
+  const emittedValue = useRef<string | null>(null);
+
   // Keep the latest callbacks (the ref is updated after commit, not during render).
   const handlers = useRef({ onChange, onRun, onExplain, onSave, onOpenTable, onCursorChange, onFileLoaded });
 
@@ -1048,7 +1051,9 @@ export default function SqlEditor({
         }),
         EditorView.updateListener.of((update) => {
           if (update.docChanged) {
-            handlers.current.onChange(update.state.doc.toString());
+            const text = update.state.doc.toString();
+            emittedValue.current = text;
+            handlers.current.onChange(text);
           }
 
           if (update.docChanged || update.selectionSet) {
@@ -1133,6 +1138,9 @@ export default function SqlEditor({
     const view = viewRef.current;
 
     if (!view) return;
+    // The editor's own change coming back through React (every keystroke):
+    // skip copying the whole document again to compare it.
+    if (value === emittedValue.current) return;
 
     const currentValue = view.state.doc.toString();
 

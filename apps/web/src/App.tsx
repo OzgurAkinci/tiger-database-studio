@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Circle,
   Cpu,
@@ -41,12 +41,13 @@ import SettingsDialog from './components/SettingsDialog';
 import MemoryIndicator from './components/MemoryIndicator';
 import ActivityMonitorView from './components/ActivityMonitorView';
 import { supportsActivity } from './lib/activity';
-import type { CursorPosition } from './components/SqlEditor';
 import TableTabView from './components/TableTabView';
 import ParametersDialog from './components/ParametersDialog';
 import RunConfirmDialog, { type RunConfirmRequest } from './components/RunConfirmDialog';
 import ResizeHandle from './components/ResizeHandle';
 import TabsBar from './components/TabsBar';
+import { setCursorPosition, useCursorPosition } from './lib/cursorPosition';
+import { stableComponent } from './lib/latestCallbacks';
 import TransactionPromptDialog, {
   type TransactionChoice,
 } from './components/TransactionPromptDialog';
@@ -97,6 +98,26 @@ const showMenuBar = Boolean(desktop?.windowCommand) && !isMac;
 
 const windowCommand = (command: DesktopWindowCommand) =>
   void desktop?.windowCommand?.(command);
+
+// The window re-renders often (every keystroke changes the workspace). Tabs,
+// including hidden ones, and the connection tree re-render only when their own
+// data changes.
+const QueryTabPane = stableComponent(QueryTabView);
+const SchemaComparePane = stableComponent(SchemaCompareView);
+const ActivityMonitorPane = stableComponent(ActivityMonitorView);
+const ErDiagramPane = stableComponent(ErDiagramView);
+const TableTabPane = stableComponent(TableTabView);
+const ConnectionTreePane = stableComponent(ConnectionTree);
+
+/** Editor cursor in the status bar (updates without re-rendering the window). */
+function CursorStatus() {
+  const cursor = useCursorPosition();
+  return (
+    <span>
+      Ln {cursor.line}, Col {cursor.column}
+    </span>
+  );
+}
 
 function App() {
   const { settings, updateSettings } = useSettings();
@@ -219,12 +240,21 @@ function App() {
     connectionId: string;
     schema: string;
   } | null>(null);
-  const [cursor, setCursor] = useState<CursorPosition>({ line: 1, column: 1 });
 
   const activeTab = workspace.tabs.find(
     (tab) => tab.id === workspace.activeTabId,
   );
   const activeConnectionId = activeTab?.connectionId ?? null;
+  const activeTableKey =
+    activeTab?.kind === 'table'
+      ? JSON.stringify([activeTab.connectionId, activeTab.schema, activeTab.table])
+      : null;
+  /** Table of the active tab, highlighted in the tree (stable while it does not change). */
+  const activeTable = useMemo(() => {
+    if (!activeTableKey) return null;
+    const [connectionId, schema, table] = JSON.parse(activeTableKey) as [string, string, string];
+    return { connectionId, schema, table };
+  }, [activeTableKey]);
   const activeConnection = connections.connections.find(
     (item) => item.id === activeConnectionId,
   );
@@ -585,16 +615,18 @@ function App() {
 
   const needle = search.trim().toLowerCase();
   // A search matching a collection name shows all of its connections.
-  const matchingCollections = new Set(
-    connections.collections
-      .filter((item) => needle && item.name.toLowerCase().includes(needle))
-      .map((item) => item.id),
-  );
-  const filteredConnections = connections.connections.filter(
-    (item) =>
-      item.name.toLowerCase().includes(needle) ||
-      (item.collection_id !== null && matchingCollections.has(item.collection_id)),
-  );
+  const filteredConnections = useMemo(() => {
+    const matchingCollections = new Set(
+      connections.collections
+        .filter((item) => needle && item.name.toLowerCase().includes(needle))
+        .map((item) => item.id),
+    );
+    return connections.connections.filter(
+      (item) =>
+        item.name.toLowerCase().includes(needle) ||
+        (item.collection_id !== null && matchingCollections.has(item.collection_id)),
+    );
+  }, [connections.collections, connections.connections, needle]);
 
   const activeTabTitle =
     activeTab?.kind === 'query'
@@ -892,7 +924,7 @@ function App() {
                 </p>
               )}
 
-              <ConnectionTree
+              <ConnectionTreePane
                 collections={connections.collections}
                 connections={filteredConnections}
                 searching={needle.length > 0}
@@ -916,15 +948,7 @@ function App() {
                 testStatuses={connections.testStatuses}
                 openConnections={openConnections.open}
                 activeConnectionId={activeConnectionId}
-                activeTable={
-                  activeTab?.kind === 'table'
-                    ? {
-                        connectionId: activeTab.connectionId,
-                        schema: activeTab.schema,
-                        table: activeTab.table,
-                      }
-                    : null
-                }
+                activeTable={activeTable}
                 onNewQuery={(connectionId) => newQueryTab(connectionId)}
                 onEdit={(connection) =>
                   setConnectionDialog({ mode: 'edit', connection })
@@ -1028,7 +1052,7 @@ function App() {
                 }
               >
                 {tab.kind === 'query' ? (
-                  <QueryTabView
+                  <QueryTabPane
                     tab={tab}
                     connections={connections.connections}
                     completion={
@@ -1049,7 +1073,7 @@ function App() {
                     onCancel={() => void workspace.cancelQuery(tab.id)}
                     onSave={() => void saveQuery(tab)}
                     onCursorChange={(position) => {
-                      if (tab.id === workspace.activeTabId) setCursor(position);
+                      if (tab.id === workspace.activeTabId) setCursorPosition(position);
                     }}
                     onOpenTable={(reference) => openTableFromEditor(tab, reference)}
                     onConnectionChange={(connectionId) => {
@@ -1071,7 +1095,7 @@ function App() {
                     onRollback={() => void workspace.finishTransaction(tab.id, 'rollback')}
                   />
                 ) : tab.kind === 'compare' ? (
-                  <SchemaCompareView
+                  <SchemaComparePane
                     tab={tab}
                     connections={connections.connections}
                     onChange={(patch) => workspace.updateTab(tab.id, patch)}
@@ -1079,7 +1103,7 @@ function App() {
                     onOpenTable={workspace.openTableTab}
                   />
                 ) : tab.kind === 'activity' ? (
-                  <ActivityMonitorView
+                  <ActivityMonitorPane
                     connectionId={tab.connectionId}
                     connection={connections.connections.find((item) => item.id === tab.connectionId)}
                     active={tab.id === workspace.activeTabId}
@@ -1088,7 +1112,7 @@ function App() {
                     onOpenSql={(sql) => newQueryTab(tab.connectionId, sql)}
                   />
                 ) : tab.kind === 'er' ? (
-                  <ErDiagramView
+                  <ErDiagramPane
                     connectionId={tab.connectionId}
                     schema={tab.schema}
                     connection={connections.connections.find(
@@ -1099,7 +1123,7 @@ function App() {
                     }
                   />
                 ) : (
-                  <TableTabView
+                  <TableTabPane
                     tab={tab}
                     connection={connections.connections.find(
                       (item) => item.id === tab.connectionId,
@@ -1142,9 +1166,7 @@ function App() {
             </span>
           )}
           {activeTab?.kind === 'query' && (
-            <span>
-              Ln {cursor.line}, Col {cursor.column}
-            </span>
+            <CursorStatus />
           )}
         </div>
       </footer>

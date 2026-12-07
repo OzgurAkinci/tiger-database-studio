@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import type {
   DatabaseRoutine,
   DatabaseSchema,
@@ -174,21 +174,39 @@ export function useExplorer() {
     setErrors(drop);
   }, []);
 
-  return {
-    expandedConnections,
-    expandedSchemas,
-    schemas,
-    tables,
-    routines,
-    loading,
-    errors,
-    loadSchemas,
-    loadTables,
-    toggleConnection,
-    toggleSchema,
-    refreshConnection,
-    collapseConnection,
-  };
+  // Stable while nothing changes, so the memoized tree can skip re-rendering.
+  return useMemo(
+    () => ({
+      expandedConnections,
+      expandedSchemas,
+      schemas,
+      tables,
+      routines,
+      loading,
+      errors,
+      loadSchemas,
+      loadTables,
+      toggleConnection,
+      toggleSchema,
+      refreshConnection,
+      collapseConnection,
+    }),
+    [
+      expandedConnections,
+      expandedSchemas,
+      schemas,
+      tables,
+      routines,
+      loading,
+      errors,
+      loadSchemas,
+      loadTables,
+      toggleConnection,
+      toggleSchema,
+      refreshConnection,
+      collapseConnection,
+    ],
+  );
 }
 
 export type ExplorerState = ReturnType<typeof useExplorer>;

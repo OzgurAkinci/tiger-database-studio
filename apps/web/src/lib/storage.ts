@@ -18,3 +18,12 @@ export function writeStorage(key: string, value: unknown): void {
     // Ignore.
   }
 }
+
+/** Writes already serialized JSON. */
+export function writeStorageText(key: string, text: string): void {
+  try {
+    window.localStorage.setItem(key, text);
+  } catch {
+    // Ignore.
+  }
+}

@@ -5,8 +5,18 @@ import { DatabaseService } from './database/database.service';
 import { JdbcBridge } from './drivers/jdbc/jdbc-bridge';
 import { processMemory } from './process-memory';
 
+/**
+ * Java bridge memory is read with an external command (tasklist on Windows),
+ * so it is reused for this long when several windows or a fast refresh ask.
+ */
+const JAVA_MEMORY_TTL_MS = 5_000;
+
+type JavaBridgeMemory = ServiceMemory['javaBridges'];
+
 @Injectable()
 export class AppService {
+  private javaMemory: { key: string; at: number; value: Promise<JavaBridgeMemory> } | null = null;
+
   constructor(
     private readonly databaseService: DatabaseService,
   ) {}
@@ -18,13 +28,23 @@ export class AppService {
   /** Memory usage of the service and running Java bridges (RAM indicator). */
   async getMemory(): Promise<ServiceMemory> {
     const usage = process.memoryUsage();
-    const javaBridges = await Promise.all(
-      JdbcBridge.runningPids().map(async (pid) => ({ pid, rss: await processMemory(pid) })),
-    );
+    const javaBridges = await this.readJavaMemory();
     return {
       service: { pid: process.pid, rss: usage.rss, heapUsed: usage.heapUsed },
       javaBridges,
     };
+  }
+
+  private readJavaMemory(): Promise<JavaBridgeMemory> {
+    const pids = JdbcBridge.runningPids();
+    const key = pids.join(',');
+    const cached = this.javaMemory;
+    if (cached && cached.key === key && Date.now() - cached.at < JAVA_MEMORY_TTL_MS) {
+      return cached.value;
+    }
+    const value = Promise.all(pids.map(async (pid) => ({ pid, rss: await processMemory(pid) })));
+    this.javaMemory = { key, at: Date.now(), value };
+    return value;
   }
 
   getHealth() {

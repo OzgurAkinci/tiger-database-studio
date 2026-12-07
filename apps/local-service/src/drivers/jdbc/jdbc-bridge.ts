@@ -156,6 +156,12 @@ export class JdbcBridge {
         java,
         [
           '-Xmx512m',
+          // One client and short requests: the serial collector uses the least
+          // memory and threads, and gives freed heap back to the system
+          // (G1 keeps it committed after a large result).
+          '-XX:+UseSerialGC',
+          '-XX:MinHeapFreeRatio=10',
+          '-XX:MaxHeapFreeRatio=30',
           '-Dfile.encoding=UTF-8',
           '-Djava.awt.headless=true',
           // In a Turkish locale "i".toUpperCase() → "İ" breaks driver SQL.

@@ -35,6 +35,7 @@ import ExportMenu from './ExportMenu';
 import ResizeHandle from './ResizeHandle';
 import ResultGrid from './ResultGrid';
 import SqlEditor, { type CursorPosition, type SqlEditorHandle } from './SqlEditor';
+import { stableComponent } from '../lib/latestCallbacks';
 
 interface QueryTabViewProps {
   tab: QueryTab;
@@ -63,6 +64,11 @@ interface QueryTabViewProps {
 
 /** Maximum statement results listed individually in the Messages tab (large scripts). */
 const MAX_LISTED_SETS = 1000;
+
+// The results do not depend on the editor text: typing re-renders the tab but
+// not the result grid.
+const ResultGridPane = stableComponent(ResultGrid);
+const EditableResultPane = stableComponent(EditableQueryResult);
 
 export default function QueryTabView({
   tab,
@@ -548,7 +554,7 @@ export default function QueryTabView({
                 )}
                 <div className="min-h-0 flex-1">
                   {resultSets ? (
-                    <ResultGrid
+                    <ResultGridPane
                       key={activeSet ?? 'single'}
                       columns={shown.columns}
                       rows={shown.rows}
@@ -559,7 +565,7 @@ export default function QueryTabView({
                     />
                   ) : (
                     // A single-table result can be edited in place (without writing SQL).
-                    <EditableQueryResult
+                    <EditableResultPane
                       columns={shown.columns}
                       rows={shown.rows}
                       sql={tab.lastRunSql}

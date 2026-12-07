@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowDown,
@@ -112,6 +112,25 @@ const MAX_SUMMARY_CELLS = 500_000;
 const PAGE_ROWS = 20;
 const MIN_COLUMN_WIDTH = 48;
 const ROW_NUMBER_KEY = '\u0000#';
+
+// --- Row virtualization ------------------------------------------------------
+// Only the rows in view (plus a margin) are rendered. Large results otherwise
+// create rows × columns DOM cells, and hidden tabs keep them all in memory.
+/** Results with more rows than this are virtualized. */
+const VIRTUAL_THRESHOLD = 150;
+/** Rows rendered above and below the viewport. */
+const OVERSCAN = 20;
+/** The rendered window moves in steps of this many rows (fewer re-renders while scrolling). */
+const WINDOW_STEP = 10;
+/** Row height used until the first row has been measured. */
+const DEFAULT_ROW_HEIGHT = 30;
+/** Rows rendered before the viewport has been measured. */
+const INITIAL_WINDOW = 80;
+
+interface RowWindow {
+  start: number;
+  end: number;
+}
 
 const isMac = window.desktopAPI?.platform === 'darwin';
 
@@ -228,6 +247,8 @@ export default function ResultGrid({
   }, [dates]);
   const scrollRef = useRef<HTMLDivElement>(null);
   const tableRef = useRef<HTMLTableElement>(null);
+  const theadRef = useRef<HTMLTableSectionElement>(null);
+  const tbodyRef = useRef<HTMLTableSectionElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const dragging = useRef(false);
 
@@ -244,6 +265,11 @@ export default function ResultGrid({
   const [searchColumn, setSearchColumn] = useState('');
   /** Column widths set by dragging; when empty the table sizes to its content. */
   const [widths, setWidths] = useState<Record<string, number>>({});
+  /**
+   * Largest width seen per column while virtualized: only the rendered rows
+   * size the columns, so they must not shrink again while scrolling.
+   */
+  const [autoWidths, setAutoWidths] = useState<Record<string, number>>({});
 
   // Reset the selection when a new result (different columns) arrives.
   const [lastColumns, setLastColumns] = useState(columns);
@@ -254,6 +280,7 @@ export default function ResultGrid({
     // If the columns changed, widths and the column filter are reset too.
     if (columns.join('\u0000') !== lastColumns.join('\u0000')) {
       setWidths({});
+      setAutoWidths({});
       setSearch('');
       setSearchColumn('');
     }
@@ -325,12 +352,110 @@ export default function ResultGrid({
     return () => window.clearTimeout(timer);
   }, [copied]);
 
-  // Keep the cell moved with the keyboard in view.
+  // --- Row virtualization ---------------------------------------------------
+  const rowCount = viewRows.length;
+  const virtual = rowCount > VIRTUAL_THRESHOLD;
+  const [rowHeight, setRowHeight] = useState(DEFAULT_ROW_HEIGHT);
+  const rowHeightRef = useRef(rowHeight);
+  const [rowWindow, setRowWindow] = useState<RowWindow>({ start: 0, end: INITIAL_WINDOW });
+  const containerWidth = useRef(0);
+  /** Cell to scroll into view once it is rendered (keyboard navigation). */
+  const revealRef = useRef<Pos | null>(null);
+
+  const updateWindow = useCallback(() => {
+    const element = scrollRef.current;
+    if (!element) return;
+    const height = rowHeightRef.current;
+    const offset = element.scrollTop - (theadRef.current?.offsetHeight ?? 0);
+    const first = Math.max(0, Math.floor(offset / height) - OVERSCAN);
+    const last = Math.ceil((offset + element.clientHeight) / height) + OVERSCAN;
+    const start = Math.floor(first / WINDOW_STEP) * WINDOW_STEP;
+    const end = Math.ceil(last / WINDOW_STEP) * WINDOW_STEP;
+    setRowWindow((previous) =>
+      previous.start === start && previous.end === end ? previous : { start, end },
+    );
+  }, []);
+
+  // Viewport size changes (including the tab being hidden or shown again).
+  useEffect(() => {
+    const element = scrollRef.current;
+    if (!element) return;
+    const observer = new ResizeObserver(() => {
+      updateWindow();
+      if (element.clientWidth !== containerWidth.current) {
+        containerWidth.current = element.clientWidth;
+        setAutoWidths((current) => (Object.keys(current).length ? {} : current));
+      }
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [updateWindow]);
+
+  useLayoutEffect(() => {
+    if (virtual) updateWindow();
+  }, [virtual, rowCount, rowHeight, updateWindow]);
+
+  const winStart = virtual ? Math.min(rowWindow.start, rowCount) : 0;
+  const winEnd = virtual ? Math.min(rowWindow.end, rowCount) : rowCount;
+
+  // After every render: measure the row height and column widths, and scroll a
+  // pending keyboard target into view once its row is rendered.
+  useLayoutEffect(() => {
+    if (virtual) {
+      const rendered = tbodyRef.current?.querySelectorAll<HTMLElement>(':scope > tr[data-row]');
+      if (rendered && rendered.length > 0) {
+        const first = rendered[0];
+        const last = rendered[rendered.length - 1];
+        const height = (last.offsetTop + last.offsetHeight - first.offsetTop) / rendered.length;
+        if (height > 0 && Math.abs(height - rowHeightRef.current) > 0.5) {
+          rowHeightRef.current = height;
+          setRowHeight(height);
+        }
+      }
+      if (Object.keys(widths).length === 0) {
+        let grown = false;
+        const next = { ...autoWidths };
+        theadRef.current?.querySelectorAll<HTMLElement>('th[data-col]').forEach((th) => {
+          const width = Math.ceil(th.getBoundingClientRect().width);
+          const key = th.dataset.col!;
+          if (width > (next[key] ?? 0)) {
+            next[key] = width;
+            grown = true;
+          }
+        });
+        if (grown) setAutoWidths(next);
+      }
+    }
+
+    const target = revealRef.current;
+    if (target && (!virtual || (target.row >= winStart && target.row < winEnd))) {
+      revealRef.current = null;
+      scrollRef.current
+        ?.querySelector(`[data-cell="${target.row}:${target.col}"]`)
+        ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+  }, [virtual, winStart, winEnd, widths, autoWidths, viewRows, columns, settings]);
+
+  // Keep the cell moved with the keyboard in view. In a virtualized grid the
+  // row may not be rendered yet: scroll vertically by position first.
   useEffect(() => {
     if (!focus) return;
-    scrollRef.current
-      ?.querySelector(`[data-cell="${focus.row}:${focus.col}"]`)
-      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const element = scrollRef.current;
+    const row = clamp(focus.row, 0, Math.max(0, rowCount - 1));
+    if (element && virtual) {
+      const height = rowHeightRef.current;
+      const head = theadRef.current?.offsetHeight ?? 0;
+      const top = row * height;
+      if (top < element.scrollTop) element.scrollTop = top;
+      else if (head + top + height > element.scrollTop + element.clientHeight) {
+        element.scrollTop = head + top + height - element.clientHeight;
+      }
+    }
+    const cell = element?.querySelector(`[data-cell="${row}:${focus.col}"]`);
+    if (cell) cell.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    revealRef.current = cell ? null : { row, col: focus.col };
+    // Only when the focus moves.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focus]);
 
   const stats = useMemo(() => {
@@ -530,7 +655,11 @@ export default function ResultGrid({
     ? Object.values(widths).reduce((sum, width) => sum + width, 0)
     : undefined;
   const widthStyle = (key: string) =>
-    widths[key] !== undefined ? { width: widths[key], minWidth: widths[key], maxWidth: widths[key] } : undefined;
+    widths[key] !== undefined
+      ? { width: widths[key], minWidth: widths[key], maxWidth: widths[key] }
+      : virtual && autoWidths[key] !== undefined
+        ? { minWidth: autoWidths[key] }
+        : undefined;
 
   // --- Context menu ---------------------------------------------------------
   const openMenu = (event: React.MouseEvent, row: number, col: number) => {
@@ -663,6 +792,7 @@ export default function ResultGrid({
           ref={scrollRef}
           tabIndex={0}
           onKeyDown={handleKeyDown}
+          onScroll={virtual ? updateWindow : undefined}
           className="relative min-w-0 flex-1 overflow-auto outline-none"
           aria-label="Result grid"
         >
@@ -675,7 +805,7 @@ export default function ResultGrid({
               ...(fixedLayout && { tableLayout: 'fixed', width: tableWidth }),
             }}
           >
-            <thead className="sticky top-0 z-10 bg-(--c-1b1f28)">
+            <thead ref={theadRef} className="sticky top-0 z-10 bg-(--c-1b1f28)">
               <tr>
                 <th
                   data-col={ROW_NUMBER_KEY}
@@ -741,14 +871,21 @@ export default function ResultGrid({
               </tr>
             </thead>
 
-            <tbody className="select-none">
-              {viewRows.map((row, rowIndex) => {
+            <tbody ref={tbodyRef} className="select-none">
+              {winStart > 0 && (
+                <tr aria-hidden style={{ height: winStart * rowHeight }}>
+                  <td colSpan={columns.length + 1} className="p-0" />
+                </tr>
+              )}
+              {viewRows.slice(winStart, winEnd).map((row, offset) => {
+                const rowIndex = winStart + offset;
                 const source = sourceIndex(rowIndex);
                 const state = getRowState?.(source) ?? null;
 
                 return (
                   <tr
                     key={source}
+                    data-row
                     className={state ? rowStateClass[state] : 'hover:bg-(--c-202530)'}
                   >
                     <td
@@ -840,6 +977,11 @@ export default function ResultGrid({
                   </tr>
                 );
               })}
+              {winEnd < rowCount && (
+                <tr aria-hidden style={{ height: (rowCount - winEnd) * rowHeight }}>
+                  <td colSpan={columns.length + 1} className="p-0" />
+                </tr>
+              )}
             </tbody>
           </table>
           {visible && visible.length === 0 && (

@@ -591,6 +591,9 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      // The editor and grid manage their own text; the spell checker would only
+      // load dictionaries and check every keystroke.
+      spellcheck: false,
       additionalArguments: [
         `--tukaka-session-token=${sessionToken}`,
         `--tukaka-service-url=${serviceUrl}`,

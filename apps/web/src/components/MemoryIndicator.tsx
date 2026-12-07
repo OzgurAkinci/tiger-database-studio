@@ -4,8 +4,14 @@ import { useEffect, useRef, useState } from 'react';
 import { getServiceMemory } from '../api/system';
 import { formatBytes, memorySnapshot, type MemorySnapshot } from '../lib/memoryUsage';
 
+/** Sampling interval while the details are open. */
 const INTERVAL_MS = 2_000;
-/** Number of samples kept for the chart (2 minutes). */
+/**
+ * Sampling interval while only the status bar figure is shown: measuring runs
+ * work in three processes (and `tasklist` per Java bridge on Windows).
+ */
+const IDLE_INTERVAL_MS = 10_000;
+/** Number of samples kept for the chart (2 minutes at the detail interval). */
 const HISTORY = 60;
 /** Above this total the indicator uses a warning color. */
 const WARN_BYTES = 2 * 1024 * 1024 * 1024;
@@ -53,11 +59,16 @@ export default function MemoryIndicator() {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
 
+  const openRef = useRef(open);
+  const wakeRef = useRef<() => void>(() => undefined);
+
   useEffect(() => {
     let cancelled = false;
     let timer: number | undefined;
+    let measuring = false;
 
     const tick = async () => {
+      measuring = true;
       // Not measured while the window is hidden.
       if (document.visibilityState === 'visible') {
         const next = await measure();
@@ -65,7 +76,15 @@ export default function MemoryIndicator() {
         setSnapshot(next);
         setHistory((previous) => [...previous, next.total].slice(-HISTORY));
       }
-      if (!cancelled) timer = window.setTimeout(tick, INTERVAL_MS);
+      measuring = false;
+      if (!cancelled) timer = window.setTimeout(tick, openRef.current ? INTERVAL_MS : IDLE_INTERVAL_MS);
+    };
+    // Opening the details samples at once and switches to the faster interval.
+    wakeRef.current = () => {
+      // A running measurement schedules the next one itself.
+      if (measuring) return;
+      window.clearTimeout(timer);
+      void tick();
     };
     void tick();
     return () => {
@@ -73,6 +92,11 @@ export default function MemoryIndicator() {
       window.clearTimeout(timer);
     };
   }, []);
+
+  useEffect(() => {
+    openRef.current = open;
+    if (open) wakeRef.current();
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -132,7 +156,7 @@ export default function MemoryIndicator() {
 
           <div className="mt-3 border-t border-(--c-292d36) pt-2">
             <div className="mb-1 flex justify-between text-[10px] text-gray-500">
-              <span>Last 2 minutes</span>
+              <span>Recent samples</span>
               <span className="tabular-nums">Peak {formatBytes(peak)}</span>
             </div>
             <Trend values={history} />
@@ -140,7 +164,7 @@ export default function MemoryIndicator() {
 
           <p className="mt-2 text-[10px] leading-snug text-gray-500">
             {snapshot.complete
-              ? 'Physical memory (working set) of each process, updated every 2 seconds. Task Manager’s default column shows private memory, which is usually a little lower.'
+              ? 'Physical memory (working set) of each process, updated every 2 seconds while this panel is open. Task Manager’s default column shows private memory, which is usually a little lower.'
               : 'Running in a browser: only the local service and this tab’s JavaScript are measured.'}
           </p>
         </div>
