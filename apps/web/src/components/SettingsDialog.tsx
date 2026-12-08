@@ -36,6 +36,8 @@ import {
   DEFAULT_SETTINGS,
   LIMITS,
   normalizeSettings,
+  ROW_DENSITY_PADDING,
+  rowDensityOf,
   TAB_SIZE_OPTIONS,
   type FontRole,
   type LetterCase,
@@ -197,7 +199,8 @@ function Segmented<T extends string | number>({
   onChange,
   label,
 }: {
-  value: T;
+  /** Null when no option matches (e.g. custom values). */
+  value: T | null;
   options: Array<[T, string]>;
   onChange: (value: T) => void;
   label: string;
@@ -832,14 +835,57 @@ export default function SettingsDialog({ settings, onClose, onSave }: SettingsDi
                 <span className={labelClass}>Row density</span>
                 <Segmented<RowDensity>
                   label="Row density"
-                  value={draft.results.density}
-                  onChange={(density) => setResults({ density })}
+                  value={rowDensityOf(draft.results.padding)}
+                  onChange={(density) => setResults({ padding: { ...ROW_DENSITY_PADDING[density] } })}
                   options={[
                     ['compact', 'Compact'],
                     ['normal', 'Normal'],
                     ['comfortable', 'Comfortable'],
                   ]}
                 />
+                <p className={hintClass}>Presets for the cell padding below.</p>
+              </div>
+
+              <div className="grid grid-cols-3 gap-4">
+                <div>
+                  <label className={labelClass} htmlFor="setting-result-font-size">
+                    Font size
+                  </label>
+                  <NumberField
+                    id="setting-result-font-size"
+                    value={draft.results.fontSize}
+                    onChange={(fontSize) => setResults({ fontSize })}
+                    min={LIMITS.resultFontSize[0]}
+                    max={LIMITS.resultFontSize[1]}
+                    suffix="px"
+                  />
+                </div>
+                <div>
+                  <label className={labelClass} htmlFor="setting-cell-padding-y">
+                    Cell padding, vertical
+                  </label>
+                  <NumberField
+                    id="setting-cell-padding-y"
+                    value={draft.results.padding.vertical}
+                    onChange={(vertical) => setResults({ padding: { ...draft.results.padding, vertical } })}
+                    min={LIMITS.cellPaddingVertical[0]}
+                    max={LIMITS.cellPaddingVertical[1]}
+                    suffix="px"
+                  />
+                </div>
+                <div>
+                  <label className={labelClass} htmlFor="setting-cell-padding-x">
+                    Cell padding, horizontal
+                  </label>
+                  <NumberField
+                    id="setting-cell-padding-x"
+                    value={draft.results.padding.horizontal}
+                    onChange={(horizontal) => setResults({ padding: { ...draft.results.padding, horizontal } })}
+                    min={LIMITS.cellPaddingHorizontal[0]}
+                    max={LIMITS.cellPaddingHorizontal[1]}
+                    suffix="px"
+                  />
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-4">
@@ -869,7 +915,7 @@ export default function SettingsDialog({ settings, onClose, onSave }: SettingsDi
                   />
                 </div>
               </div>
-              <p className={hintClass}>The result grid font and size are set under Fonts.</p>
+              <p className={hintClass}>The result grid font is set under Fonts.</p>
 
               <DateSettings
                 value={draft.results.dates}

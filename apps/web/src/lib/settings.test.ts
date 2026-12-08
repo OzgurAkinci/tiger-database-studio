@@ -30,8 +30,19 @@ describe('normalizeSettings', () => {
     assert.equal(settings.editor.lineHeight, 1.2);
     assert.equal(settings.editor.tabSize, 2);
     assert.equal(settings.editor.wordWrap, true);
-    assert.equal(settings.results.density, 'normal');
+    assert.deepEqual(settings.results.padding, { vertical: 6, horizontal: 10 });
     assert.equal(settings.results.nullText.length, 20);
+  });
+
+  it('reads cell padding, or derives it from an earlier density preset', () => {
+    assert.deepEqual(
+      normalizeSettings({ results: { density: 'compact' } }).results.padding,
+      { vertical: 3, horizontal: 6 },
+    );
+    assert.deepEqual(
+      normalizeSettings({ results: { density: 'compact', padding: { vertical: 99, horizontal: 'x' } } }).results.padding,
+      { vertical: 20, horizontal: 10 },
+    );
   });
 
   it('survives garbage', () => {

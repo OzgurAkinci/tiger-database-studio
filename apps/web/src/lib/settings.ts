@@ -26,9 +26,15 @@ export interface EditorSettings {
   autocompleteOnTyping: boolean;
 }
 
+/** Space around the text of result grid cells (px). */
+export interface CellPadding {
+  vertical: number;
+  horizontal: number;
+}
+
 export interface ResultSettings {
   fontSize: number;
-  density: RowDensity;
+  padding: CellPadding;
   /** Text shown in NULL cells. */
   nullText: string;
   /** Display format of dates and times. */
@@ -112,8 +118,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
     autocompleteOnTyping: true,
   },
   results: {
-    fontSize: 12,
-    density: 'normal',
+    fontSize: 11,
+    padding: { vertical: 6, horizontal: 10 },
     nullText: 'NULL',
     dates: DEFAULT_DATE_DISPLAY,
   },
@@ -145,9 +151,28 @@ export const LIMITS = {
   editorFontSize: [9, 32],
   lineHeight: [1, 3],
   resultFontSize: [9, 24],
+  cellPaddingVertical: [0, 20],
+  cellPaddingHorizontal: [0, 32],
   expressionWidth: [20, 200],
   linesBetweenQueries: [0, 5],
 } as const;
+
+/** Cell padding presets offered next to the exact values. */
+export const ROW_DENSITY_PADDING: Record<RowDensity, CellPadding> = {
+  compact: { vertical: 3, horizontal: 6 },
+  normal: DEFAULT_SETTINGS.results.padding,
+  comfortable: { vertical: 10, horizontal: 14 },
+};
+
+/** The preset matching the padding, or null for custom values. */
+export function rowDensityOf(padding: CellPadding): RowDensity | null {
+  const match = (Object.keys(ROW_DENSITY_PADDING) as RowDensity[]).find(
+    (density) =>
+      ROW_DENSITY_PADDING[density].vertical === padding.vertical &&
+      ROW_DENSITY_PADDING[density].horizontal === padding.horizontal,
+  );
+  return match ?? null;
+}
 
 const CASES = ['upper', 'lower', 'preserve'] as const;
 
@@ -185,6 +210,10 @@ export function normalizeSettings(raw: unknown): AppSettings {
   const editor = isObject(source.editor) ? source.editor : {};
   const results = isObject(source.results) ? source.results : {};
   const format = isObject(source.format) ? source.format : {};
+  // Earlier versions stored only a density preset.
+  const padding = isObject(results.padding)
+    ? results.padding
+    : ROW_DENSITY_PADDING[oneOf(results.density, ['compact', 'normal', 'comfortable'] as const, 'normal')];
 
   return {
     maxRows: number(source.maxRows, d.maxRows, LIMITS.maxRows),
@@ -209,7 +238,10 @@ export function normalizeSettings(raw: unknown): AppSettings {
     },
     results: {
       fontSize: number(results.fontSize, d.results.fontSize, LIMITS.resultFontSize),
-      density: oneOf(results.density, ['compact', 'normal', 'comfortable'] as const, d.results.density),
+      padding: {
+        vertical: number(padding.vertical, d.results.padding.vertical, LIMITS.cellPaddingVertical),
+        horizontal: number(padding.horizontal, d.results.padding.horizontal, LIMITS.cellPaddingHorizontal),
+      },
       nullText:
         typeof results.nullText === 'string' ? results.nullText.slice(0, 20) : d.results.nullText,
       dates: normalizeDateDisplay(results.dates),

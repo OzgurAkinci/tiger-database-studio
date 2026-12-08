@@ -11,7 +11,7 @@ A desktop database client for macOS and Windows that supports PostgreSQL, MySQL,
 | `apps/local-service/java` | Java bridge for IBM i and custom JDBC drivers |
 | `apps/desktop` | Electron shell and packaging scripts |
 | `packages/contracts` | Types shared by the UI and the service |
-| `vendor/` | Bundled Java 21 runtime (`vendor/jre`) and jt400 (`vendor/java`) |
+| `vendor/` | Bundled Java 21 runtime (`vendor/jre`), jt400 (`vendor/java`) and native npm packages (`vendor/npm`) |
 
 ## Features
 
@@ -84,6 +84,12 @@ pnpm --filter web lint
 JRE archives for Windows x64 and macOS arm64 are stored in `vendor/jre/` and pinned with SHA-256 checksums in `vendor/jre/jre.lock.json`. Use `pnpm vendor:jre -- --platform <platform>` to add another platform and `pnpm vendor:jre -- --update` to move to a newer Java 21 release.
 
 When packaging, the JDK tools in `bin/` (keytool, jwebserver, etc.) are removed; only the `java` launcher used by the JDBC bridge is kept.
+
+### Vendored npm packages
+
+`better-sqlite3`, `@napi-rs/keyring` (with its binaries for Windows, macOS and Linux on x64/arm64) and `node-addon-api` are installed from tarballs in `vendor/npm/`, because some private registries (e.g. Nexus mirrors) do not carry them. `apps/local-service/package.json` points to them with `file:` specifiers, and `pnpm-workspace.yaml` overrides the dependencies they pull in (keyring's platform packages, `node-addon-api`); keyring binaries for other platforms are dropped. Packaging unpacks the same tarballs into the app, so neither install nor packaging needs these packages from a registry.
+
+To update, download the new versions with `npm pack <name>@<version> --pack-destination vendor/npm`, update the file names in both files, remove the old tarballs and run `pnpm install`.
 
 ### Icons
 

@@ -4,4 +4,26 @@ packages:
 allowBuilds:
   '@parcel/watcher': false
   better-sqlite3: false
+  cpu-features: false
   electron: true
+  electron-winstaller: false
+  oracledb: false
+  ssh2: false
+
+# Native modules are installed from vendor/npm because some private npm
+# registries (e.g. Nexus mirrors) do not carry them. Keyring binaries for
+# platforms that are not vendored are dropped ("-").
+overrides:
+  better-sqlite3>node-addon-api: file:vendor/npm/node-addon-api-8.9.2.tgz
+  '@napi-rs/keyring-win32-x64-msvc': file:vendor/npm/napi-rs-keyring-win32-x64-msvc-2.1.2.tgz
+  '@napi-rs/keyring-win32-arm64-msvc': file:vendor/npm/napi-rs-keyring-win32-arm64-msvc-2.1.2.tgz
+  '@napi-rs/keyring-darwin-arm64': file:vendor/npm/napi-rs-keyring-darwin-arm64-2.1.2.tgz
+  '@napi-rs/keyring-darwin-x64': file:vendor/npm/napi-rs-keyring-darwin-x64-2.1.2.tgz
+  '@napi-rs/keyring-linux-x64-gnu': file:vendor/npm/napi-rs-keyring-linux-x64-gnu-2.1.2.tgz
+  '@napi-rs/keyring-linux-arm64-gnu': file:vendor/npm/napi-rs-keyring-linux-arm64-gnu-2.1.2.tgz
+  '@napi-rs/keyring-linux-arm64-musl': '-'
+  '@napi-rs/keyring-linux-x64-musl': '-'
+  '@napi-rs/keyring-freebsd-x64': '-'
+  '@napi-rs/keyring-win32-ia32-msvc': '-'
+  '@napi-rs/keyring-linux-arm-gnueabihf': '-'
+  '@napi-rs/keyring-linux-riscv64-gnu': '-'

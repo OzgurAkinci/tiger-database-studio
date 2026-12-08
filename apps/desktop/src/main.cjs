@@ -10,7 +10,7 @@ const {
   shell,
   utilityProcess,
 } = require('electron');
-const { spawn, spawnSync } = require('child_process');
+const { execFile, spawn, spawnSync } = require('child_process');
 const crypto = require('crypto');
 const fs = require('fs');
 const netSocket = require('net');
@@ -531,18 +531,76 @@ ipcMain.handle('tukaka:window-command', (event, command) => {
 });
 
 /**
- * Memory usage of the app's Electron processes (RAM indicator in the status
- * bar). workingSetSize is in KB, the same measure as Node's
- * process.memoryUsage().rss.
+ * Windows helper that reads the private working set of this process and all of
+ * its descendants (apps/desktop/native/memory-probe.cs). Packaged into
+ * resources; built into build/native in development.
  */
-ipcMain.handle('tukaka:memory', (event) => {
+const MEMORY_PROBE =
+  process.platform !== 'win32' ? null
+  : app.isPackaged ? path.join(process.resourcesPath, 'memory-probe.exe')
+  : path.join(__dirname, '../build/native/memory-probe.exe');
+
+/**
+ * Private working set (bytes) of this process tree by pid: the physical memory
+ * each process holds alone, without the DLL pages shared between them.
+ * Resolves to null when the probe is unavailable or fails.
+ */
+function readPrivateMemory() {
+  if (!MEMORY_PROBE || !fs.existsSync(MEMORY_PROBE)) return Promise.resolve(null);
+
+  return new Promise((resolve) => {
+    execFile(
+      MEMORY_PROBE,
+      [String(process.pid)],
+      { windowsHide: true, timeout: 5_000 },
+      (error, stdout) => {
+        if (error) return resolve(null);
+        const processes = new Map();
+        for (const line of stdout.split(/\r?\n/)) {
+          const [pid, , privateBytes, workingSet, name] = line.split('\t');
+          if (!name) continue;
+          processes.set(Number(pid), {
+            name,
+            privateBytes: Number(privateBytes) >= 0 ? Number(privateBytes) : null,
+            workingSetBytes: Math.max(Number(workingSet), 0),
+          });
+        }
+        resolve(processes);
+      },
+    );
+  });
+}
+
+/**
+ * Memory usage of the app's processes (RAM indicator in the status bar).
+ * workingSetBytes includes pages shared with other processes, so it must not
+ * be summed; privateBytes (Windows, through the probe) is what the process
+ * holds alone and matches Task Manager. On Windows, non-Electron descendants
+ * such as the Java bridge are listed with type "Child".
+ */
+ipcMain.handle('tukaka:memory', async (event) => {
   if (!senderWindow(event)) return [];
-  return app.getAppMetrics().map((metric) => ({
+
+  const metrics = app.getAppMetrics();
+  const tree = await readPrivateMemory();
+
+  const processes = metrics.map((metric) => ({
     pid: metric.pid,
     type: metric.type,
     name: metric.serviceName || metric.name || null,
     workingSetBytes: (metric.memory?.workingSetSize ?? 0) * 1024,
+    privateBytes: tree?.get(metric.pid)?.privateBytes ?? null,
   }));
+
+  if (tree) {
+    const known = new Set(metrics.map((metric) => metric.pid));
+    for (const [pid, item] of tree) {
+      if (known.has(pid)) continue;
+      processes.push({ pid, type: 'Child', name: item.name, ...item });
+    }
+  }
+
+  return processes;
 });
 
 ipcMain.on('tukaka:set-theme', (event, theme) => {

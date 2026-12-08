@@ -13,6 +13,17 @@ export interface MemorySnapshot {
   parts: MemoryPart[];
   /** Whether Electron processes were measured (desktop app). */
   complete: boolean;
+  /**
+   * Whether every process was measured by its private working set (Windows
+   * desktop app). Otherwise the parts are working sets, which include pages
+   * shared with other processes.
+   */
+  privateOnly: boolean;
+  /**
+   * Estimate of the shared pages (DLLs) the processes map, counted once; not
+   * part of the total. Null when private memory is not known.
+   */
+  sharedBytes: number | null;
 }
 
 const ELECTRON_GROUPS: Array<{ label: string; types: string[]; detail?: string }> = [
@@ -21,11 +32,19 @@ const ELECTRON_GROUPS: Array<{ label: string; types: string[]; detail?: string }
   { label: 'Graphics (GPU)', types: ['GPU'] },
 ];
 
+/** Physical memory a process holds alone, or its working set when that is unknown. */
+const ownBytes = (item: DesktopProcessMemory) => item.privateBytes ?? item.workingSetBytes;
+
+const sum = (items: DesktopProcessMemory[]) => items.reduce((total, item) => total + ownBytes(item), 0);
+
 /**
  * Combines Electron processes, the local service and the Java bridges into one
- * table. In the packaged app the service is an Electron child process and is
- * not counted twice.
- * @param desktop Electron processes; null in the browser.
+ * table. In the desktop app the service (and on Windows the Java bridge) is a
+ * child process of the app and is measured there, without being counted twice.
+ *
+ * Private working sets are added up; shared pages are left out because every
+ * process maps the same Electron and system DLLs, which are in memory only once.
+ * @param desktop The app's processes; null in the browser.
  * @param service Memory reported by the service; null if unreachable.
  * @param browserHeap JS heap of the UI in the browser (Chromium), if available.
  */
@@ -35,8 +54,10 @@ export function memorySnapshot(
   browserHeap: number | null = null,
 ): MemorySnapshot {
   const parts: MemoryPart[] = [];
+  const byPid = new Map((desktop ?? []).map((item) => [item.pid, item]));
   const servicePid = service?.service.pid;
-  const processes = (desktop ?? []).filter((item) => item.pid !== servicePid);
+  const javaPids = new Set(service?.javaBridges.map((bridge) => bridge.pid));
+  const processes = (desktop ?? []).filter((item) => item.pid !== servicePid && !javaPids.has(item.pid));
 
   if (desktop) {
     const grouped = new Set<number>();
@@ -46,7 +67,7 @@ export function memorySnapshot(
       if (members.length) {
         parts.push({
           label: group.label,
-          bytes: members.reduce((sum, item) => sum + item.workingSetBytes, 0),
+          bytes: sum(members),
           detail: members.length > 1 ? `${members.length} processes` : group.detail,
         });
       }
@@ -55,7 +76,7 @@ export function memorySnapshot(
     if (other.length) {
       parts.push({
         label: 'Other helpers',
-        bytes: other.reduce((sum, item) => sum + item.workingSetBytes, 0),
+        bytes: sum(other),
         detail: [...new Set(other.map((item) => item.name ?? item.type))].join(', '),
       });
     }
@@ -64,25 +85,40 @@ export function memorySnapshot(
   }
 
   if (service) {
+    const measured = servicePid === undefined ? undefined : byPid.get(servicePid);
     parts.push({
       label: 'Local service',
-      bytes: service.service.rss,
+      bytes: measured ? ownBytes(measured) : service.service.rss,
       detail: `Database connections and queries · JS heap ${formatBytes(service.service.heapUsed)}`,
     });
-    const java = service.javaBridges.filter((bridge) => bridge.rss !== null);
+    const java = service.javaBridges
+      .map((bridge) => {
+        const item = byPid.get(bridge.pid);
+        return item ? ownBytes(item) : bridge.rss;
+      })
+      .filter((bytes): bytes is number => bytes !== null);
     if (java.length) {
       parts.push({
         label: 'Java bridge',
-        bytes: java.reduce((sum, bridge) => sum + (bridge.rss ?? 0), 0),
+        bytes: java.reduce((total, bytes) => total + bytes, 0),
         detail: 'IBM i and JDBC connections',
       });
     }
   }
 
+  const privateOnly = desktop !== null && desktop.length > 0 && desktop.every((item) => item.privateBytes !== null);
+  // Every process maps mostly the same DLLs, so the largest shared set is a
+  // close estimate of the shared pages counted once.
+  const sharedBytes = privateOnly
+    ? Math.max(0, ...desktop.map((item) => item.workingSetBytes - (item.privateBytes ?? 0)))
+    : null;
+
   return {
-    total: parts.reduce((sum, part) => sum + part.bytes, 0),
+    total: parts.reduce((total, part) => total + part.bytes, 0),
     parts,
     complete: desktop !== null && service !== null,
+    privateOnly,
+    sharedBytes,
   };
 }
 

@@ -25,10 +25,15 @@ export class AppService {
     return 'TUKAKA Database Studio Local Service';
   }
 
-  /** Memory usage of the service and running Java bridges (RAM indicator). */
-  async getMemory(): Promise<ServiceMemory> {
+  /**
+   * Memory usage of the service and running Java bridges (RAM indicator).
+   * With `java: false` the bridges are listed without reading their memory.
+   */
+  async getMemory({ java = true }: { java?: boolean } = {}): Promise<ServiceMemory> {
     const usage = process.memoryUsage();
-    const javaBridges = await this.readJavaMemory();
+    const javaBridges = java
+      ? await this.readJavaMemory()
+      : JdbcBridge.runningPids().map((pid) => ({ pid, rss: null }));
     return {
       service: { pid: process.pid, rss: usage.rss, heapUsed: usage.heapUsed },
       javaBridges,

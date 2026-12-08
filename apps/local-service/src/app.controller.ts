@@ -1,5 +1,5 @@
 
-import { Controller, Get, HttpCode, NotFoundException, Post } from '@nestjs/common';
+import { Controller, Get, HttpCode, NotFoundException, Post, Query } from '@nestjs/common';
 import { AppService } from './app.service';
 import { Public } from './auth/public.decorator';
 import { SESSION_TOKEN_ENV } from './auth/session-token.guard';
@@ -21,9 +21,13 @@ export class AppController {
     return this.appService.getHealth();
   }
 
+  /**
+   * `?java=false` skips reading the Java bridges' memory (their `rss` is null):
+   * the desktop app measures its child processes itself.
+   */
   @Get('system/memory')
-  getMemory() {
-    return this.appService.getMemory();
+  getMemory(@Query('java') java?: string) {
+    return this.appService.getMemory({ java: java !== 'false' });
   }
 
   /**

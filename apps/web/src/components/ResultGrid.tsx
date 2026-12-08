@@ -810,7 +810,7 @@ export default function ResultGrid({
                 <th
                   data-col={ROW_NUMBER_KEY}
                   style={widthStyle(ROW_NUMBER_KEY)}
-                  className="w-12 px-3 py-3 border-b border-r border-(--c-303541) text-[0.85em] font-semibold text-gray-600 text-right"
+                  className="w-12 px-(--app-grid-pad-x) py-(--app-grid-head-pad-y) border-b border-r border-(--c-303541) text-[0.85em] font-semibold text-gray-600 text-right"
                 >
                   #
                 </th>
@@ -832,13 +832,13 @@ export default function ResultGrid({
                       data-col={column}
                       style={widthStyle(column)}
                       title={column}
-                      className="relative px-4 py-0 border-b border-r border-(--c-303541) text-[0.92em] font-semibold text-gray-400 whitespace-nowrap overflow-hidden"
+                      className="relative px-(--app-grid-pad-x) py-0 border-b border-r border-(--c-303541) text-[0.92em] font-semibold text-gray-400 whitespace-nowrap overflow-hidden"
                     >
                       {onSortChange ? (
                         <button
                           type="button"
                           onClick={() => onSortChange(nextSort(sort, column))}
-                          className={`flex w-full min-w-0 items-center gap-1.5 py-3 hover:text-white ${active ? 'text-white' : ''}`}
+                          className={`flex w-full min-w-0 items-center gap-1.5 py-(--app-grid-head-pad-y) hover:text-white ${active ? 'text-white' : ''}`}
                           title="Sort"
                         >
                           {label}
@@ -853,7 +853,7 @@ export default function ResultGrid({
                           )}
                         </button>
                       ) : (
-                        <span className="flex min-w-0 items-center gap-1.5 py-3">{label}</span>
+                        <span className="flex min-w-0 items-center gap-1.5 py-(--app-grid-head-pad-y)">{label}</span>
                       )}
                       <div
                         role="separator"
@@ -891,7 +891,7 @@ export default function ResultGrid({
                     <td
                       onClick={(event) => onRowNumberClick?.(source, event)}
                       title={onRowNumberClick ? 'Select row (Shift/⌘ for multiple)' : undefined}
-                      className={`px-3 py-(--app-grid-pad-y) border-b border-r border-(--c-292d36) text-[0.85em] text-right tabular-nums ${
+                      className={`px-(--app-grid-pad-x) py-(--app-grid-pad-y) border-b border-r border-(--c-292d36) text-[0.85em] text-right tabular-nums ${
                         state === 'new' ? 'text-emerald-400' : 'text-gray-600'
                       } ${onRowNumberClick ? 'cursor-pointer hover:text-white' : ''}`}
                     >
@@ -939,7 +939,7 @@ export default function ResultGrid({
                               : formatCellValue(value)
                           }
                           className={`${width === undefined ? 'max-w-[420px]' : ''} truncate border-b border-r border-(--c-292d36) text-gray-300 whitespace-nowrap ${
-                            editing ? 'p-0 select-text' : 'px-4 py-(--app-grid-pad-y)'
+                            editing ? 'p-0 select-text' : 'px-(--app-grid-pad-x) py-(--app-grid-pad-y)'
                           } ${changed ? 'bg-amber-500/15 text-amber-100' : selected ? 'bg-blue-500/20' : ''} ${
                             focused ? 'outline outline-1 -outline-offset-1 outline-blue-500' : ''
                           }`}

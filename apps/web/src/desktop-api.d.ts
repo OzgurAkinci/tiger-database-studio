@@ -21,10 +21,13 @@ declare global {
 
   interface DesktopProcessMemory {
     pid: number;
-    /** Electron process type: Browser (main), Tab (UI), GPU, Utility … */
+    /** Electron process type: Browser (main), Tab (UI), GPU, Utility …; Child for other descendants (Windows). */
     type: string;
     name: string | null;
+    /** Physical memory including pages shared with other processes (DLLs). */
     workingSetBytes: number;
+    /** Private working set: physical memory the process holds alone (Windows); null if unknown. */
+    privateBytes: number | null;
   }
 
   /** Root package.json version (vite.config.ts `define`). */

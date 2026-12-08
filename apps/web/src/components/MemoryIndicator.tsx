@@ -8,7 +8,7 @@ import { formatBytes, memorySnapshot, type MemorySnapshot } from '../lib/memoryU
 const INTERVAL_MS = 2_000;
 /**
  * Sampling interval while only the status bar figure is shown: measuring runs
- * work in three processes (and `tasklist` per Java bridge on Windows).
+ * work in three processes and starts a small probe on Windows.
  */
 const IDLE_INTERVAL_MS = 10_000;
 /** Number of samples kept for the chart (2 minutes at the detail interval). */
@@ -22,10 +22,11 @@ interface ChromeMemory {
 
 async function measure(): Promise<MemorySnapshot> {
   const desktop = window.desktopAPI?.memory;
-  const [processes, service] = await Promise.all([
-    desktop ? desktop().catch(() => null) : Promise.resolve(null),
-    getServiceMemory().catch(() => null),
-  ]);
+  const processes = desktop ? await desktop().catch(() => null) : null;
+  // When the desktop app measured its process tree (Windows), the Java bridges
+  // are already in it; the service would otherwise run tasklist for them.
+  const measuredTree = processes?.some((item) => item.privateBytes !== null) ?? false;
+  const service = await getServiceMemory({ java: !measuredTree }).catch(() => null);
   const heap = desktop ? null : ((performance as Performance & ChromeMemory).memory?.usedJSHeapSize ?? null);
   return memorySnapshot(processes, service, heap);
 }
@@ -163,9 +164,11 @@ export default function MemoryIndicator() {
           </div>
 
           <p className="mt-2 text-[10px] leading-snug text-gray-500">
-            {snapshot.complete
-              ? 'Physical memory (working set) of each process, updated every 2 seconds while this panel is open. Task Manager’s default column shows private memory, which is usually a little lower.'
-              : 'Running in a browser: only the local service and this tab’s JavaScript are measured.'}
+            {!snapshot.complete
+              ? 'Running in a browser: only the local service and this tab’s JavaScript are measured.'
+              : snapshot.privateOnly
+                ? `RAM each process holds alone (private working set), as in Task Manager. Libraries shared by the processes (about ${formatBytes(snapshot.sharedBytes ?? 0)}) are in memory once and are not included. Updated every 2 seconds while this panel is open.`
+                : 'Physical memory (working set) of each process, updated every 2 seconds while this panel is open. It includes libraries shared between the processes, so the total is higher than the memory actually in use.'}
           </p>
         </div>
       )}

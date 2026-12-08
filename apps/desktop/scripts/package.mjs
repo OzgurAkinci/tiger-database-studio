@@ -18,8 +18,9 @@
  *   2. Bundle the service into a single file with rolldown. The tsc output is
  *      used because it contains the decorator metadata Nest DI needs.
  *   3. Create a staging folder under build/app with runtime files only; native
- *      modules (better-sqlite3, keyring) are installed there with npm. The
- *      development node_modules is left untouched.
+ *      modules (better-sqlite3, keyring) are unpacked there from the tarballs
+ *      in vendor/npm, so no npm registry is needed. The development
+ *      node_modules is left untouched.
  *   4. Package with electron-builder. Native modules use N-API and ship
  *      prebuilt binaries, so no rebuild for Electron is needed (which also
  *      allows building the Windows package on macOS).
@@ -38,7 +39,14 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { buildMemoryProbe } from './build-memory-probe.mjs';
 import { ensureArchive, extractJre, pruneJreTools, readLock } from './jre.mjs';
+import {
+  keyringBinaryTarball,
+  serviceTarball,
+  unpackTarball,
+  vendoredTarball,
+} from './npm-vendor.mjs';
 
 const desktopDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const repoRoot = path.resolve(desktopDir, '../..');
@@ -49,7 +57,7 @@ const stagingDir = path.join(desktopDir, 'build/app');
 const args = new Set(process.argv.slice(2));
 const require = createRequire(import.meta.url);
 
-/** Native modules kept out of the service bundle and installed into staging with npm. */
+/** Native modules kept out of the service bundle and unpacked into staging from vendor/npm. */
 const NATIVE_MODULES = ['better-sqlite3', '@napi-rs/keyring'];
 
 /**
@@ -160,6 +168,36 @@ function writeStagingPackageJson() {
       2,
     )}\n`,
   );
+
+  return dependencies;
+}
+
+/**
+ * Unpacks the native modules into staging/node_modules from vendor/npm, with
+ * their dependencies (e.g. node-addon-api for better-sqlite3). The
+ * dependencies are not loaded at runtime, but electron-builder requires every
+ * declared dependency to be present. Keyring also needs the binary package of
+ * the target platform (e.g. @napi-rs/keyring-win32-x64-msvc).
+ */
+function installNativeModules(dependencies) {
+  const modulesDir = path.join(stagingDir, 'node_modules');
+
+  for (const name of NATIVE_MODULES) {
+    const target = path.join(modulesDir, name);
+    unpackTarball(serviceTarball(name), target);
+
+    const { dependencies: moduleDependencies = {} } = readJson(path.join(target, 'package.json'));
+    for (const dependency of Object.keys(moduleDependencies)) {
+      unpackTarball(vendoredTarball(dependency), path.join(modulesDir, dependency));
+    }
+  }
+
+  const binary = keyringBinaryTarball(
+    targetPlatform,
+    targetArch,
+    dependencies['@napi-rs/keyring'],
+  );
+  unpackTarball(binary.tarball, path.join(modulesDir, binary.name));
 }
 
 /**
@@ -263,26 +301,13 @@ async function main() {
   step('Bundling local service');
   await bundleService();
 
-  writeStagingPackageJson();
+  const nativeDependencies = writeStagingPackageJson();
 
-  step(`Installing native modules into staging (${targetPlatform}-${targetArch})`);
-  // Install scripts are skipped; native modules ship prebuilt N-API binaries.
-  // --os/--cpu select the target platform's optional native packages (e.g.
-  // @napi-rs/keyring-win32-x64-msvc), which makes cross-packaging possible.
-  run(
-    'npm',
-    [
-      'install',
-      '--omit=dev',
-      '--ignore-scripts',
-      '--no-audit',
-      '--no-fund',
-      '--no-package-lock',
-      `--os=${targetPlatform}`,
-      `--cpu=${targetArch}`,
-    ],
-    stagingDir,
-  );
+  step(`Unpacking native modules into staging (${targetPlatform}-${targetArch})`);
+  // Native modules ship prebuilt N-API binaries, so nothing is compiled. The
+  // target's keyring binary is picked explicitly, which keeps cross-packaging
+  // possible.
+  installNativeModules(nativeDependencies);
 
   pruneForeignPrebuilds();
 
@@ -293,6 +318,20 @@ async function main() {
     await prepareJre();
   } else {
     rmSync(jreBuildDir, { recursive: true, force: true });
+  }
+
+  // Windows: helper for the RAM indicator (private working set per process).
+  // It is compiled with the .NET Framework compiler that ships with Windows,
+  // so it is only built on a Windows machine.
+  let memoryProbe = null;
+  if (targetPlatform === 'win32') {
+    step('Building memory probe');
+    memoryProbe = buildMemoryProbe();
+    if (!memoryProbe) {
+      console.warn(
+        '⚠ Memory probe not built (needs Windows): the RAM indicator will count shared memory.',
+      );
+    }
   }
 
   if (args.has('--stage')) {
@@ -311,6 +350,7 @@ async function main() {
   config.extraResources = [
     ...(javaReady ? [{ from: 'build/java', to: 'java' }] : []),
     ...(bundleJre ? [{ from: 'build/jre', to: 'jre' }] : []),
+    ...(memoryProbe ? [{ from: memoryProbe, to: 'memory-probe.exe' }] : []),
   ];
 
   const platform = {

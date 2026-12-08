@@ -34,12 +34,6 @@ export const useAppSettings = () => useContext(SettingsContext);
 export const useCustomFonts = () =>
   useSyncExternalStore(customFontStore.subscribe, customFontStore.getSnapshot);
 
-const GRID_PADDING: Record<AppSettings['results']['density'], string> = {
-  compact: '0.3rem',
-  normal: '0.625rem',
-  comfortable: '0.9rem',
-};
-
 /**
  * Applies appearance settings to the document as CSS variables:
  * --app-font-* families and Tailwind `font-mono` (code blocks).
@@ -61,6 +55,9 @@ export function useApplyAppearance(settings: AppSettings) {
     style.setProperty('--app-editor-line-height', String(editor.lineHeight));
     style.setProperty('--app-editor-ligatures', editor.ligatures ? 'normal' : 'none');
     style.setProperty('--app-grid-font-size', `${results.fontSize}px`);
-    style.setProperty('--app-grid-pad-y', GRID_PADDING[results.density]);
+    style.setProperty('--app-grid-pad-y', `${results.padding.vertical}px`);
+    style.setProperty('--app-grid-pad-x', `${results.padding.horizontal}px`);
+    // Column headers keep a little more room than the rows.
+    style.setProperty('--app-grid-head-pad-y', `${results.padding.vertical + 2}px`);
   }, [settings]);
 }
