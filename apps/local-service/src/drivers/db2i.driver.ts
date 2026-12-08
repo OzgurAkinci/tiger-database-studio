@@ -104,6 +104,36 @@ export function db2iJdbcConfig(connection: ConnectionProfile): Db2iJdbcConfig {
   };
 }
 
+const DELIMITED_ALIAS = /\bAS\s+"([^"]+)"/gi;
+
+/**
+ * Gives result columns the names of the query's delimited aliases (AS "name").
+ *
+ * Some IBM i systems do not report such an alias as written: with the Turkish
+ * CCSID 1026, where the double quote is a variant character, the label can
+ * come back with its quotes ("name") or in upper case. Labels are compared
+ * without quotes and case, so the catalog queries read the same keys on every
+ * system.
+ */
+export function alignAliasKeys<T extends Row>(sql: string, rows: Row[]): T[] {
+  const aliases = new Map<string, string>();
+  for (const match of sql.matchAll(DELIMITED_ALIAS)) aliases.set(match[1].toUpperCase(), match[1]);
+  if (aliases.size === 0 || rows.length === 0) return rows as T[];
+
+  const rename = new Map<string, string>();
+  for (const key of Object.keys(rows[0])) {
+    const bare = key.length >= 2 && key.startsWith('"') && key.endsWith('"') ? key.slice(1, -1) : key;
+    const alias = aliases.get(bare.toUpperCase());
+    if (alias !== undefined && alias !== key) rename.set(key, alias);
+  }
+  if (rename.size === 0) return rows as T[];
+
+  return rows.map(
+    (row) =>
+      Object.fromEntries(Object.entries(row).map(([key, value]) => [rename.get(key) ?? key, value])) as T,
+  );
+}
+
 /** Plan visualization is not available through SQL on IBM i. */
 const EXPLAIN_UNSUPPORTED =
   'EXPLAIN is not available for IBM i over JDBC. Use Visual Explain in IBM i Access Client Solutions.';
@@ -162,7 +192,7 @@ export class Db2iDriver implements DatabaseDriver {
   ): Promise<T[]> {
     const handle = await this.getHandle(connection, password);
     const result = await this.bridge.query({ handle, sql, params, maxRows, timeoutSeconds: 60 });
-    return result.rows as T[];
+    return alignAliasKeys<T>(sql, result.rows);
   }
 
   async testConnection(connection: ConnectionProfile, password: string | null): Promise<void> {

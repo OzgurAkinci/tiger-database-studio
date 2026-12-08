@@ -503,11 +503,28 @@ public final class JdbcBridge {
         }
     }
 
+    /**
+     * Column label without delimiters. Some IBM i systems (e.g. with the Turkish
+     * CCSID 1026, where the double quote is a variant character) return a
+     * delimited alias such as AS "name" with its quotes; other drivers return
+     * it without them.
+     */
+    static String columnLabel(ResultSetMetaData meta, int column) throws SQLException {
+        return stripQuotes(meta.getColumnLabel(column));
+    }
+
+    static String stripQuotes(String label) {
+        if (label != null && label.length() >= 2 && label.startsWith("\"") && label.endsWith("\"")) {
+            return label.substring(1, label.length() - 1).replace("\"\"", "\"");
+        }
+        return label;
+    }
+
     private static Map<String, Object> readResultSet(ResultSet resultSet, int maxRows) throws SQLException {
         ResultSetMetaData meta = resultSet.getMetaData();
         int count = meta.getColumnCount();
         List<Object> columns = new ArrayList<>();
-        for (int i = 1; i <= count; i++) columns.add(meta.getColumnLabel(i));
+        for (int i = 1; i <= count; i++) columns.add(columnLabel(meta, i));
 
         List<Object> rows = new ArrayList<>();
         boolean truncated = false;

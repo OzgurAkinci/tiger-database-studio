@@ -1,6 +1,6 @@
 import type { DatabaseColumn } from '@tukaka/contracts';
 
-import { Db2iDriver, db2iJdbcConfig } from './db2i.driver';
+import { alignAliasKeys, Db2iDriver, db2iJdbcConfig } from './db2i.driver';
 import { explainBridgeError, type JdbcBridge } from './jdbc/jdbc-bridge';
 import { db2iDialect, renderStatement } from './sql-dialects';
 import { buildRowChangeStatements } from './table-data/row-changes';
@@ -68,6 +68,48 @@ describe('IBM i (Db2 for i) support', () => {
   it('rejects Telnet and other non-database IBM i ports with a clear message', () => {
     expect(() => db2iJdbcConfig(profile({ port: 23 }))).toThrow(/5250 Telnet.*8471/);
     expect(() => db2iJdbcConfig(profile({ port: 449 }))).toThrow(/port mapper/);
+  });
+
+  it('reads schemas and tables when the system returns aliases with quotes or in upper case', async () => {
+    // Seen on IBM i with the Turkish CCSID 1026: AS "name" comes back as "name".
+    const { bridge, calls } = fakeBridge([
+      {
+        columns: ['"name"'],
+        rows: [{ '"name"': 'APPLIB' }, { '"name"': 'QGPL' }],
+        truncated: false,
+        affected: 0,
+        statementCount: 1,
+      },
+      {
+        columns: ['NAME', 'TYPE'],
+        rows: [{ NAME: 'CUSTOMERS', TYPE: 'T' }, { NAME: 'CUSTVIEW', TYPE: 'V' }],
+        truncated: false,
+        affected: 0,
+        statementCount: 1,
+      },
+    ]);
+    const driver = new Db2iDriver(bridge);
+
+    expect(await driver.getSchemas(profile(), 'secret')).toEqual([{ name: 'APPLIB' }, { name: 'QGPL' }]);
+    expect(await driver.getTables(profile(), 'secret', 'APPLIB')).toEqual([
+      { name: 'CUSTOMERS', schema: 'APPLIB', type: 'table' },
+      { name: 'CUSTVIEW', schema: 'APPLIB', type: 'view' },
+    ]);
+    expect(calls.filter((call) => call.op === 'query').map((call) => call.payload.params)).toEqual([
+      [],
+      ['APPLIB'],
+    ]);
+  });
+
+  it('maps only the keys of delimited aliases and leaves other rows alone', () => {
+    const rows = [{ '"isPrimaryKey"': 1, OTHER: 2 }];
+    expect(alignAliasKeys('SELECT A AS "isPrimaryKey", B AS OTHER FROM T', rows)).toEqual([
+      { isPrimaryKey: 1, OTHER: 2 },
+    ]);
+
+    const unchanged = [{ name: 'X' }];
+    expect(alignAliasKeys('SELECT A AS "name" FROM T', unchanged)).toBe(unchanged);
+    expect(alignAliasKeys('SELECT A FROM T', [{ A: 1 }])).toEqual([{ A: 1 }]);
   });
 
   it('reads columns and key flags without EXISTS in the select list', async () => {

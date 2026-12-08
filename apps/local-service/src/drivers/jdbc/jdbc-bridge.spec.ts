@@ -63,10 +63,19 @@ describeIfBridge('JdbcBridge (with sqlite-jdbc)', () => {
     });
   }, 30_000);
 
-  afterAll(() => {
+  afterAll(async () => {
     bridge.stop();
-    rmSync(directory, { recursive: true, force: true });
-  });
+    // Windows keeps the database file locked until the Java process has exited.
+    for (let attempt = 0; ; attempt++) {
+      try {
+        rmSync(directory, { recursive: true, force: true });
+        return;
+      } catch (error) {
+        if (attempt >= 50) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      }
+    }
+  }, 15_000);
 
   it('runs parameterized writes in a transaction', async () => {
     const result = await bridge.batch({
@@ -95,6 +104,15 @@ describeIfBridge('JdbcBridge (with sqlite-jdbc)', () => {
       { id: 2, name: 'Simit', price: 7 },
     ]);
     expect(result.truncated).toBe(true);
+  });
+
+  it('reports delimited aliases without their quotes', async () => {
+    // SQLite keeps the escaped quotes in the label, like some IBM i systems do
+    // with AS "name" (Turkish CCSID 1026).
+    const result = await bridge.query({ handle, sql: 'SELECT 1 AS """name""", 2 AS plain' });
+
+    expect(result.columns).toEqual(['name', 'plain']);
+    expect(result.rows).toEqual([{ name: 1, plain: 2 }]);
   });
 
   it('encodes binary values as hex', async () => {
