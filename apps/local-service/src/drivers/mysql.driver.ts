@@ -28,6 +28,7 @@ import {
   DatabaseForeignKey,
   DatabaseIndex,
   DatabaseRoutine,
+  DatabaseSchemaObject,
   ExplainPlanNode,
   ExplainResult,
   ParameterizedStatement,
@@ -930,6 +931,53 @@ export class MySqlDriver implements DatabaseDriver {
       }
 
       return definition;
+    });
+  }
+
+  async getSchemaObjects(
+    connection: ConnectionProfile,
+    password: string | null,
+    schema: string,
+  ): Promise<DatabaseSchemaObject[]> {
+    return this.withConnection(connection, password, async (poolConnection) => {
+      const [rows] = await poolConnection.execute(
+        `
+          SELECT TRIGGER_NAME AS name, EVENT_OBJECT_TABLE AS tableName
+          FROM information_schema.TRIGGERS
+          WHERE TRIGGER_SCHEMA = ?
+          ORDER BY TRIGGER_NAME
+        `,
+        [schema],
+      );
+
+      return (rows as Array<{ name: string; tableName: string }>).map((row) => ({
+        name: row.name,
+        schema,
+        type: 'trigger' as const,
+        table: row.tableName,
+      }));
+    });
+  }
+
+  async getObjectDefinition(
+    connection: ConnectionProfile,
+    password: string | null,
+    schema: string,
+    object: Pick<DatabaseSchemaObject, 'name' | 'type' | 'table'>,
+  ): Promise<string> {
+    if (object.type !== 'trigger') throw new Error(`MySQL has no ${object.type} objects.`);
+
+    return this.withConnection(connection, password, async (poolConnection) => {
+      const quote = this.dialect.quoteIdentifier;
+      const [rows] = await poolConnection.query(
+        `SHOW CREATE TRIGGER ${quote(schema)}.${quote(object.name)}`,
+      );
+      const row = (rows as Array<Record<string, string>>)[0];
+      const definition = row?.['SQL Original Statement'];
+
+      if (!definition) throw new Error(`Trigger ${object.name} not found.`);
+
+      return `${definition};`;
     });
   }
 

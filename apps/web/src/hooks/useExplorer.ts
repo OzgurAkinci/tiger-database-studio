@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from 'react';
 import type {
   DatabaseRoutine,
   DatabaseSchema,
+  DatabaseSchemaObject,
   DatabaseTable,
 } from '@tukaka/contracts';
 
@@ -24,6 +25,7 @@ export function useExplorer() {
   const [schemas, setSchemas] = useState<Record<string, DatabaseSchema[]>>({});
   const [tables, setTables] = useState<Record<string, DatabaseTable[]>>({});
   const [routines, setRoutines] = useState<Record<string, DatabaseRoutine[]>>({});
+  const [objects, setObjects] = useState<Record<string, DatabaseSchemaObject[]>>({});
   const [loading, setLoading] = useState<Record<string, boolean>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
 
@@ -93,6 +95,23 @@ export function useExplorer() {
     [routines],
   );
 
+  /** Sequences, triggers and synonyms; stays empty on error (permissions etc.). */
+  const loadObjects = useCallback(
+    async (connectionId: string, schema: string, force = false) => {
+      const key = schemaKey(connectionId, schema);
+
+      if (!force && objects[key]) return;
+
+      try {
+        const response = await connectionsApi.getSchemaObjects(connectionId, schema);
+        setObjects((previous) => ({ ...previous, [key]: response.objects }));
+      } catch {
+        setObjects((previous) => ({ ...previous, [key]: [] }));
+      }
+    },
+    [objects],
+  );
+
   const toggleConnection = useCallback(
     (connectionId: string) => {
       const expanding = !expandedConnections.has(connectionId);
@@ -123,10 +142,11 @@ export function useExplorer() {
 
       if (expanding) {
         void loadTables(connectionId, schema);
+        void loadObjects(connectionId, schema);
         if (withRoutines) void loadRoutines(connectionId, schema);
       }
     },
-    [expandedSchemas, loadTables, loadRoutines],
+    [expandedSchemas, loadTables, loadRoutines, loadObjects],
   );
 
   const refreshConnection = useCallback(
@@ -140,6 +160,7 @@ export function useExplorer() {
 
       setTables(keep);
       setRoutines(keep);
+      setObjects(keep);
 
       await loadSchemas(connectionId, true);
 
@@ -150,10 +171,11 @@ export function useExplorer() {
           .flatMap((key) => [
             loadTables(connectionId, key.slice(prefix.length), true),
             loadRoutines(connectionId, key.slice(prefix.length), true),
+            loadObjects(connectionId, key.slice(prefix.length), true),
           ]),
       );
     },
-    [expandedSchemas, loadSchemas, loadTables, loadRoutines],
+    [expandedSchemas, loadSchemas, loadTables, loadRoutines, loadObjects],
   );
 
   /** Collapses the connection and drops its loaded objects (e.g. after disconnecting). */
@@ -170,6 +192,7 @@ export function useExplorer() {
     setSchemas(drop);
     setTables(drop);
     setRoutines(drop);
+    setObjects(drop);
     setLoading(drop);
     setErrors(drop);
   }, []);
@@ -182,6 +205,7 @@ export function useExplorer() {
       schemas,
       tables,
       routines,
+      objects,
       loading,
       errors,
       loadSchemas,
@@ -197,6 +221,7 @@ export function useExplorer() {
       schemas,
       tables,
       routines,
+      objects,
       loading,
       errors,
       loadSchemas,

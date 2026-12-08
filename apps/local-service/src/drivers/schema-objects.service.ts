@@ -12,9 +12,11 @@ import type {
   ErDiagramResponse,
   ErTable,
   ExplainResponse,
+  ObjectDefinitionResponse,
   RoutineDefinitionResponse,
   RoutinesResponse,
   RowChange,
+  SchemaObjectsResponse,
   SchemaSnapshotResponse,
   SchemaSnapshotTable,
   TableDetailsResponse,
@@ -26,6 +28,7 @@ import { ConnectionContextService } from './connection-context.service';
 import {
   ApplyChangesDto,
   ExplainDto,
+  ObjectDefinitionDto,
   RoutineDefinitionDto,
 } from './dto/schema-objects.dto';
 import { renderStatement } from './sql-dialects';
@@ -158,6 +161,41 @@ export class SchemaObjectsService {
         id: routineId,
         name: dto.name,
         type: dto.type,
+      }),
+    }));
+  }
+
+  /** Sequences, triggers and synonyms; empty for databases without them. */
+  async getSchemaObjects(connectionId: string, schema: string): Promise<SchemaObjectsResponse> {
+    const { connection, password, driver } = await this.contextService.resolve(connectionId);
+
+    return this.upstream('Schema objects', async () => ({
+      success: true,
+      connectionId,
+      schema,
+      objects: (await driver.getSchemaObjects?.(connection, password, schema)) ?? [],
+    }));
+  }
+
+  async getObjectDefinition(
+    connectionId: string,
+    schema: string,
+    dto: ObjectDefinitionDto,
+  ): Promise<ObjectDefinitionResponse> {
+    const { connection, password, driver } = await this.contextService.resolve(connectionId);
+
+    if (!driver.getObjectDefinition) {
+      throw new BadRequestException(`${dto.type} definitions are not supported for this database.`);
+    }
+
+    const read = driver.getObjectDefinition.bind(driver);
+    return this.upstream('Object definition', async () => ({
+      success: true,
+      connectionId,
+      definition: await read(connection, password, schema, {
+        name: dto.name,
+        type: dto.type,
+        table: dto.table ?? null,
       }),
     }));
   }

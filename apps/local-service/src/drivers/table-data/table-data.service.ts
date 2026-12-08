@@ -46,11 +46,24 @@ export class TableDataService {
         throw new NotFoundException(`Table ${schema}.${table} not found.`);
       }
 
-      // Verify that the sort and filter columns actually exist in the table.
+      // Verify that the sort and filter columns actually exist in the table. A
+      // name differing only in case is mapped to the column (foreign key
+      // metadata may spell the referenced columns differently).
       const known = new Set(tableColumns.map((column) => column.name));
+      const resolve = (name: string) => {
+        if (known.has(name)) return name;
+        const matches = tableColumns.filter((column) => column.name.toLowerCase() === name.toLowerCase());
+        return matches.length === 1 ? matches[0].name : name;
+      };
+      const sort = dto.sort && { column: resolve(dto.sort.column), direction: dto.sort.direction };
+      const filters = dto.filters?.map((filter) => ({
+        column: resolve(filter.column),
+        operator: filter.operator,
+        ...(filter.value !== undefined && { value: filter.value }),
+      }));
       const requested = [
-        ...(dto.sort ? [dto.sort.column] : []),
-        ...(dto.filters ?? []).map((filter) => filter.column),
+        ...(sort ? [sort.column] : []),
+        ...(filters ?? []).map((filter) => filter.column),
       ];
       const unknown = requested.filter((name) => !known.has(name));
 
@@ -65,8 +78,8 @@ export class TableDataService {
         table,
         limit,
         offset,
-        sort: dto.sort,
-        filters: dto.filters,
+        sort,
+        filters,
       });
 
       const options = {

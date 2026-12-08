@@ -28,7 +28,7 @@ import type {
 import { errorMessage } from '../api/client';
 import { connectionsApi } from '../api/connections';
 import { useRowEditing } from '../hooks/useRowEditing';
-import { filterSummary, keysByColumn, referencedFilters, referencingFilters } from '../lib/foreignKeys';
+import { filterSummary, keyOfColumn, keysByColumn, referencedFilters, referencingFilters } from '../lib/foreignKeys';
 import type { MenuEntry } from '../lib/menu';
 import CellEditor from './CellEditor';
 import ExportAllDialog from './ExportAllDialog';
@@ -119,7 +119,7 @@ export default function TableDataViewer({
       cancelled = true;
     };
   }, [connectionId, schema, table, navigable]);
-  const keyOfColumn = useMemo(() => keysByColumn(relations?.outgoing ?? []), [relations]);
+  const columnKeys = useMemo(() => keysByColumn(relations?.outgoing ?? []), [relations]);
 
   const [reloadToken, setReloadToken] = useState(0);
   // Result of the last completed request; old data stays visible while loading.
@@ -294,7 +294,7 @@ export default function TableDataViewer({
 
   // --- Foreign key navigation -------------------------------------------------
   const cellLink = (rowIndex: number, column: string): string | null => {
-    const key = keyOfColumn.get(column);
+    const key = keyOfColumn(columnKeys, column);
     const row = gridRows[rowIndex];
     if (!key || !row) return null;
     const target = referencedFilters(key, row);
@@ -302,7 +302,7 @@ export default function TableDataViewer({
   };
 
   const openReferenced = (rowIndex: number, column: string) => {
-    const key = keyOfColumn.get(column);
+    const key = keyOfColumn(columnKeys, column);
     const row = gridRows[rowIndex];
     const target = key && row ? referencedFilters(key, row) : null;
     if (key && target) onOpenRelated?.(key.referencedSchema, key.referencedTable, target);
@@ -316,7 +316,7 @@ export default function TableDataViewer({
     const outgoing = relations.outgoing
       .map((key) => ({ key, target: referencedFilters(key, row) }))
       .filter((item) => item.target !== null);
-    const cellKey = keyOfColumn.get(column);
+    const cellKey = keyOfColumn(columnKeys, column);
     const cellTarget = outgoing.find((item) => item.key === cellKey);
     if (cellTarget) {
       items.push({

@@ -8,6 +8,7 @@ import type {
   DatabaseIndex,
   DatabaseRoutine,
   DatabaseSchema,
+  DatabaseSchemaObject,
   DatabaseTable,
   ErTable,
   ExplainPlanNode,
@@ -20,6 +21,7 @@ export type {
   DatabaseIndex,
   DatabaseRoutine,
   DatabaseSchema,
+  DatabaseSchemaObject,
   DatabaseTable,
   ErTable,
   ExplainPlanNode,
@@ -257,6 +259,24 @@ export interface DatabaseDriver {
     password: string | null,
     schema: string,
     routine: Pick<DatabaseRoutine, 'id' | 'name' | 'type'>,
+  ): Promise<string>;
+
+  /**
+   * Sequences, triggers and synonyms of the schema. Not defined for databases
+   * without such objects.
+   */
+  getSchemaObjects?(
+    connection: ConnectionProfile,
+    password: string | null,
+    schema: string,
+  ): Promise<DatabaseSchemaObject[]>;
+
+  /** CREATE statement of a sequence, trigger or synonym. */
+  getObjectDefinition?(
+    connection: ConnectionProfile,
+    password: string | null,
+    schema: string,
+    object: Pick<DatabaseSchemaObject, 'name' | 'type' | 'table'>,
   ): Promise<string>;
 
   /**

@@ -18,6 +18,7 @@ import {
   DatabaseIndex,
   DatabaseRoutine,
   DatabaseSchema,
+  DatabaseSchemaObject,
   DatabaseTable,
   ExplainPlanNode,
   ExplainResult,
@@ -27,6 +28,7 @@ import {
   QueryResult,
   SchemaColumnRow,
 } from './database-driver.interface';
+import { buildSequenceDdl, buildTableDdl } from './ddl-builders';
 import type { ResultSet } from '@tukaka/contracts';
 import { readSet, withResultSets, writeSet } from './result-sets';
 import { PoolRegistry } from './pool-registry';
@@ -696,41 +698,150 @@ export class OracleDriver implements DatabaseDriver {
 
     try {
       return await this.withConnection(connection, password, async (conn) => {
-        // Strip storage details (TABLESPACE, STORAGE…) from the output.
-        await conn.execute(`
-          BEGIN
-            DBMS_METADATA.SET_TRANSFORM_PARAM(DBMS_METADATA.SESSION_TRANSFORM, 'SEGMENT_ATTRIBUTES', FALSE);
-            DBMS_METADATA.SET_TRANSFORM_PARAM(DBMS_METADATA.SESSION_TRANSFORM, 'STORAGE', FALSE);
-            DBMS_METADATA.SET_TRANSFORM_PARAM(DBMS_METADATA.SESSION_TRANSFORM, 'SQLTERMINATOR', TRUE);
-          END;
-        `);
+        const ddl = await this.metadataDdl(conn, object.type, table, schema);
+        if (object.type !== 'TABLE') return ddl;
 
-        const result = await conn.execute<{ ddl: string }>(
-          `SELECT DBMS_METADATA.GET_DDL(:type, :name, :owner) AS "ddl" FROM DUAL`,
-          { type: object.type, name: table, owner: schema },
-          { outFormat: oracledb.OUT_FORMAT_OBJECT },
-        );
-
-        return result.rows?.[0]?.ddl?.trim() ?? null;
+        // GET_DDL covers the table with its constraints; indexes are separate objects.
+        const indexes = await this.dependentDdl(conn, 'INDEX', table, schema);
+        return [ddl, indexes].filter(Boolean).join('\n\n');
       });
     } catch (error) {
-      // DBMS_METADATA needs privileges for other schemas' objects; build from columns.
+      // DBMS_METADATA needs privileges for other schemas' objects; build from the catalog.
       this.logger.debug(`DBMS_METADATA failed for ${schema}.${table}: ${String(error)}`);
 
       if (object.type === 'VIEW') return null;
 
-      const columns = await this.getColumns(connection, password, schema, table);
-      const quote = this.dialect.quoteIdentifier;
-      const lines = columns.map(
-        (column) =>
-          `  ${quote(column.name)} ${column.dataType}${column.defaultValue ? ` DEFAULT ${column.defaultValue}` : ''}${column.nullable ? '' : ' NOT NULL'}`,
-      );
-      const keys = columns.filter((column) => column.isPrimaryKey).map((column) => quote(column.name));
+      const [columns, indexes, foreignKeys] = await Promise.all([
+        this.getColumns(connection, password, schema, table),
+        this.getIndexes(connection, password, schema, table),
+        this.getForeignKeys(connection, password, schema, table),
+      ]);
 
-      if (keys.length) lines.push(`  PRIMARY KEY (${keys.join(', ')})`);
-
-      return `CREATE TABLE ${quote(schema)}.${quote(table)} (\n${lines.join(',\n')}\n);`;
+      return buildTableDdl(this.dialect, schema, table, { columns, indexes, foreignKeys });
     }
+  }
+
+  /** DBMS_METADATA.GET_DDL without storage details, ending with a terminator. */
+  private async metadataDdl(conn: Connection, type: string, name: string, owner: string): Promise<string> {
+    await this.setMetadataTransforms(conn);
+    const result = await conn.execute<{ ddl: string }>(
+      `SELECT DBMS_METADATA.GET_DDL(:type, :name, :owner) AS "ddl" FROM DUAL`,
+      { type, name, owner },
+      { outFormat: oracledb.OUT_FORMAT_OBJECT },
+    );
+    return result.rows?.[0]?.ddl?.trim() ?? '';
+  }
+
+  /** DDL of the table's dependent objects of a type; empty when there are none. */
+  private async dependentDdl(conn: Connection, type: string, table: string, owner: string): Promise<string> {
+    try {
+      const result = await conn.execute<{ ddl: string }>(
+        `SELECT DBMS_METADATA.GET_DEPENDENT_DDL(:type, :name, :owner) AS "ddl" FROM DUAL`,
+        { type, name: table, owner },
+        { outFormat: oracledb.OUT_FORMAT_OBJECT },
+      );
+      return result.rows?.[0]?.ddl?.trim() ?? '';
+    } catch {
+      // ORA-31608: the table has no objects of this type.
+      return '';
+    }
+  }
+
+  private async setMetadataTransforms(conn: Connection): Promise<void> {
+    // Strip storage details (TABLESPACE, STORAGE…) from the output.
+    await conn.execute(`
+      BEGIN
+        DBMS_METADATA.SET_TRANSFORM_PARAM(DBMS_METADATA.SESSION_TRANSFORM, 'SEGMENT_ATTRIBUTES', FALSE);
+        DBMS_METADATA.SET_TRANSFORM_PARAM(DBMS_METADATA.SESSION_TRANSFORM, 'STORAGE', FALSE);
+        DBMS_METADATA.SET_TRANSFORM_PARAM(DBMS_METADATA.SESSION_TRANSFORM, 'SQLTERMINATOR', TRUE);
+      END;
+    `);
+  }
+
+  async getSchemaObjects(
+    connection: ConnectionProfile,
+    password: string | null,
+    schema: string,
+  ): Promise<DatabaseSchemaObject[]> {
+    const rows = await this.rows<{ name: string; type: DatabaseSchemaObject['type']; table: string | null }>(
+      connection,
+      password,
+      `SELECT sequence_name AS "name", 'sequence' AS "type", NULL AS "table"
+       FROM all_sequences WHERE sequence_owner = :owner
+       UNION ALL
+       SELECT trigger_name, 'trigger', table_name FROM all_triggers WHERE owner = :owner
+       UNION ALL
+       SELECT synonym_name, 'synonym', table_owner || '.' || table_name FROM all_synonyms WHERE owner = :owner
+       ORDER BY 2, 1`,
+      { owner: schema },
+    );
+
+    return rows.map((row) => ({ ...row, schema }));
+  }
+
+  async getObjectDefinition(
+    connection: ConnectionProfile,
+    password: string | null,
+    schema: string,
+    object: Pick<DatabaseSchemaObject, 'name' | 'type' | 'table'>,
+  ): Promise<string> {
+    try {
+      const ddl = await this.withConnection(connection, password, (conn) =>
+        this.metadataDdl(conn, object.type.toUpperCase(), object.name, schema),
+      );
+      if (ddl) return ddl;
+    } catch (error) {
+      // Without privileges for DBMS_METADATA, build it from the catalog.
+      this.logger.debug(`DBMS_METADATA failed for ${schema}.${object.name}: ${String(error)}`);
+    }
+
+    const quote = this.dialect.quoteIdentifier;
+    const name = `${quote(schema)}.${quote(object.name)}`;
+
+    if (object.type === 'sequence') {
+      const [row] = await this.rows<Row>(
+        connection,
+        password,
+        `SELECT min_value AS "min", max_value AS "max", increment_by AS "increment", last_number AS "start",
+                cache_size AS "cache", cycle_flag AS "cycle"
+         FROM all_sequences WHERE sequence_owner = :owner AND sequence_name = :name`,
+        { owner: schema, name: object.name },
+      );
+      if (!row) throw new Error(`Sequence ${name} not found.`);
+
+      return buildSequenceDdl(this.dialect, schema, object.name, {
+        start: row.start,
+        increment: row.increment,
+        minValue: row.min,
+        maxValue: row.max,
+        cache: Number(row.cache) || 1,
+        cycle: row.cycle === 'Y',
+      });
+    }
+
+    if (object.type === 'synonym') {
+      const [row] = await this.rows<{ owner: string; table: string; link: string | null }>(
+        connection,
+        password,
+        `SELECT table_owner AS "owner", table_name AS "table", db_link AS "link"
+         FROM all_synonyms WHERE owner = :owner AND synonym_name = :name`,
+        { owner: schema, name: object.name },
+      );
+      if (!row) throw new Error(`Synonym ${name} not found.`);
+
+      return `CREATE SYNONYM ${name} FOR ${quote(row.owner)}.${quote(row.table)}${row.link ? `@${row.link}` : ''};`;
+    }
+
+    const [row] = await this.rows<{ description: string; body: string }>(
+      connection,
+      password,
+      `SELECT description AS "description", trigger_body AS "body"
+       FROM all_triggers WHERE owner = :owner AND trigger_name = :name`,
+      { owner: schema, name: object.name },
+    );
+    if (!row) throw new Error(`Trigger ${name} not found.`);
+
+    return `CREATE OR REPLACE TRIGGER ${row.description.trim()}\n${row.body.trim()}\n/`;
   }
 
   async getRoutines(

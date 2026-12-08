@@ -62,3 +62,19 @@ export class RoutineDefinitionDto {
   @IsIn(['function', 'procedure'])
   type!: 'function' | 'procedure';
 }
+
+export class ObjectDefinitionDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(255)
+  name!: string;
+
+  @IsIn(['sequence', 'trigger', 'synonym'])
+  type!: 'sequence' | 'trigger' | 'synonym';
+
+  /** Table of a trigger (trigger names are unique per table in some databases). */
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  table?: string;
+}

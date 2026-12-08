@@ -101,6 +101,49 @@ describe('IBM i (Db2 for i) support', () => {
     ]);
   });
 
+  it('generates table DDL with the dependent indexes and lists sequences, triggers and aliases', async () => {
+    const result = (columns: string[], rows: Array<Record<string, unknown>>) => ({
+      columns,
+      rows,
+      truncated: false,
+      affected: 0,
+      statementCount: 1,
+    });
+    const { bridge, calls } = fakeBridge([
+      result(['type'], [{ type: 'T' }]),
+      result(['SRCDTA'], [
+        { SRCDTA: 'CREATE OR REPLACE TABLE APPLIB.ORDERS (   ' },
+        { SRCDTA: '  ID INTEGER NOT NULL ) ;' },
+        { SRCDTA: 'CREATE INDEX APPLIB.ORDERS_IX ON APPLIB.ORDERS ( ID ASC ) ;' },
+      ]),
+      result(
+        ['NAME', 'TYPE', 'TABLE'],
+        [
+          { NAME: 'ORDER_SEQ', TYPE: 'sequence', TABLE: null },
+          { NAME: 'ORDERS_TRG', TYPE: 'trigger', TABLE: 'ORDERS' },
+          { NAME: 'ORD', TYPE: 'synonym', TABLE: 'APPLIB.ORDERS' },
+        ],
+      ),
+    ]);
+    const driver = new Db2iDriver(bridge);
+
+    expect(await driver.getTableDdl(profile(), 'secret', 'APPLIB', 'ORDERS')).toBe(
+      [
+        'CREATE OR REPLACE TABLE APPLIB.ORDERS (',
+        '  ID INTEGER NOT NULL ) ;',
+        'CREATE INDEX APPLIB.ORDERS_IX ON APPLIB.ORDERS ( ID ASC ) ;',
+      ].join('\n'),
+    );
+    const queries = calls.filter((call) => call.op === 'query');
+    expect(queries[1].payload.sql).toContain("ADDITIONAL_INDEX_OPTION => '1'");
+
+    expect(await driver.getSchemaObjects(profile(), 'secret', 'APPLIB')).toEqual([
+      { name: 'ORDER_SEQ', schema: 'APPLIB', type: 'sequence', table: null },
+      { name: 'ORDERS_TRG', schema: 'APPLIB', type: 'trigger', table: 'ORDERS' },
+      { name: 'ORD', schema: 'APPLIB', type: 'synonym', table: 'APPLIB.ORDERS' },
+    ]);
+  });
+
   it('maps only the keys of delimited aliases and leaves other rows alone', () => {
     const rows = [{ '"isPrimaryKey"': 1, OTHER: 2 }];
     expect(alignAliasKeys('SELECT A AS "isPrimaryKey", B AS OTHER FROM T', rows)).toEqual([

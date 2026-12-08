@@ -17,6 +17,7 @@ import {
   DatabaseIndex,
   DatabaseRoutine,
   DatabaseSchema,
+  DatabaseSchemaObject,
   DatabaseTable,
   ExplainPlanNode,
   ExplainResult,
@@ -26,6 +27,7 @@ import {
   QueryResult,
   SchemaColumnRow,
 } from './database-driver.interface';
+import { buildSequenceDdl } from './ddl-builders';
 import { readSet, withResultSets } from './result-sets';
 import { PoolRegistry } from './pool-registry';
 import { mssqlDialect } from './sql-dialects';
@@ -795,6 +797,110 @@ export class MssqlDriver implements DatabaseDriver {
 
     if (!row?.definition) {
       throw new Error('Routine definition is not available (it may be encrypted or require permissions).');
+    }
+
+    return row.definition;
+  }
+
+  async getSchemaObjects(
+    connection: ConnectionProfile,
+    password: string | null,
+    schema: string,
+  ): Promise<DatabaseSchemaObject[]> {
+    const rows = await this.query<{ name: string; type: string; table: string | null }>(
+      connection,
+      password,
+      `
+        SELECT o.name, CASE o.type WHEN 'SO' THEN 'sequence' WHEN 'SN' THEN 'synonym' ELSE 'trigger' END AS type,
+               CASE WHEN o.type = 'TR' THEN OBJECT_NAME(o.parent_object_id)
+                    WHEN o.type = 'SN' THEN sn.base_object_name END AS [table]
+        FROM sys.objects o
+        JOIN sys.schemas s ON s.schema_id = o.schema_id
+        LEFT JOIN sys.synonyms sn ON sn.object_id = o.object_id
+        WHERE s.name = @p1 AND o.type IN ('SO', 'SN', 'TR') AND o.is_ms_shipped = 0
+        ORDER BY 2, 1
+      `,
+      [schema],
+    );
+
+    return rows.map((row) => ({
+      name: row.name,
+      schema,
+      type: row.type as DatabaseSchemaObject['type'],
+      table: row.table,
+    }));
+  }
+
+  async getObjectDefinition(
+    connection: ConnectionProfile,
+    password: string | null,
+    schema: string,
+    object: Pick<DatabaseSchemaObject, 'name' | 'type' | 'table'>,
+  ): Promise<string> {
+    const quote = this.dialect.quoteIdentifier;
+    const name = `${quote(schema)}.${quote(object.name)}`;
+
+    if (object.type === 'sequence') {
+      const [row] = await this.query<{
+        type: string;
+        start: unknown;
+        increment: unknown;
+        min: unknown;
+        max: unknown;
+        cycle: boolean;
+        cached: boolean;
+        cache: number | null;
+      }>(
+        connection,
+        password,
+        `
+          SELECT TYPE_NAME(sq.user_type_id) AS type, sq.start_value AS start, sq.increment, sq.minimum_value AS min,
+                 sq.maximum_value AS max, sq.is_cycling AS cycle, sq.is_cached AS cached, sq.cache_size AS cache
+          FROM sys.sequences sq
+          JOIN sys.schemas s ON s.schema_id = sq.schema_id
+          WHERE s.name = @p1 AND sq.name = @p2
+        `,
+        [schema, object.name],
+      );
+      if (!row) throw new Error(`Sequence ${name} not found.`);
+
+      return buildSequenceDdl(this.dialect, schema, object.name, {
+        dataType: row.type,
+        start: row.start,
+        increment: row.increment,
+        minValue: row.min,
+        maxValue: row.max,
+        cycle: row.cycle,
+        // 1 renders NO CACHE; NULL cache_size on a cached sequence means the default size.
+        cache: row.cached ? row.cache : 1,
+      });
+    }
+
+    if (object.type === 'synonym') {
+      const [row] = await this.query<{ target: string }>(
+        connection,
+        password,
+        `
+          SELECT sn.base_object_name AS target
+          FROM sys.synonyms sn
+          JOIN sys.schemas s ON s.schema_id = sn.schema_id
+          WHERE s.name = @p1 AND sn.name = @p2
+        `,
+        [schema, object.name],
+      );
+      if (!row) throw new Error(`Synonym ${name} not found.`);
+
+      return `CREATE SYNONYM ${name} FOR ${row.target};`;
+    }
+
+    const [row] = await this.query<{ definition: string | null }>(
+      connection,
+      password,
+      'SELECT OBJECT_DEFINITION(OBJECT_ID(@p1)) AS definition',
+      [name],
+    );
+    if (!row?.definition) {
+      throw new Error('Trigger definition is not available (it may be encrypted or require permissions).');
     }
 
     return row.definition;

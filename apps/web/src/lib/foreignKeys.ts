@@ -11,6 +11,14 @@ function filterValue(value: unknown): string | null {
   return null;
 }
 
+/** Value of the column in the row; a name differing only in case also matches. */
+function columnValue(row: Row, column: string): unknown {
+  if (column in row) return row[column];
+  const lower = column.toLowerCase();
+  const key = Object.keys(row).find((name) => name.toLowerCase() === lower);
+  return key === undefined ? undefined : row[key];
+}
+
 /** Equality filters; null if any value is NULL (no link). */
 function equalities(columns: string[], values: unknown[]): TableFilter[] | null {
   const filters: TableFilter[] = [];
@@ -26,7 +34,7 @@ function equalities(columns: string[], values: unknown[]): TableFilter[] | null 
 export function referencedFilters(key: DatabaseForeignKey, row: Row): TableFilter[] | null {
   return equalities(
     key.referencedColumns,
-    key.columns.map((column) => row[column]),
+    key.columns.map((column) => columnValue(row, column)),
   );
 }
 
@@ -34,7 +42,7 @@ export function referencedFilters(key: DatabaseForeignKey, row: Row): TableFilte
 export function referencingFilters(key: DatabaseForeignKey, row: Row): TableFilter[] | null {
   return equalities(
     key.columns,
-    key.referencedColumns.map((column) => row[column]),
+    key.referencedColumns.map((column) => columnValue(row, column)),
   );
 }
 
@@ -45,6 +53,18 @@ export function keysByColumn(keys: DatabaseForeignKey[]): Map<string, DatabaseFo
     for (const column of key.columns) if (!result.has(column)) result.set(column, key);
   }
   return result;
+}
+
+/** The foreign key containing the column; a name differing only in case also matches. */
+export function keyOfColumn(
+  keys: Map<string, DatabaseForeignKey>,
+  column: string,
+): DatabaseForeignKey | undefined {
+  const exact = keys.get(column);
+  if (exact) return exact;
+  const lower = column.toLowerCase();
+  for (const [name, key] of keys) if (name.toLowerCase() === lower) return key;
+  return undefined;
 }
 
 /** "id = 42, region = EU" */

@@ -17,6 +17,9 @@ import type {
   SetCredentialPayload,
   TableDetailsResponse,
   DatabaseRoutine,
+  DatabaseSchemaObject,
+  ObjectDefinitionResponse,
+  SchemaObjectsResponse,
   ColumnsResponse,
   CompletionMetadata,
   ConnectionProfile,
@@ -149,6 +152,16 @@ export const connectionsApi = {
   ) =>
     request<RoutineDefinitionResponse>(
       `/connections/${id}/schemas/${enc(schema)}/routines/${enc(routine.id)}/definition?name=${enc(routine.name)}&type=${routine.type}`,
+    ),
+
+  getSchemaObjects: (id: string, schema: string) =>
+    request<SchemaObjectsResponse>(`/connections/${id}/schemas/${enc(schema)}/objects`),
+
+  getObjectDefinition: (id: string, schema: string, object: DatabaseSchemaObject) =>
+    request<ObjectDefinitionResponse>(
+      `/connections/${id}/schemas/${enc(schema)}/objects/definition?name=${enc(object.name)}&type=${object.type}${
+        object.table ? `&table=${enc(object.table)}` : ''
+      }`,
     ),
 
   getSchemaSnapshot: (id: string, schema: string) =>

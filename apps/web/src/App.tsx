@@ -17,6 +17,7 @@ import type {
   ConnectionProfile,
   DatabaseType,
   DatabaseRoutine,
+  DatabaseSchemaObject,
   SavedQuery,
 } from '@tukaka/contracts';
 
@@ -613,6 +614,16 @@ function App() {
     }
   };
 
+  /** Opens a sequence/trigger/synonym definition in a new query tab. */
+  const openObject = async (connectionId: string, schema: string, object: DatabaseSchemaObject) => {
+    try {
+      const { definition } = await connectionsApi.getObjectDefinition(connectionId, schema, object);
+      workspace.openQueryTab({ title: `${object.name}.sql`, sql: definition, connectionId });
+    } catch (error) {
+      connections.setError(errorMessage(error, `The ${object.type} definition could not be loaded.`));
+    }
+  };
+
   const needle = search.trim().toLowerCase();
   // A search matching a collection name shows all of its connections.
   const filteredConnections = useMemo(() => {
@@ -971,6 +982,9 @@ function App() {
                 }
                 onOpenRoutine={(connectionId, schema, routine) =>
                   void openRoutine(connectionId, schema, routine)
+                }
+                onOpenObject={(connectionId, schema, object) =>
+                  void openObject(connectionId, schema, object)
                 }
               />
 

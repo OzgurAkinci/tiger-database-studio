@@ -10,6 +10,7 @@ import {
   DatabaseForeignKey,
   DatabaseIndex,
   DatabaseRoutine,
+  DatabaseSchemaObject,
   ExplainPlanNode,
   ExplainResult,
   ParameterizedStatement,
@@ -579,6 +580,24 @@ export class SqliteDriver implements DatabaseDriver {
         .all() as Array<{ id: number; seq: number; table: string; from: string; to: string | null }>;
 
       const keys = new Map<number, DatabaseForeignKey>();
+      // `REFERENCES other` without columns points to the primary key of the other table.
+      const primaryKeys = new Map<string, string[]>();
+      const primaryKeyOf = (target: string) => {
+        let columns = primaryKeys.get(target);
+        if (!columns) {
+          columns = (
+            db.prepare(`PRAGMA ${quote(schema)}.table_info(${quote(target)})`).all() as Array<{
+              name: string;
+              pk: number;
+            }>
+          )
+            .filter((column) => column.pk > 0)
+            .sort((a, b) => a.pk - b.pk)
+            .map((column) => column.name);
+          primaryKeys.set(target, columns);
+        }
+        return columns;
+      };
 
       for (const row of rows.sort((a, b) => a.id - b.id || a.seq - b.seq)) {
         const key = keys.get(row.id) ?? {
@@ -591,8 +610,7 @@ export class SqliteDriver implements DatabaseDriver {
         };
 
         key.columns.push(row.from);
-        // An empty `to` means the primary key of the target table.
-        key.referencedColumns.push(row.to ?? '(primary key)');
+        key.referencedColumns.push(row.to ?? primaryKeyOf(row.table)[row.seq] ?? 'rowid');
         keys.set(row.id, key);
       }
 
@@ -650,6 +668,42 @@ export class SqliteDriver implements DatabaseDriver {
 
   async getRoutineDefinition(): Promise<string> {
     throw new Error('SQLite does not support stored routines.');
+  }
+
+  async getSchemaObjects(
+    connection: ConnectionProfile,
+    _password: string | null,
+    schema: string,
+  ): Promise<DatabaseSchemaObject[]> {
+    const db = await this.getDatabase(connection);
+    const rows = db
+      .prepare(
+        `SELECT name, tbl_name AS "table" FROM ${this.dialect.quoteIdentifier(schema)}.sqlite_master
+         WHERE type = 'trigger' ORDER BY name`,
+      )
+      .all() as Array<{ name: string; table: string }>;
+
+    return rows.map((row) => ({ name: row.name, schema, type: 'trigger', table: row.table }));
+  }
+
+  async getObjectDefinition(
+    connection: ConnectionProfile,
+    _password: string | null,
+    schema: string,
+    object: Pick<DatabaseSchemaObject, 'name' | 'type' | 'table'>,
+  ): Promise<string> {
+    if (object.type !== 'trigger') throw new Error(`SQLite has no ${object.type} objects.`);
+
+    const db = await this.getDatabase(connection);
+    const row = db
+      .prepare(
+        `SELECT sql FROM ${this.dialect.quoteIdentifier(schema)}.sqlite_master WHERE type = 'trigger' AND name = ?`,
+      )
+      .get(object.name) as { sql: string | null } | undefined;
+
+    if (!row?.sql) throw new Error(`Trigger ${object.name} not found.`);
+
+    return `${row.sql};`;
   }
 
   async explain(

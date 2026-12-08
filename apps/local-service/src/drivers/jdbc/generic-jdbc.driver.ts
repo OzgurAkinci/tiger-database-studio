@@ -21,6 +21,7 @@ import {
   SqlDialect,
 } from '../database-driver.interface';
 import type { ResultSet } from '@tukaka/contracts';
+import { buildTableDdl } from '../ddl-builders';
 import { withResultSets, writeSet } from '../result-sets';
 import { PoolRegistry } from '../pool-registry';
 import {
@@ -427,9 +428,27 @@ export class GenericJdbcDriver implements DatabaseDriver {
       }));
   }
 
-  /** DDL is database-specific and is not generated through generic JDBC. */
-  getTableDdl(): Promise<string | null> {
-    return Promise.resolve(null);
+  /**
+   * Generic JDBC has no DDL generator, so tables are described from the JDBC
+   * metadata (columns, keys, indexes); views have no definition there.
+   */
+  async getTableDdl(
+    connection: ConnectionProfile,
+    password: string | null,
+    schema: string,
+    table: string,
+  ): Promise<string | null> {
+    const tables = await this.getTables(connection, password, schema);
+    if (tables.find((item) => item.name === table)?.type !== 'table') return null;
+
+    const [columns, indexes, foreignKeys] = await Promise.all([
+      this.getColumns(connection, password, schema, table),
+      this.getIndexes(connection, password, schema, table).catch(() => []),
+      this.getForeignKeys(connection, password, schema, table).catch(() => []),
+    ]);
+    if (columns.length === 0) return null;
+
+    return buildTableDdl(this.dialect, schema, table, { columns, indexes, foreignKeys });
   }
 
   async getRoutines(

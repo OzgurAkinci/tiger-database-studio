@@ -275,6 +275,41 @@ describe('SqliteDriver', () => {
     ]);
   });
 
+  it('resolves a foreign key without columns to the referenced primary key', async () => {
+    await driver.executeQuery(
+      profile,
+      null,
+      'CREATE TABLE comments (id INTEGER PRIMARY KEY, author INTEGER REFERENCES users)',
+      [],
+      options,
+    );
+
+    const [key] = await driver.getForeignKeys(profile, null, 'main', 'comments');
+    expect(key.columns).toEqual(['author']);
+    expect(key.referencedColumns).toEqual(['id']);
+  });
+
+  it('lists triggers and returns their definition', async () => {
+    await driver.executeQuery(
+      profile,
+      null,
+      `CREATE TRIGGER users_audit AFTER INSERT ON users BEGIN SELECT 1; END`,
+      [],
+      options,
+    );
+
+    expect(await driver.getSchemaObjects(profile, null, 'main')).toEqual([
+      { name: 'users_audit', schema: 'main', type: 'trigger', table: 'users' },
+    ]);
+    expect(
+      await driver.getObjectDefinition(profile, null, 'main', {
+        name: 'users_audit',
+        type: 'trigger',
+        table: 'users',
+      }),
+    ).toContain('CREATE TRIGGER users_audit AFTER INSERT ON users');
+  });
+
   it('explains a query as a tree without running it', async () => {
     const plan = await driver.explain(
       profile,

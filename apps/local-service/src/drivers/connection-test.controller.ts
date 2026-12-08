@@ -28,6 +28,7 @@ import { ExportPageDto, ImportRowsDto } from './dto/table-transfer.dto';
 import {
   ApplyChangesDto,
   ExplainDto,
+  ObjectDefinitionDto,
   RoutineDefinitionDto,
 } from './dto/schema-objects.dto';
 import { SchemaObjectsService } from './schema-objects.service';
@@ -271,6 +272,23 @@ export class ConnectionTestController {
     @Query() query: RoutineDefinitionDto,
   ) {
     return this.schemaObjects.getRoutineDefinition(id, schema, routineId, query);
+  }
+
+  @Get(':id/schemas/:schema/objects')
+  getSchemaObjects(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('schema') schema: string,
+  ) {
+    return this.schemaObjects.getSchemaObjects(id, schema);
+  }
+
+  @Get(':id/schemas/:schema/objects/definition')
+  getObjectDefinition(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('schema') schema: string,
+    @Query() query: ObjectDefinitionDto,
+  ) {
+    return this.schemaObjects.getObjectDefinition(id, schema, query);
   }
 
   @Get(':id/schemas/:schema/snapshot')

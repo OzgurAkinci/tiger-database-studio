@@ -589,6 +589,30 @@ export interface RoutineDefinitionResponse {
   definition: string;
 }
 
+/** Schema objects listed in the explorer besides tables, views and routines. */
+export type SchemaObjectType = 'sequence' | 'trigger' | 'synonym';
+
+export interface DatabaseSchemaObject {
+  name: string;
+  schema: string;
+  type: SchemaObjectType;
+  /** Table the object belongs to (triggers) or points to (synonyms); null otherwise. */
+  table: string | null;
+}
+
+export interface SchemaObjectsResponse {
+  success: boolean;
+  connectionId: string;
+  schema: string;
+  objects: DatabaseSchemaObject[];
+}
+
+export interface ObjectDefinitionResponse {
+  success: boolean;
+  connectionId: string;
+  definition: string;
+}
+
 // ---------------------------------------------------------------------------
 // Row editing
 // ---------------------------------------------------------------------------

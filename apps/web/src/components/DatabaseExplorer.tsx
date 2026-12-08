@@ -1,10 +1,14 @@
 import {
   Activity,
   ArrowLeftRight,
+  ArrowUpDown,
   ChevronDown,
   ChevronRight,
   Database,
+  ExternalLink,
   FilePlus2,
+  Folder,
+  FolderOpen,
   FolderTree,
   Loader2,
   Lock,
@@ -15,13 +19,16 @@ import {
   RefreshCw,
   Table2,
   Trash2,
+  Zap,
 } from '../icons';
-import { useCallback, useState } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
 import type {
   ConnectionCollection,
   ConnectionProfile,
   DatabaseRoutine,
+  DatabaseSchemaObject,
   DatabaseTable,
+  DatabaseType,
 } from '@tukaka/contracts';
 
 import type { ConnectionTestStatus } from '../hooks/useConnections';
@@ -70,12 +77,24 @@ export interface DatabaseExplorerProps {
   onOpenActivity?: (connectionId: string) => void;
   onCreateTable: (connectionId: string, schema: string) => void;
   onOpenRoutine: (connectionId: string, schema: string, routine: DatabaseRoutine) => void;
+  /** Opens the definition of a sequence, trigger or synonym. */
+  onOpenObject?: (connectionId: string, schema: string, object: DatabaseSchemaObject) => void;
   /** For "Move to Collection" in the context menu. */
   collections?: ConnectionCollection[];
   onMoveConnection?: (connectionId: string, collectionId: string | null) => void;
   /** Creates a new collection and moves the connection into it. */
   onNewCollectionFor?: (connectionId: string) => void;
 }
+
+const OBJECT_ICONS = { sequence: ArrowUpDown, trigger: Zap, synonym: ExternalLink };
+const OBJECT_COLORS = {
+  sequence: 'text-amber-400',
+  trigger: 'text-orange-400',
+  synonym: 'text-cyan-400',
+};
+
+/** IBM i and Db2 call synonyms aliases. */
+const synonymLabel = (type: DatabaseType) => (type === 'db2i' ? 'Aliases' : 'Synonyms');
 
 const iconButton =
   'p-1.5 rounded text-gray-600 opacity-0 group-hover:opacity-100 focus:opacity-100 transition';
@@ -100,6 +119,7 @@ export default function DatabaseExplorer({
   onOpenActivity,
   onCreateTable,
   onOpenRoutine,
+  onOpenObject,
   collections = [],
   onMoveConnection,
   onNewCollectionFor,
@@ -108,6 +128,14 @@ export default function DatabaseExplorer({
     null,
   );
   const closeMenu = useCallback(() => setMenu(null), []);
+  // Folders whose open state differs from the default (only Tables starts open).
+  const [toggledFolders, setToggledFolders] = useState<Set<string>>(() => new Set());
+  const toggleFolder = (folderKey: string) =>
+    setToggledFolders((previous) => {
+      const next = new Set(previous);
+      if (!next.delete(folderKey)) next.add(folderKey);
+      return next;
+    });
 
   const connectionMenu = (connection: ConnectionProfile): MenuEntry[] => {
     const expanded = explorer.expandedConnections.has(connection.id);
@@ -406,6 +434,7 @@ export default function DatabaseExplorer({
                   const schemaExpanded = explorer.expandedSchemas.has(key);
                   const tables = explorer.tables[key];
                   const routines = explorer.routines[key];
+                  const objects = explorer.objects[key];
                   const supportsRoutines = databases[connection.type]?.supports.routines ?? false;
 
                   return (
@@ -487,60 +516,57 @@ export default function DatabaseExplorer({
 
                           {!explorer.loading[key] &&
                             !explorer.errors[key] &&
-                            tables?.length === 0 && (
+                            tables &&
+                            tables.length === 0 &&
+                            !routines?.length &&
+                            !objects?.length && (
                               <p className="px-2 py-2 text-[10px] text-gray-600">
-                                No tables or views
+                                No objects
                               </p>
                             )}
 
-                          {tables?.map((table) => {
-                            const isActive =
-                              activeTable?.connectionId === connection.id &&
-                              activeTable.schema === schema.name &&
-                              activeTable.table === table.name;
+                          {tables &&
+                            (() => {
+                              const renderTable = (table: DatabaseTable) => {
+                                const isActive =
+                                  activeTable?.connectionId === connection.id &&
+                                  activeTable.schema === schema.name &&
+                                  activeTable.table === table.name;
 
-                            return (
-                              <button
-                                type="button"
-                                key={`${key}:${table.name}`}
-                                onClick={() =>
-                                  onOpenTable(connection.id, schema.name, table.name, table.type)
-                                }
-                                onContextMenu={(event) => {
-                                  event.preventDefault();
-                                  setMenu({
-                                    x: event.clientX,
-                                    y: event.clientY,
-                                    items: tableMenu(connection, schema.name, table),
-                                  });
-                                }}
-                                title={`${table.type}: ${table.name}`}
-                                className={`w-full flex items-center gap-2 px-2 py-1.5 rounded text-left ${
-                                  isActive
-                                    ? 'bg-(--c-252a34) text-white'
-                                    : 'text-gray-500 hover:text-gray-200 hover:bg-white/5'
-                                }`}
-                              >
-                                <Table2
-                                  size={12}
-                                  className={
-                                    table.type === 'view' ? 'text-purple-400' : 'text-sky-400'
-                                  }
-                                />
-                                <span className="text-[11px] truncate">{table.name}</span>
-                                {table.type === 'view' && (
-                                  <span className="ml-auto text-[8px] text-gray-600">VIEW</span>
-                                )}
-                              </button>
-                            );
-                          })}
+                                return (
+                                  <button
+                                    type="button"
+                                    key={`${key}:${table.name}`}
+                                    onClick={() =>
+                                      onOpenTable(connection.id, schema.name, table.name, table.type)
+                                    }
+                                    onContextMenu={(event) => {
+                                      event.preventDefault();
+                                      setMenu({
+                                        x: event.clientX,
+                                        y: event.clientY,
+                                        items: tableMenu(connection, schema.name, table),
+                                      });
+                                    }}
+                                    title={`${table.type}: ${table.name}`}
+                                    className={`w-full flex items-center gap-2 px-2 py-1.5 rounded text-left ${
+                                      isActive
+                                        ? 'bg-(--c-252a34) text-white'
+                                        : 'text-gray-500 hover:text-gray-200 hover:bg-white/5'
+                                    }`}
+                                  >
+                                    <Table2
+                                      size={12}
+                                      className={
+                                        table.type === 'view' ? 'text-purple-400' : 'text-sky-400'
+                                      }
+                                    />
+                                    <span className="text-[11px] truncate">{table.name}</span>
+                                  </button>
+                                );
+                              };
 
-                          {routines && routines.length > 0 && (
-                            <>
-                              <div className="px-2 pb-1 pt-2 text-[9px] font-semibold tracking-wider text-gray-600">
-                                ROUTINES
-                              </div>
-                              {routines.map((routine) => (
+                              const renderRoutine = (routine: DatabaseRoutine) => (
                                 <button
                                   type="button"
                                   key={`${key}:routine:${routine.id}`}
@@ -561,9 +587,89 @@ export default function DatabaseExplorer({
                                     </span>
                                   )}
                                 </button>
-                              ))}
-                            </>
-                          )}
+                              );
+
+                              const renderObject = (object: DatabaseSchemaObject) => {
+                                const Icon = OBJECT_ICONS[object.type];
+                                return (
+                                  <button
+                                    type="button"
+                                    key={`${key}:${object.type}:${object.table ?? ''}:${object.name}`}
+                                    onClick={() => onOpenObject?.(connection.id, schema.name, object)}
+                                    onContextMenu={(event) => {
+                                      event.preventDefault();
+                                      setMenu({
+                                        x: event.clientX,
+                                        y: event.clientY,
+                                        items: [
+                                          {
+                                            label: 'Show Definition',
+                                            onSelect: () => onOpenObject?.(connection.id, schema.name, object),
+                                          },
+                                          {
+                                            label: 'Copy Name',
+                                            onSelect: () =>
+                                              void navigator.clipboard?.writeText(
+                                                qualifiedName(connection.type, schema.name, object.name),
+                                              ),
+                                          },
+                                        ],
+                                      });
+                                    }}
+                                    title={`${object.type}: ${object.name}${object.table ? ` (${object.table})` : ''}`}
+                                    className="w-full flex items-center gap-2 px-2 py-1.5 rounded text-left text-gray-500 hover:text-gray-200 hover:bg-white/5"
+                                  >
+                                    <Icon size={12} className={OBJECT_COLORS[object.type]} />
+                                    <span className="text-[11px] truncate">{object.name}</span>
+                                    {object.table && (
+                                      <span className="truncate text-[10px] text-gray-600">
+                                        {object.type === 'trigger' ? `on ${object.table}` : `→ ${object.table}`}
+                                      </span>
+                                    )}
+                                  </button>
+                                );
+                              };
+
+                              const ofType = (type: DatabaseSchemaObject['type']) =>
+                                (objects ?? []).filter((object) => object.type === type);
+                              const folders: Array<{ id: string; label: string; items: ReactNode[] }> = [
+                                { id: 'tables', label: 'Tables', items: tables.filter((table) => table.type === 'table').map(renderTable) },
+                                { id: 'views', label: 'Views', items: tables.filter((table) => table.type === 'view').map(renderTable) },
+                                { id: 'functions', label: 'Functions', items: (routines ?? []).filter((routine) => routine.type === 'function').map(renderRoutine) },
+                                { id: 'procedures', label: 'Procedures', items: (routines ?? []).filter((routine) => routine.type === 'procedure').map(renderRoutine) },
+                                { id: 'sequences', label: 'Sequences', items: ofType('sequence').map(renderObject) },
+                                { id: 'triggers', label: 'Triggers', items: ofType('trigger').map(renderObject) },
+                                { id: 'synonyms', label: synonymLabel(connection.type), items: ofType('synonym').map(renderObject) },
+                              ];
+
+                              return folders
+                                .filter((folder) => folder.items.length > 0)
+                                .map((folder) => {
+                                  const folderKey = `${key}::${folder.id}`;
+                                  const open = (folder.id === 'tables') !== toggledFolders.has(folderKey);
+                                  return (
+                                    <div key={folderKey}>
+                                      <button
+                                        type="button"
+                                        onClick={() => toggleFolder(folderKey)}
+                                        className="w-full flex items-center gap-1.5 px-2 py-1 rounded text-left text-gray-500 hover:text-gray-200 hover:bg-white/5"
+                                      >
+                                        {open ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
+                                        {open ? (
+                                          <FolderOpen size={12} className="text-gray-500" />
+                                        ) : (
+                                          <Folder size={12} className="text-gray-500" />
+                                        )}
+                                        <span className="text-[11px]">{folder.label}</span>
+                                        <span className="ml-auto text-[9px] text-gray-600">{folder.items.length}</span>
+                                      </button>
+                                      {open && (
+                                        <div className="ml-3 pl-1 border-l border-(--c-303541)">{folder.items}</div>
+                                      )}
+                                    </div>
+                                  );
+                                });
+                            })()}
                         </div>
                       )}
                     </div>

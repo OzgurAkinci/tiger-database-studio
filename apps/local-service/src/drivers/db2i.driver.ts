@@ -11,6 +11,7 @@ import {
   DatabaseIndex,
   DatabaseRoutine,
   DatabaseSchema,
+  DatabaseSchemaObject,
   DatabaseTable,
   ExplainResult,
   groupCompletionRows,
@@ -20,6 +21,7 @@ import {
   SchemaColumnRow,
 } from './database-driver.interface';
 import type { ResultSet } from '@tukaka/contracts';
+import { buildSequenceDdl, buildTableDdl } from './ddl-builders';
 import { withResultSets, writeSet } from './result-sets';
 import { JdbcBridge, type JdbcQueryResult } from './jdbc/jdbc-bridge';
 import { PoolRegistry } from './pool-registry';
@@ -613,15 +615,47 @@ export class Db2iDriver implements DatabaseDriver {
 
     const objectType = object.type === 'V' ? 'VIEW' : object.type === 'L' ? 'INDEX' : 'TABLE';
 
+    if (objectType === 'TABLE') {
+      // Constraints are part of the table's DDL; indexes over it are added with
+      // ADDITIONAL_INDEX_OPTION, which older releases do not have.
+      const text =
+        (await this.generateSql(connection, password, schema, table, 'TABLE', ", ADDITIONAL_INDEX_OPTION => '1'")) ??
+        (await this.generateSql(connection, password, schema, table, 'TABLE'));
+      if (text) return text;
+
+      // On older releases or without authority, build it from the catalog.
+      const [columns, indexes, foreignKeys] = await Promise.all([
+        this.getColumns(connection, password, schema, table),
+        this.getIndexes(connection, password, schema, table),
+        this.getForeignKeys(connection, password, schema, table),
+      ]);
+
+      return buildTableDdl(this.dialect, schema, table, { columns, indexes, foreignKeys });
+    }
+
+    return this.generateSql(connection, password, schema, table, objectType);
+  }
+
+  /**
+   * IBM's built-in DDL generator (QSYS2.GENERATE_SQL), which returns the result
+   * line by line (SRCDTA); null when it fails (older release, no authority).
+   */
+  private async generateSql(
+    connection: ConnectionProfile,
+    password: string | null,
+    schema: string,
+    name: string,
+    type: string,
+    options = '',
+  ): Promise<string | null> {
     try {
-      // IBM's built-in DDL generator; returns the result line by line (SRCDTA).
       const lines = await this.rows<Row>(
         connection,
         password,
         `CALL QSYS2.GENERATE_SQL(
            DATABASE_OBJECT_NAME => ?, DATABASE_OBJECT_LIBRARY_NAME => ?,
-           DATABASE_OBJECT_TYPE => ?, CREATE_OR_REPLACE_OPTION => '1', HEADER_OPTION => '0')`,
-        [table, schema, objectType],
+           DATABASE_OBJECT_TYPE => ?, CREATE_OR_REPLACE_OPTION => '1', HEADER_OPTION => '0'${options})`,
+        [name, schema, type],
       );
 
       const text = lines
@@ -632,24 +666,99 @@ export class Db2iDriver implements DatabaseDriver {
         .join('\n')
         .trim();
 
-      if (text) return text;
+      return text || null;
     } catch {
-      // On older releases or without authority, build it from the columns.
+      return null;
+    }
+  }
+
+  async getSchemaObjects(
+    connection: ConnectionProfile,
+    password: string | null,
+    schema: string,
+  ): Promise<DatabaseSchemaObject[]> {
+    const rows = await this.rows<{ name: string; type: DatabaseSchemaObject['type']; table: string | null }>(
+      connection,
+      password,
+      `SELECT SEQUENCE_NAME AS "name", 'sequence' AS "type", CAST(NULL AS VARCHAR(258)) AS "table"
+       FROM QSYS2.SYSSEQUENCES WHERE SEQUENCE_SCHEMA = ?
+       UNION ALL
+       SELECT TRIGGER_NAME, 'trigger', EVENT_OBJECT_TABLE FROM QSYS2.SYSTRIGGERS WHERE TRIGGER_SCHEMA = ?
+       UNION ALL
+       SELECT TABLE_NAME, 'synonym', BASE_TABLE_SCHEMA CONCAT '.' CONCAT BASE_TABLE_NAME
+       FROM QSYS2.SYSTABLES WHERE TABLE_SCHEMA = ? AND TABLE_TYPE = 'A'
+       ORDER BY 2, 1`,
+      [schema, schema, schema],
+    );
+
+    return rows.map((row) => ({ name: row.name, schema, type: row.type, table: row.table ?? null }));
+  }
+
+  async getObjectDefinition(
+    connection: ConnectionProfile,
+    password: string | null,
+    schema: string,
+    object: Pick<DatabaseSchemaObject, 'name' | 'type' | 'table'>,
+  ): Promise<string> {
+    const type = object.type === 'synonym' ? 'ALIAS' : object.type.toUpperCase();
+    const generated = await this.generateSql(connection, password, schema, object.name, type);
+    if (generated) return generated;
+
+    const quote = this.dialect.quoteIdentifier;
+    const name = `${quote(schema)}.${quote(object.name)}`;
+
+    if (object.type === 'sequence') {
+      const [row] = await this.rows<Row>(
+        connection,
+        password,
+        `SELECT DATA_TYPE AS "type", START AS "start", INCREMENT AS "increment", MINIMUM_VALUE AS "min",
+                MAXIMUM_VALUE AS "max", CACHE AS "cache", CYCLE_OPTION AS "cycle"
+         FROM QSYS2.SYSSEQUENCES WHERE SEQUENCE_SCHEMA = ? AND SEQUENCE_NAME = ?`,
+        [schema, object.name],
+      );
+      if (!row) throw new Error(`Sequence ${name} not found.`);
+
+      return buildSequenceDdl(this.dialect, schema, object.name, {
+        dataType: typeof row.type === 'string' ? row.type.trim() : null,
+        start: row.start,
+        increment: row.increment,
+        minValue: row.min,
+        maxValue: row.max,
+        cache: Number(row.cache) || 1,
+        cycle: String(row.cycle).trim() === 'YES',
+      });
     }
 
-    if (objectType !== 'TABLE') return null;
+    if (object.type === 'synonym') {
+      const [row] = await this.rows<{ schema: string; table: string }>(
+        connection,
+        password,
+        `SELECT BASE_TABLE_SCHEMA AS "schema", BASE_TABLE_NAME AS "table"
+         FROM QSYS2.SYSTABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND TABLE_TYPE = 'A'`,
+        [schema, object.name],
+      );
+      if (!row) throw new Error(`Alias ${name} not found.`);
 
-    const columns = await this.getColumns(connection, password, schema, table);
-    const quote = this.dialect.quoteIdentifier;
-    const lines = columns.map(
-      (column) =>
-        `  ${quote(column.name)} ${column.dataType}${column.defaultValue ? ` DEFAULT ${column.defaultValue}` : ''}${column.nullable ? '' : ' NOT NULL'}`,
+      return `CREATE ALIAS ${name} FOR ${quote(row.schema)}.${quote(row.table)};`;
+    }
+
+    // External (program) triggers have no SQL source; describe them instead.
+    const [row] = await this.rows<Row>(
+      connection,
+      password,
+      `SELECT EVENT_OBJECT_SCHEMA AS "tableSchema", EVENT_OBJECT_TABLE AS "table", ACTION_TIMING AS "timing",
+              EVENT_MANIPULATION AS "event", TRIGGER_PROGRAM_LIBRARY AS "programLibrary",
+              TRIGGER_PROGRAM_NAME AS "program", ACTION_STATEMENT AS "body"
+       FROM QSYS2.SYSTRIGGERS WHERE TRIGGER_SCHEMA = ? AND TRIGGER_NAME = ?`,
+      [schema, object.name],
     );
-    const keys = columns.filter((column) => column.isPrimaryKey).map((column) => quote(column.name));
+    if (!row) throw new Error(`Trigger ${name} not found.`);
 
-    if (keys.length) lines.push(`  PRIMARY KEY (${keys.join(', ')})`);
-
-    return `CREATE TABLE ${quote(schema)}.${quote(table)} (\n${lines.join(',\n')}\n);`;
+    const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
+    if (text(row.body)) {
+      return `CREATE OR REPLACE TRIGGER ${name}\n  ${text(row.timing)} ${text(row.event)} ON ${quote(text(row.tableSchema))}.${quote(text(row.table))}\n${text(row.body)};`;
+    }
+    return `-- External trigger ${name}: ${text(row.timing)} ${text(row.event)} on ${text(row.tableSchema)}.${text(row.table)}, program ${text(row.programLibrary)}/${text(row.program)}`;
   }
 
   async getRoutines(

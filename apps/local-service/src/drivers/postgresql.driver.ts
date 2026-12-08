@@ -19,6 +19,7 @@ import {
   DatabaseForeignKey,
   DatabaseIndex,
   DatabaseRoutine,
+  DatabaseSchemaObject,
   DriverSession,
   ExplainPlanNode,
   ExplainResult,
@@ -31,6 +32,7 @@ import {
   assertAffectedRows,
   groupCompletionRows,
 } from './database-driver.interface';
+import { buildSequenceDdl } from './ddl-builders';
 import { readSet, withResultSets, writeSet } from './result-sets';
 import { postgresDialect } from './sql-dialects';
 import { stripTrailingSemicolons } from './sql-splitter';
@@ -896,6 +898,98 @@ export class PostgreSqlDriver implements DatabaseDriver {
       if (!definition) throw new Error('Routine not found.');
 
       return definition;
+    });
+  }
+
+  async getSchemaObjects(
+    connection: ConnectionProfile,
+    password: string | null,
+    schema: string,
+  ): Promise<DatabaseSchemaObject[]> {
+    return this.withClient(connection, password, async (client) => {
+      const result = await client.query<{ name: string; type: 'sequence' | 'trigger'; table: string | null }>(
+        `
+          SELECT c.relname AS name, 'sequence' AS type, NULL AS "table"
+          FROM pg_class c
+          JOIN pg_namespace n ON n.oid = c.relnamespace
+          WHERE n.nspname = $1 AND c.relkind = 'S'
+          UNION ALL
+          SELECT t.tgname, 'trigger', c.relname
+          FROM pg_trigger t
+          JOIN pg_class c ON c.oid = t.tgrelid
+          JOIN pg_namespace n ON n.oid = c.relnamespace
+          WHERE n.nspname = $1 AND NOT t.tgisinternal
+          ORDER BY 2, 1, 3
+        `,
+        [schema],
+      );
+
+      return result.rows.map((row) => ({ ...row, schema }));
+    });
+  }
+
+  async getObjectDefinition(
+    connection: ConnectionProfile,
+    password: string | null,
+    schema: string,
+    object: Pick<DatabaseSchemaObject, 'name' | 'type' | 'table'>,
+  ): Promise<string> {
+    return this.withClient(connection, password, async (client) => {
+      if (object.type === 'sequence') {
+        const result = await client.query<{
+          type: string;
+          start: string;
+          increment: string;
+          min: string;
+          max: string;
+          cache: string;
+          cycle: boolean;
+        }>(
+          `
+            SELECT format_type(s.seqtypid, NULL) AS type, s.seqstart AS start, s.seqincrement AS increment,
+                   s.seqmin AS min, s.seqmax AS max, s.seqcache AS cache, s.seqcycle AS cycle
+            FROM pg_sequence s
+            JOIN pg_class c ON c.oid = s.seqrelid
+            JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE n.nspname = $1 AND c.relname = $2
+          `,
+          [schema, object.name],
+        );
+        const row = result.rows[0];
+        if (!row) throw new Error(`Sequence ${schema}.${object.name} not found.`);
+
+        return buildSequenceDdl(this.dialect, schema, object.name, {
+          dataType: row.type,
+          start: row.start,
+          increment: row.increment,
+          minValue: row.min,
+          maxValue: row.max,
+          cache: row.cache,
+          cycle: row.cycle,
+        });
+      }
+
+      if (object.type === 'trigger') {
+        const result = await client.query<{ definition: string; function: string | null }>(
+          `
+            SELECT pg_get_triggerdef(t.oid, true) AS definition, pg_get_functiondef(t.tgfoid) AS function
+            FROM pg_trigger t
+            JOIN pg_class c ON c.oid = t.tgrelid
+            JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE n.nspname = $1 AND t.tgname = $2 AND ($3::text IS NULL OR c.relname = $3)
+            ORDER BY c.relname
+            LIMIT 1
+          `,
+          [schema, object.name, object.table],
+        );
+        const row = result.rows[0];
+        if (!row) throw new Error(`Trigger ${object.name} not found.`);
+
+        // The trigger function holds the trigger's logic, so it is shown too.
+        return [`${row.definition};`, ...(row.function ? [row.function.trim()] : [])].join('\n\n');
+      }
+
+      throw new Error('PostgreSQL has no synonyms.');
     });
   }
 
