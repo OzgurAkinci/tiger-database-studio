@@ -38,14 +38,18 @@ export class ConnectionContextService {
     private readonly tunnels: SshTunnelService,
   ) {}
 
-  async resolve(connectionId: string): Promise<ConnectionContext> {
+  /**
+   * `password` replaces the saved password (e.g. the current password typed
+   * in when changing it).
+   */
+  async resolve(connectionId: string, typedPassword?: string): Promise<ConnectionContext> {
     const profile = this.connectionsService.findOne(connectionId);
     const driver = this.driverFactory.getDriver(profile);
 
     const password =
       profile.type === 'sqlite'
         ? null
-        : this.credentialService.getPassword(connectionId);
+        : (typedPassword ?? this.credentialService.getPassword(connectionId));
 
     if (!PASSWORD_OPTIONAL.includes(profile.type) && !password) {
       throw new ServiceUnavailableException(

@@ -311,6 +311,17 @@ export interface DatabaseDriver {
   ): Promise<DriverSession>;
 
   /**
+   * Changes the password of the connection's own login. Connects separately with
+   * `currentPassword` (which also verifies it). Not defined for databases where
+   * the app does not support it.
+   */
+  changePassword?(
+    connection: ConnectionProfile,
+    currentPassword: string,
+    newPassword: string,
+  ): Promise<void>;
+
+  /**
    * Activity Monitor: sessions and lock waits in the database. Uses a separate
    * single-connection monitoring pool so it works even when the main pool is full.
    */

@@ -62,6 +62,8 @@ export interface DatabaseExplorerProps {
   activeTable: ActiveTableRef | null;
   onNewQuery: (connectionId: string) => void;
   onEdit: (connection: ConnectionProfile) => void;
+  /** Opens the password change dialog (every database with users, i.e. not SQLite). */
+  onChangePassword?: (connection: ConnectionProfile) => void;
   onDelete: (connection: ConnectionProfile) => void;
   onTest: (connectionId: string) => void;
   onDisconnect: (connection: ConnectionProfile) => void;
@@ -147,6 +149,7 @@ export default function DatabaseExplorer({
   activeTable,
   onNewQuery,
   onEdit,
+  onChangePassword,
   onDelete,
   onTest,
   onDisconnect,
@@ -240,6 +243,9 @@ export default function DatabaseExplorer({
       },
       { separator: true },
       { label: 'Edit Connection…', onSelect: () => onEdit(connection) },
+      ...(onChangePassword && connection.type !== 'sqlite'
+        ? [{ label: 'Change Password…', onSelect: () => onChangePassword(connection) }]
+        : []),
       ...(onMoveConnection
         ? ([
             {

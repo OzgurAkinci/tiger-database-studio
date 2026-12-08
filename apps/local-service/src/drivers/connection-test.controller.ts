@@ -27,10 +27,12 @@ import { TableTransferService } from './table-data/table-transfer.service';
 import { ExportPageDto, ImportRowsDto } from './dto/table-transfer.dto';
 import {
   ApplyChangesDto,
+  ChangePasswordDto,
   ExplainDto,
   ObjectDefinitionDto,
   RoutineDefinitionDto,
 } from './dto/schema-objects.dto';
+import { PasswordChangeService } from './password-change.service';
 import { SchemaObjectsService } from './schema-objects.service';
 import { ScriptRunnerService } from './script-runner.service';
 import { TransactionSessionsService } from './transaction-sessions.service';
@@ -48,6 +50,7 @@ export class ConnectionTestController {
     private readonly activity: ActivityService,
     private readonly transfer: TableTransferService,
     private readonly lifecycle: ConnectionLifecycleService,
+    private readonly passwordChange: PasswordChangeService,
   ) {}
 
   /** Activity Monitor: sessions, queries and lock waits in the database. */
@@ -272,6 +275,12 @@ export class ConnectionTestController {
     @Query() query: RoutineDefinitionDto,
   ) {
     return this.schemaObjects.getRoutineDefinition(id, schema, routineId, query);
+  }
+
+  /** Changes the password of the connection's login on the server (SQL Server). */
+  @Post(':id/change-password')
+  changePassword(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ChangePasswordDto) {
+    return this.passwordChange.change(id, dto);
   }
 
   @Get(':id/schemas/:schema/objects')

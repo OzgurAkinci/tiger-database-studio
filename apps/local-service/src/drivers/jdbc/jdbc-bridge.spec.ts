@@ -2,6 +2,9 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
+import { Db2iDriver } from '../db2i.driver';
+import { PasswordChangeError } from '../password-change';
+import { makeProfile } from '../test-helpers';
 import { JdbcBridge, JdbcBridgeError, locateBridge } from './jdbc-bridge';
 
 const javaDir = path.resolve(__dirname, '../../../java');
@@ -142,6 +145,19 @@ describeIfBridge('JdbcBridge (with sqlite-jdbc)', () => {
     expect(error).toBeInstanceOf(JdbcBridgeError);
     expect((error as Error).message).toMatch(/syntax error/);
   });
+
+  it('changes an IBM i password through jt400 and reports an unreachable sign-on server', async () => {
+    // Nothing listens on these ports locally, so jt400 fails to connect; this
+    // exercises the reflective AS400.changePassword call without a real system.
+    const driver = new Db2iDriver(bridge, null, false);
+    const error = await driver
+      .changePassword(makeProfile({ type: 'db2i', host: '127.0.0.1', username: 'TESTUSER' }), 'old', 'new')
+      .catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(PasswordChangeError);
+    expect((error as PasswordChangeError).body.title).toBe('Could not reach the server');
+    expect((error as PasswordChangeError).body.serverMessage).toBeTruthy();
+  }, 30_000);
 
   it('handles concurrent requests', async () => {
     const results = await Promise.all(

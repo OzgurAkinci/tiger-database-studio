@@ -804,3 +804,24 @@ export interface ExportPageResponse {
    */
   keyset: boolean;
 }
+
+// ---------------------------------------------------------------------------
+// Password change
+// ---------------------------------------------------------------------------
+
+export interface ChangePasswordPayload {
+  currentPassword: string;
+  newPassword: string;
+}
+
+/**
+ * Error body of a failed password change: `message` is the explanation,
+ * `serverMessage` / `errorNumber` the database's own error.
+ */
+export interface PasswordChangeErrorBody {
+  message: string;
+  title: string;
+  hint: string | null;
+  serverMessage: string | null;
+  errorNumber: number | null;
+}

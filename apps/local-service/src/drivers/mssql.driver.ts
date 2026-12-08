@@ -28,6 +28,7 @@ import {
   SchemaColumnRow,
 } from './database-driver.interface';
 import { buildIndexDdl, buildSequenceDdl } from './ddl-builders';
+import { describeSqlServerPasswordError, PasswordChangeError } from './password-change';
 import { readSet, withResultSets } from './result-sets';
 import { PoolRegistry } from './pool-registry';
 import { mssqlDialect } from './sql-dialects';
@@ -210,6 +211,60 @@ export class MssqlDriver implements DatabaseDriver {
       await pool.connect();
       return pool;
     });
+  }
+
+  async changePassword(connection: ConnectionProfile, currentPassword: string, newPassword: string): Promise<void> {
+    const login = connection.username ?? '';
+
+    if (login.includes('\\')) {
+      throw new PasswordChangeError({
+        title: 'Windows login',
+        message: `'${login}' is a Windows account; its password is managed by Windows or Active Directory, not by SQL Server.`,
+        hint: 'Change it in Windows (Ctrl+Alt+Del → Change a password) or ask your administrator.',
+        serverMessage: null,
+        errorNumber: null,
+      });
+    }
+
+    // A separate single connection with the typed password, which also verifies it.
+    const pool = new sql.ConnectionPool(this.config(connection, currentPassword, 1));
+    pool.on('error', () => undefined);
+
+    try {
+      await pool.connect();
+
+      // Users of a contained database have their own password (ALTER USER);
+      // everyone else changes the server login. authentication_type 2 = DATABASE.
+      let principal: { login: string; user: string; contained: boolean } | undefined;
+      try {
+        [principal] = (
+          await pool.request().query<{ login: string; user: string; contained: boolean }>(`
+            SELECT SUSER_SNAME() AS login, USER_NAME() AS [user],
+                   CAST(CASE WHEN dp.authentication_type = 2 THEN 1 ELSE 0 END AS bit) AS contained
+            FROM sys.database_principals dp
+            WHERE dp.principal_id = DATABASE_PRINCIPAL_ID()
+          `)
+        ).recordset;
+      } catch {
+        // Older servers without authentication_type: a server login.
+      }
+
+      // ALTER LOGIN/USER take no parameters, so the passwords are written as
+      // literals. The statement is neither logged nor kept in the query history.
+      const quote = this.dialect.quoteIdentifier;
+      const literal = (value: string) => `N'${value.replace(/'/g, "''")}'`;
+      const passwords = `WITH PASSWORD = ${literal(newPassword)} OLD_PASSWORD = ${literal(currentPassword)}`;
+      const statement = principal?.contained
+        ? `ALTER USER ${quote(principal.user)} ${passwords}`
+        : `ALTER LOGIN ${quote(principal?.login || login)} ${passwords}`;
+
+      await pool.request().batch(statement);
+    } catch (error) {
+      if (error instanceof PasswordChangeError) throw error;
+      throw new PasswordChangeError(describeSqlServerPasswordError(error, login));
+    } finally {
+      await pool.close().catch(() => undefined);
+    }
   }
 
   async getActivity(connection: ConnectionProfile, password: string | null): Promise<ActivitySnapshot> {

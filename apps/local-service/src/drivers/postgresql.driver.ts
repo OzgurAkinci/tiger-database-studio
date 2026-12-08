@@ -33,6 +33,8 @@ import {
   groupCompletionRows,
 } from './database-driver.interface';
 import { buildSequenceDdl } from './ddl-builders';
+import { describePostgresPasswordError, PasswordChangeError } from './password-change';
+import { md5PasswordHash, scramSha256Verifier } from './password-hash';
 import { readSet, withResultSets, writeSet } from './result-sets';
 import { postgresDialect } from './sql-dialects';
 import { stripTrailingSemicolons } from './sql-splitter';
@@ -140,6 +142,33 @@ export class PostgreSqlDriver implements DatabaseDriver {
       });
       return pool;
     });
+  }
+
+  async changePassword(connection: ConnectionProfile, currentPassword: string, newPassword: string): Promise<void> {
+    const user = connection.username ?? '';
+    let pool: Pool | null = null;
+
+    try {
+      // A separate pool with the typed password, which also verifies it.
+      pool = await this.createPool(connection, currentPassword);
+
+      const { rows } = await pool.query<{ role: string; encryption: string }>(
+        "SELECT current_user AS role, current_setting('password_encryption') AS encryption",
+      );
+      const role = rows[0]?.role ?? user;
+      // Hashed on this side like `psql \password`, so the password itself
+      // never reaches the server (or its statement log).
+      const secret =
+        rows[0]?.encryption === 'scram-sha-256'
+          ? scramSha256Verifier(newPassword)
+          : md5PasswordHash(newPassword, role);
+
+      await pool.query(`ALTER ROLE ${this.dialect.quoteIdentifier(role)} PASSWORD '${secret}'`);
+    } catch (error) {
+      throw new PasswordChangeError(describePostgresPasswordError(error, user));
+    } finally {
+      await pool?.end().catch(() => undefined);
+    }
   }
 
   async getActivity(connection: ConnectionProfile, password: string | null): Promise<ActivitySnapshot> {

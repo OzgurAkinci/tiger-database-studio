@@ -29,6 +29,7 @@ import {
   SchemaColumnRow,
 } from './database-driver.interface';
 import { buildIndexDdl, buildSequenceDdl, buildTableDdl } from './ddl-builders';
+import { describeOraclePasswordError, PasswordChangeError } from './password-change';
 import type { ResultSet } from '@tukaka/contracts';
 import { readSet, withResultSets, writeSet } from './result-sets';
 import { PoolRegistry } from './pool-registry';
@@ -137,6 +138,31 @@ export class OracleDriver implements DatabaseDriver {
     await probe.close();
 
     return pool;
+  }
+
+  async changePassword(connection: ConnectionProfile, currentPassword: string, newPassword: string): Promise<void> {
+    const user = connection.username ?? '';
+    const attributes = { user, password: currentPassword, connectString: oracleConnectString(connection) };
+    let conn: Connection | null = null;
+
+    try {
+      try {
+        // A separate connection with the typed password, which also verifies it.
+        conn = await oracledb.getConnection(attributes);
+      } catch (error) {
+        // ORA-28001: the password has expired; Oracle allows changing it while signing in.
+        if ((error as { errorNum?: number }).errorNum !== 28001) throw error;
+        conn = await oracledb.getConnection({ ...attributes, newPassword });
+        return;
+      }
+
+      // The driver's password change call: no SQL text with the passwords in it.
+      await conn.changePassword(user, currentPassword, newPassword);
+    } catch (error) {
+      throw new PasswordChangeError(describeOraclePasswordError(error, user));
+    } finally {
+      await conn?.close().catch(() => undefined);
+    }
   }
 
   /** Single-connection pool for the Activity Monitor (works even when the main pool is full). */

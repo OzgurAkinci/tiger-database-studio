@@ -84,6 +84,11 @@ final class Drivers {
         return new ArrayList<>(classes);
     }
 
+    /** Class loader of user-supplied driver jars (child-first). */
+    static ClassLoader classLoader(List<String> jars) throws IOException {
+        return loader(jars);
+    }
+
     private static ClassLoader loader(List<String> jars) throws IOException {
         String key = String.join(File.pathSeparator, jars);
         ClassLoader existing = LOADERS.get(key);

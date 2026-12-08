@@ -267,6 +267,9 @@ public final class JdbcBridge {
                 if (session != null) session.source.release(session.connection, session.broken);
                 return new LinkedHashMap<String, Object>();
             }
+            case "changePassword": {
+                return changeIbmiPassword(request);
+            }
             case "close": {
                 DataSource source = SOURCES.remove(String.valueOf(request.get("handle")));
                 if (source != null) {
@@ -316,6 +319,58 @@ public final class JdbcBridge {
     }
 
     @SuppressWarnings("unchecked")
+    /**
+     * Changes an IBM i user profile password with jt400's AS400.changePassword,
+     * which goes through the sign-on server and also works for an expired
+     * password. jt400 is used through reflection, because a user-supplied
+     * version lives in its own class loader.
+     */
+    private static Map<String, Object> changeIbmiPassword(Map<String, Object> request) throws Exception {
+        String host = String.valueOf(request.get("host"));
+        String user = String.valueOf(request.get("user"));
+        char[] current = String.valueOf(request.get("currentPassword")).toCharArray();
+        char[] next = String.valueOf(request.get("newPassword")).toCharArray();
+        boolean secure = Boolean.TRUE.equals(request.get("secure"));
+        List<String> jars = stringList(request.get("jars"));
+
+        ClassLoader loader = jars.isEmpty() ? JdbcBridge.class.getClassLoader() : Drivers.classLoader(jars);
+        Class<?> type = Class.forName(
+            secure ? "com.ibm.as400.access.SecureAS400" : "com.ibm.as400.access.AS400", true, loader);
+        Object system = type.getConstructor(String.class, String.class).newInstance(host, user);
+
+        try {
+            // Never show jt400's sign-on dialogs.
+            type.getMethod("setGuiAvailable", boolean.class).invoke(system, false);
+            try {
+                type.getMethod("changePassword", char[].class, char[].class).invoke(system, current, next);
+            } catch (NoSuchMethodException older) {
+                type.getMethod("changePassword", String.class, String.class)
+                    .invoke(system, new String(current), new String(next));
+            }
+        } catch (java.lang.reflect.InvocationTargetException failure) {
+            Throwable cause = failure.getCause() != null ? failure.getCause() : failure;
+            String message = cause.getMessage() != null ? cause.getMessage() : cause.getClass().getSimpleName();
+            // AS400SecurityException carries a return code that identifies the reason.
+            try {
+                Object code = cause.getClass().getMethod("getReturnCode").invoke(cause);
+                message = message + " (return code " + code + ")";
+            } catch (NoSuchMethodException ignored) {
+                // Not a security exception (e.g. a network error).
+            }
+            throw new IllegalStateException(message, cause);
+        } finally {
+            java.util.Arrays.fill(current, '\0');
+            java.util.Arrays.fill(next, '\0');
+            try {
+                type.getMethod("disconnectAllServices").invoke(system);
+            } catch (Exception ignored) {
+                // Nothing to close.
+            }
+        }
+
+        return new LinkedHashMap<>();
+    }
+
     private static Map<String, Object> query(Map<String, Object> request) throws Exception {
         DataSource source = source(request);
         String sql = String.valueOf(request.get("sql"));

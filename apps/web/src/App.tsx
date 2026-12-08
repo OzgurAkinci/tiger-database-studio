@@ -25,6 +25,7 @@ import { errorMessage } from './api/client';
 import { connectionsApi } from './api/connections';
 import { queriesApi } from './api/queries';
 import AppMenuBar from './components/AppMenuBar';
+import ChangePasswordDialog from './components/ChangePasswordDialog';
 import CollectionDialog from './components/CollectionDialog';
 import ConnectionTree from './components/ConnectionTree';
 import Modal, { secondaryButtonClass } from './components/Modal';
@@ -237,6 +238,7 @@ function App() {
     useState<CollectionDialogState>(null);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [saveDialogTabId, setSaveDialogTabId] = useState<string | null>(null);
+  const [passwordConnection, setPasswordConnection] = useState<ConnectionProfile | null>(null);
   const [tableDesigner, setTableDesigner] = useState<{
     connectionId: string;
     schema: string;
@@ -964,6 +966,7 @@ function App() {
                 onEdit={(connection) =>
                   setConnectionDialog({ mode: 'edit', connection })
                 }
+                onChangePassword={setPasswordConnection}
                 onDelete={(connection) => void handleConnectionDelete(connection)}
                 onTest={(connectionId) => {
                   void connections
@@ -1282,6 +1285,13 @@ function App() {
             updateSettings(next);
             setSettingsOpen(false);
           }}
+        />
+      )}
+
+      {passwordConnection && (
+        <ChangePasswordDialog
+          connection={passwordConnection}
+          onClose={() => setPasswordConnection(null)}
         />
       )}
 

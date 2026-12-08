@@ -1,7 +1,7 @@
 
 import { createClient } from '@clickhouse/client';
 import type { ClickHouseClient } from '@clickhouse/client';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 import { ConnectionProfile } from '../connections/connections.service';
 import {
@@ -23,6 +23,7 @@ import {
 } from './database-driver.interface';
 import type { ActivityAction, ActivitySnapshot, ResultSet } from '@tukaka/contracts';
 import { CLICKHOUSE_ACTIVITY_SQL, clickhouseActivity } from './activity';
+import { describeClickHousePasswordError, PasswordChangeError } from './password-change';
 import { readSet, withResultSets, writeSet } from './result-sets';
 import { PoolRegistry } from './pool-registry';
 import { clickhouseDialect } from './sql-dialects';
@@ -103,6 +104,26 @@ export class ClickHouseDriver implements DatabaseDriver {
       password,
       async () => this.createClient(connection, password, database),
     );
+  }
+
+  async changePassword(connection: ConnectionProfile, currentPassword: string, newPassword: string): Promise<void> {
+    const user = connection.username ?? 'default';
+    // A separate client with the typed password; the first query verifies it.
+    const client = this.createClient(connection, currentPassword, connection.database || 'default');
+
+    try {
+      const result = await client.query({ query: 'SELECT currentUser() AS user', format: 'JSONEachRow' });
+      const [row] = await result.json<{ user: string }>();
+      // Only the SHA-256 hash is sent, so the password does not appear in the query log.
+      const hash = createHash('sha256').update(newPassword).digest('hex');
+      await client.command({
+        query: `ALTER USER ${this.dialect.quoteIdentifier(row?.user || user)} IDENTIFIED WITH sha256_hash BY '${hash}'`,
+      });
+    } catch (error) {
+      throw new PasswordChangeError(describeClickHousePasswordError(error, user));
+    } finally {
+      await client.close().catch(() => undefined);
+    }
   }
 
   private createClient(

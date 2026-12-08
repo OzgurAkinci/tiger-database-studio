@@ -15,6 +15,7 @@ import type {
   RoutineDefinitionResponse,
   RoutinesResponse,
   SetCredentialPayload,
+  ChangePasswordPayload,
   TableDetailsResponse,
   DatabaseRoutine,
   DatabaseSchemaObject,
@@ -64,6 +65,13 @@ export const connectionsApi = {
 
   setCredential: (id: string, payload: SetCredentialPayload) =>
     request<ApiMessage>(`/connections/${id}/credential`, {
+      method: 'POST',
+      ...jsonBody(payload),
+    }),
+
+  /** Changes the database user's password on the server and saves it for the connection. */
+  changePassword: (id: string, payload: ChangePasswordPayload) =>
+    request<ApiMessage>(`/connections/${id}/change-password`, {
       method: 'POST',
       ...jsonBody(payload),
     }),

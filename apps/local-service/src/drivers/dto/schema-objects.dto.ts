@@ -78,3 +78,16 @@ export class ObjectDefinitionDto {
   @MaxLength(255)
   table?: string;
 }
+
+export class ChangePasswordDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(1024)
+  currentPassword!: string;
+
+  /** Databases have their own limits (e.g. 128 on SQL Server); the server reports them. */
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(1024)
+  newPassword!: string;
+}

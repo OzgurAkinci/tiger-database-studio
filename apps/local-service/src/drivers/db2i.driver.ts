@@ -22,6 +22,7 @@ import {
 } from './database-driver.interface';
 import type { ResultSet } from '@tukaka/contracts';
 import { buildIndexDdl, buildSequenceDdl, buildTableDdl } from './ddl-builders';
+import { describeIbmiPasswordError, PasswordChangeError } from './password-change';
 import { withResultSets, writeSet } from './result-sets';
 import { JdbcBridge, type JdbcQueryResult } from './jdbc/jdbc-bridge';
 import { PoolRegistry } from './pool-registry';
@@ -195,6 +196,27 @@ export class Db2iDriver implements DatabaseDriver {
     const handle = await this.getHandle(connection, password);
     const result = await this.bridge.query({ handle, sql, params, maxRows, timeoutSeconds: 60 });
     return alignAliasKeys<T>(sql, result.rows);
+  }
+
+  /**
+   * Changes the user profile password through the IBM i sign-on server
+   * (jt400 AS400.changePassword), which verifies the current password and
+   * also works when it has expired.
+   */
+  async changePassword(connection: ConnectionProfile, currentPassword: string, newPassword: string): Promise<void> {
+    const user = connection.username ?? '';
+    try {
+      await this.bridge.request('changePassword', {
+        host: connection.host,
+        user,
+        currentPassword,
+        newPassword,
+        secure: ['require', 'verify-ca', 'verify-full'].includes(connection.ssl_mode),
+        ...(this.custom && { jars: this.custom.jars }),
+      });
+    } catch (error) {
+      throw new PasswordChangeError(describeIbmiPasswordError(error, user));
+    }
   }
 
   async testConnection(connection: ConnectionProfile, password: string | null): Promise<void> {

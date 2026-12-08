@@ -42,6 +42,7 @@ import {
 } from './database-driver.interface';
 import { readSet, withResultSets, writeSet } from './result-sets';
 import { buildIndexDdl } from './ddl-builders';
+import { describeMySqlPasswordError, PasswordChangeError } from './password-change';
 import { mysqlDialect } from './sql-dialects';
 import {
   isBlankSql,
@@ -253,6 +254,41 @@ export class MySqlDriver implements DatabaseDriver {
       return rows as ActivityRow[];
     } finally {
       poolConnection.release();
+    }
+  }
+
+  async changePassword(connection: ConnectionProfile, currentPassword: string, newPassword: string): Promise<void> {
+    const user = connection.username ?? '';
+    let pool: Pool | null = null;
+
+    try {
+      // A separate pool with the typed password, which also verifies it.
+      pool = await this.createPool(connection, currentPassword);
+
+      const [rows] = await pool.query('SELECT VERSION() AS version');
+      const version = String((rows as Array<{ version: string }>)[0]?.version ?? '');
+      const [major = 0, minor = 0, patch = 0] = (/(\d+)\.(\d+)\.(\d+)/.exec(version) ?? [])
+        .slice(1)
+        .map(Number);
+      const atLeast = (a: number, b: number, c: number) =>
+        major !== a ? major > a : minor !== b ? minor > b : patch >= c;
+
+      // The values are escaped by the client; the server masks passwords of
+      // ALTER USER in its logs. REPLACE (MySQL 8.0.13+) makes the server
+      // verify the current password as well, as password_require_current asks.
+      if (/mariadb/i.test(version)) {
+        await pool.query('ALTER USER CURRENT_USER() IDENTIFIED BY ?', [newPassword]);
+      } else if (atLeast(8, 0, 13)) {
+        await pool.query('ALTER USER USER() IDENTIFIED BY ? REPLACE ?', [newPassword, currentPassword]);
+      } else if (atLeast(5, 7, 6)) {
+        await pool.query('ALTER USER USER() IDENTIFIED BY ?', [newPassword]);
+      } else {
+        await pool.query('SET PASSWORD = PASSWORD(?)', [newPassword]);
+      }
+    } catch (error) {
+      throw new PasswordChangeError(describeMySqlPasswordError(error, user));
+    } finally {
+      await pool?.end().catch(() => undefined);
     }
   }
 
