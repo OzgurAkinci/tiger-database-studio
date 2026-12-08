@@ -19,6 +19,7 @@ import type {
   CompletionMetadata,
   ConnectionProfile,
   DatabaseSchema,
+  TableFilter,
 } from '@tukaka/contracts';
 
 import { isDirty, type QueryTab } from '../hooks/useWorkspaceTabs';
@@ -54,6 +55,8 @@ interface QueryTabViewProps {
   onCursorChange: (position: CursorPosition) => void;
   /** Opens a Ctrl/Cmd+clicked table name in a table tab. */
   onOpenTable: (reference: TableReference) => Promise<string | null>;
+  /** Opens records linked by a foreign key (from a result row) in a filtered table tab. */
+  onOpenRelated: (schema: string, table: string, filters: TableFilter[]) => void;
   /** Connection selection (App asks first if a transaction is open). */
   onConnectionChange: (connectionId: string | null) => void;
   /** Switches between auto-commit and manual commit. */
@@ -84,6 +87,7 @@ export default function QueryTabView({
   onSave,
   onCursorChange,
   onOpenTable,
+  onOpenRelated,
   onConnectionChange,
   onManualCommitChange,
   onCommit,
@@ -582,6 +586,7 @@ export default function QueryTabView({
                       }
                       searchTarget={searchSlot}
                       onRowsChange={(rows) => result && onChange({ result: { ...result, rows } })}
+                      onOpenRelated={onOpenRelated}
                     />
                   )}
                 </div>

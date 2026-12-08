@@ -9,6 +9,7 @@ import type {
 
 import { connectionsApi } from '../api/connections';
 import { errorMessage } from '../api/client';
+import { useForeignKeyNavigation, type OpenRelated } from '../hooks/useForeignKeyNavigation';
 import { useAppSettings } from '../hooks/useSettings';
 import { useRowEditing } from '../hooks/useRowEditing';
 import { databases } from '../lib/databases';
@@ -37,6 +38,8 @@ interface EditableQueryResultProps {
   searchTarget: HTMLElement | null;
   /** Receives the saved rows to write back into the result. */
   onRowsChange: (rows: Row[]) => void;
+  /** Opens records linked by a foreign key in a filtered table tab. */
+  onOpenRelated?: OpenRelated;
 }
 
 /** Saved rows are re-read from the database up to this count. */
@@ -106,6 +109,7 @@ export default function EditableQueryResult({
   blockedReason,
   searchTarget,
   onRowsChange,
+  onOpenRelated,
 }: EditableQueryResultProps) {
   const settings = useAppSettings();
   const safety = connectionSafety(connection);
@@ -172,6 +176,21 @@ export default function EditableQueryResult({
     primaryKey: editable?.keyColumns ?? [],
     canUpdate: canEdit,
     canInsert: false,
+  });
+
+  // Foreign key navigation: only columns selected as-is carry the table's values.
+  const foreignKeys = useForeignKeyNavigation({
+    connectionId,
+    schema: target?.schema ?? null,
+    table: select ? (target?.table ?? null) : null,
+    rows: canEdit ? editing.displayRows : rows,
+    onOpenRelated,
+    isTableColumn: (column) => {
+      if (!select) return false;
+      const lower = column.toLowerCase();
+      if (select.derived.some((name) => name.toLowerCase() === lower)) return false;
+      return select.star || select.plain.some((name) => name.toLowerCase() === lower);
+    },
   });
 
   const isWritable = (column: string) =>
@@ -314,6 +333,7 @@ export default function EditableQueryResult({
           tableName={tableName}
           databaseType={connection?.type ?? null}
           {...(editable && { primaryKey: editable.keyColumns })}
+          {...foreignKeys}
           {...(canEdit && {
             isCellChanged: editing.isCellChanged,
             editingCell: editing.editingCell,

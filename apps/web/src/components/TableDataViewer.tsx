@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -21,15 +21,13 @@ import type {
   FilterOperator,
   TableDataResponse,
   TableFilter,
-  TableRelationsResponse,
   TableSort,
 } from '@tukaka/contracts';
 
 import { errorMessage } from '../api/client';
 import { connectionsApi } from '../api/connections';
+import { useForeignKeyNavigation } from '../hooks/useForeignKeyNavigation';
 import { useRowEditing } from '../hooks/useRowEditing';
-import { filterSummary, keyOfColumn, keysByColumn, referencedFilters, referencingFilters } from '../lib/foreignKeys';
-import type { MenuEntry } from '../lib/menu';
 import CellEditor from './CellEditor';
 import ExportAllDialog from './ExportAllDialog';
 import ExportMenu from './ExportMenu';
@@ -99,27 +97,6 @@ export default function TableDataViewer({
     (initialFilters ?? []).map((filter, index) => ({ ...filter, key: -(index + 1) })),
   );
   const [showFilters, setShowFilters] = useState(() => Boolean(initialFilters?.length));
-
-  // Foreign key relationships (for navigating to linked records).
-  const [relations, setRelations] = useState<TableRelationsResponse | null>(null);
-  // Depends on whether navigation is available, not on the callback identity:
-  // parents pass a new function on every render, which would refetch each time.
-  const navigable = Boolean(onOpenRelated);
-  useEffect(() => {
-    if (!navigable) return;
-    let cancelled = false;
-    connectionsApi.getTableRelations(connectionId, schema, table).then(
-      (response) => {
-        if (!cancelled) setRelations(response);
-      },
-      // Without relationships, continue without navigation.
-      () => undefined,
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [connectionId, schema, table, navigable]);
-  const columnKeys = useMemo(() => keysByColumn(relations?.outgoing ?? []), [relations]);
 
   const [reloadToken, setReloadToken] = useState(0);
   // Result of the last completed request; old data stays visible while loading.
@@ -292,64 +269,14 @@ export default function TableDataViewer({
   const rows = data?.rows ?? [];
   const gridRows = canEdit ? editing.displayRows : rows;
 
-  // --- Foreign key navigation -------------------------------------------------
-  const cellLink = (rowIndex: number, column: string): string | null => {
-    const key = keyOfColumn(columnKeys, column);
-    const row = gridRows[rowIndex];
-    if (!key || !row) return null;
-    const target = referencedFilters(key, row);
-    return target ? `Open ${key.referencedTable} where ${filterSummary(target)}` : null;
-  };
+  const foreignKeys = useForeignKeyNavigation({
+    connectionId,
+    schema,
+    table,
+    rows: gridRows,
+    onOpenRelated,
+  });
 
-  const openReferenced = (rowIndex: number, column: string) => {
-    const key = keyOfColumn(columnKeys, column);
-    const row = gridRows[rowIndex];
-    const target = key && row ? referencedFilters(key, row) : null;
-    if (key && target) onOpenRelated?.(key.referencedSchema, key.referencedTable, target);
-  };
-
-  const rowMenu = (rowIndex: number, column: string): MenuEntry[] => {
-    const row = gridRows[rowIndex];
-    if (!row || !relations || !onOpenRelated) return [];
-    const items: MenuEntry[] = [];
-
-    const outgoing = relations.outgoing
-      .map((key) => ({ key, target: referencedFilters(key, row) }))
-      .filter((item) => item.target !== null);
-    const cellKey = keyOfColumn(columnKeys, column);
-    const cellTarget = outgoing.find((item) => item.key === cellKey);
-    if (cellTarget) {
-      items.push({
-        label: `Open Referenced Row (${cellTarget.key.referencedTable})`,
-        onSelect: () => onOpenRelated(cellTarget.key.referencedSchema, cellTarget.key.referencedTable, cellTarget.target!),
-      });
-    }
-    if (outgoing.length > (cellTarget ? 1 : 0)) {
-      items.push({
-        label: 'Referenced Rows',
-        onSelect: () => undefined,
-        submenu: outgoing.map(({ key, target }) => ({
-          label: `${key.referencedTable} (${key.columns.join(', ')})`,
-          onSelect: () => onOpenRelated(key.referencedSchema, key.referencedTable, target!),
-        })),
-      });
-    }
-
-    const incoming = relations.incoming
-      .map((key) => ({ key, target: referencingFilters(key, row) }))
-      .filter((item) => item.target !== null);
-    if (incoming.length) {
-      items.push({
-        label: 'Referencing Rows',
-        onSelect: () => undefined,
-        submenu: incoming.map(({ key, target }) => ({
-          label: `${key.table} (${key.columns.join(', ')})`,
-          onSelect: () => onOpenRelated(key.schema, key.table, target!),
-        })),
-      });
-    }
-    return items;
-  };
   const page = Math.floor(offset / pageSize) + 1;
   const pageCount = total !== null ? Math.max(1, Math.ceil(total / pageSize)) : null;
   const canPrevious = offset > 0;
@@ -612,11 +539,7 @@ export default function TableDataViewer({
             <ResultGrid
               columns={data.columns}
               rows={gridRows}
-              {...(onOpenRelated && {
-                cellLink,
-                onCellLink: openReferenced,
-                rowMenu,
-              })}
+              {...foreignKeys}
               startIndex={offset + 1}
               sort={sort}
               onSortChange={(next) =>

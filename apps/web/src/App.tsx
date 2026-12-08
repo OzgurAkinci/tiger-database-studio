@@ -1093,6 +1093,11 @@ function App() {
                       if (tab.id === workspace.activeTabId) setCursorPosition(position);
                     }}
                     onOpenTable={(reference) => openTableFromEditor(tab, reference)}
+                    onOpenRelated={(schema, table, filters) => {
+                      if (tab.connectionId) {
+                        workspace.openTableTab(tab.connectionId, schema, table, 'table', 'data', filters);
+                      }
+                    }}
                     onConnectionChange={(connectionId) => {
                       void settlePendingTransaction(tab.id, 'changing the connection').then(
                         (proceed) => {
