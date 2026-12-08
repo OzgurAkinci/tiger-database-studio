@@ -121,6 +121,7 @@ describe('IBM i (Db2 for i) support', () => {
         [
           { NAME: 'ORDER_SEQ', TYPE: 'sequence', TABLE: null },
           { NAME: 'ORDERS_TRG', TYPE: 'trigger', TABLE: 'ORDERS' },
+          { NAME: 'ORDERS_IX', TYPE: 'index', TABLE: 'ORDERS' },
           { NAME: 'ORD', TYPE: 'synonym', TABLE: 'APPLIB.ORDERS' },
         ],
       ),
@@ -140,7 +141,15 @@ describe('IBM i (Db2 for i) support', () => {
     expect(await driver.getSchemaObjects(profile(), 'secret', 'APPLIB')).toEqual([
       { name: 'ORDER_SEQ', schema: 'APPLIB', type: 'sequence', table: null },
       { name: 'ORDERS_TRG', schema: 'APPLIB', type: 'trigger', table: 'ORDERS' },
+      { name: 'ORDERS_IX', schema: 'APPLIB', type: 'index', table: 'ORDERS' },
       { name: 'ORD', schema: 'APPLIB', type: 'synonym', table: 'APPLIB.ORDERS' },
+    ]);
+    expect(queries.length).toBe(2);
+    expect(calls.filter((call) => call.op === 'query')[2].payload.params).toEqual([
+      'APPLIB',
+      'APPLIB',
+      'APPLIB',
+      'APPLIB',
     ]);
   });
 

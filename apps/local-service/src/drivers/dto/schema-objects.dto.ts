@@ -69,10 +69,10 @@ export class ObjectDefinitionDto {
   @MaxLength(255)
   name!: string;
 
-  @IsIn(['sequence', 'trigger', 'synonym'])
-  type!: 'sequence' | 'trigger' | 'synonym';
+  @IsIn(['index', 'sequence', 'trigger', 'synonym'])
+  type!: 'index' | 'sequence' | 'trigger' | 'synonym';
 
-  /** Table of a trigger (trigger names are unique per table in some databases). */
+  /** Table of an index or trigger (their names are unique per table in some databases). */
   @IsOptional()
   @IsString()
   @MaxLength(255)

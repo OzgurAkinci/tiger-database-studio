@@ -41,6 +41,7 @@ import {
   groupCompletionRows,
 } from './database-driver.interface';
 import { readSet, withResultSets, writeSet } from './result-sets';
+import { buildIndexDdl } from './ddl-builders';
 import { mysqlDialect } from './sql-dialects';
 import {
   isBlankSql,
@@ -942,20 +943,21 @@ export class MySqlDriver implements DatabaseDriver {
     return this.withConnection(connection, password, async (poolConnection) => {
       const [rows] = await poolConnection.execute(
         `
-          SELECT TRIGGER_NAME AS name, EVENT_OBJECT_TABLE AS tableName
+          SELECT TRIGGER_NAME AS name, 'trigger' AS type, EVENT_OBJECT_TABLE AS tableName
           FROM information_schema.TRIGGERS
           WHERE TRIGGER_SCHEMA = ?
-          ORDER BY TRIGGER_NAME
+          UNION ALL
+          SELECT DISTINCT INDEX_NAME, 'index', TABLE_NAME
+          FROM information_schema.STATISTICS
+          WHERE TABLE_SCHEMA = ?
+          ORDER BY 2, 1, 3
         `,
-        [schema],
+        [schema, schema],
       );
 
-      return (rows as Array<{ name: string; tableName: string }>).map((row) => ({
-        name: row.name,
-        schema,
-        type: 'trigger' as const,
-        table: row.tableName,
-      }));
+      return (rows as Array<{ name: string; type: DatabaseSchemaObject['type']; tableName: string }>).map(
+        (row) => ({ name: row.name, schema, type: row.type, table: row.tableName }),
+      );
     });
   }
 
@@ -965,6 +967,13 @@ export class MySqlDriver implements DatabaseDriver {
     schema: string,
     object: Pick<DatabaseSchemaObject, 'name' | 'type' | 'table'>,
   ): Promise<string> {
+    if (object.type === 'index') {
+      const index = (await this.getIndexes(connection, password, schema, object.table ?? '')).find(
+        (item) => item.name === object.name,
+      );
+      if (!index || !object.table) throw new Error(`Index ${object.name} not found.`);
+      return buildIndexDdl(this.dialect, schema, object.table, index);
+    }
     if (object.type !== 'trigger') throw new Error(`MySQL has no ${object.type} objects.`);
 
     return this.withConnection(connection, password, async (poolConnection) => {

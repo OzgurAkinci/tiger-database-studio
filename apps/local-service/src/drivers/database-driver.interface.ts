@@ -262,7 +262,7 @@ export interface DatabaseDriver {
   ): Promise<string>;
 
   /**
-   * Sequences, triggers and synonyms of the schema. Not defined for databases
+   * Indexes, sequences, triggers and synonyms of the schema. Not defined for databases
    * without such objects.
    */
   getSchemaObjects?(
@@ -271,7 +271,7 @@ export interface DatabaseDriver {
     schema: string,
   ): Promise<DatabaseSchemaObject[]>;
 
-  /** CREATE statement of a sequence, trigger or synonym. */
+  /** CREATE statement of an index, sequence, trigger or synonym. */
   getObjectDefinition?(
     connection: ConnectionProfile,
     password: string | null,

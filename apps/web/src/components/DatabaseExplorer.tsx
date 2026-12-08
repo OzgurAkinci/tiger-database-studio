@@ -10,6 +10,7 @@ import {
   Folder,
   FolderOpen,
   FolderTree,
+  Key,
   Loader2,
   Lock,
   Network,
@@ -86,15 +87,50 @@ export interface DatabaseExplorerProps {
   onNewCollectionFor?: (connectionId: string) => void;
 }
 
-const OBJECT_ICONS = { sequence: ArrowUpDown, trigger: Zap, synonym: ExternalLink };
+const OBJECT_ICONS = { index: Key, sequence: ArrowUpDown, trigger: Zap, synonym: ExternalLink };
 const OBJECT_COLORS = {
+  index: 'text-teal-400',
   sequence: 'text-amber-400',
   trigger: 'text-orange-400',
   synonym: 'text-cyan-400',
 };
 
-/** IBM i and Db2 call synonyms aliases. */
-const synonymLabel = (type: DatabaseType) => (type === 'db2i' ? 'Aliases' : 'Synonyms');
+type SchemaFolder =
+  | 'tables'
+  | 'views'
+  | 'indexes'
+  | 'functions'
+  | 'procedures'
+  | 'sequences'
+  | 'triggers'
+  | 'synonyms';
+
+/** Folders under a schema for each database, in display order. */
+const SCHEMA_FOLDERS: Partial<Record<DatabaseType, SchemaFolder[]>> = {
+  postgresql: ['tables', 'views', 'indexes', 'functions', 'procedures', 'sequences', 'triggers'],
+  mysql: ['tables', 'views', 'indexes', 'functions', 'procedures', 'triggers'],
+  mariadb: ['tables', 'views', 'indexes', 'functions', 'procedures', 'triggers'],
+  mssql: ['tables', 'views', 'indexes', 'functions', 'procedures', 'sequences', 'triggers', 'synonyms'],
+  oracle: ['tables', 'views', 'indexes', 'functions', 'procedures', 'sequences', 'triggers', 'synonyms'],
+  db2i: ['tables', 'views', 'indexes', 'functions', 'procedures', 'sequences', 'triggers', 'synonyms'],
+  sqlite: ['tables', 'views', 'indexes', 'triggers'],
+  clickhouse: ['tables', 'views'],
+};
+const schemaFolders = (type: DatabaseType) => SCHEMA_FOLDERS[type] ?? ['tables', 'views'];
+
+const FOLDER_LABELS: Record<SchemaFolder, string> = {
+  tables: 'Tables',
+  views: 'Views',
+  indexes: 'Indexes',
+  functions: 'Functions',
+  procedures: 'Procedures',
+  sequences: 'Sequences',
+  triggers: 'Triggers',
+  synonyms: 'Synonyms',
+};
+/** IBM i calls synonyms aliases. */
+const folderLabel = (folder: SchemaFolder, type: DatabaseType) =>
+  folder === 'synonyms' && type === 'db2i' ? 'Aliases' : FOLDER_LABELS[folder];
 
 const iconButton =
   'p-1.5 rounded text-gray-600 opacity-0 group-hover:opacity-100 focus:opacity-100 transition';
@@ -514,17 +550,6 @@ export default function DatabaseExplorer({
                             </div>
                           )}
 
-                          {!explorer.loading[key] &&
-                            !explorer.errors[key] &&
-                            tables &&
-                            tables.length === 0 &&
-                            !routines?.length &&
-                            !objects?.length && (
-                              <p className="px-2 py-2 text-[10px] text-gray-600">
-                                No objects
-                              </p>
-                            )}
-
                           {tables &&
                             (() => {
                               const renderTable = (table: DatabaseTable) => {
@@ -631,44 +656,61 @@ export default function DatabaseExplorer({
                               };
 
                               const ofType = (type: DatabaseSchemaObject['type']) =>
-                                (objects ?? []).filter((object) => object.type === type);
-                              const folders: Array<{ id: string; label: string; items: ReactNode[] }> = [
-                                { id: 'tables', label: 'Tables', items: tables.filter((table) => table.type === 'table').map(renderTable) },
-                                { id: 'views', label: 'Views', items: tables.filter((table) => table.type === 'view').map(renderTable) },
-                                { id: 'functions', label: 'Functions', items: (routines ?? []).filter((routine) => routine.type === 'function').map(renderRoutine) },
-                                { id: 'procedures', label: 'Procedures', items: (routines ?? []).filter((routine) => routine.type === 'procedure').map(renderRoutine) },
-                                { id: 'sequences', label: 'Sequences', items: ofType('sequence').map(renderObject) },
-                                { id: 'triggers', label: 'Triggers', items: ofType('trigger').map(renderObject) },
-                                { id: 'synonyms', label: synonymLabel(connection.type), items: ofType('synonym').map(renderObject) },
-                              ];
+                                objects?.filter((object) => object.type === type).map(renderObject) ?? null;
+                              const ofRoutine = (type: DatabaseRoutine['type']) =>
+                                routines?.filter((routine) => routine.type === type).map(renderRoutine) ?? null;
+                              const routineError = explorer.errors[`${key}::routines`];
+                              const objectError = explorer.errors[`${key}::objects`];
+                              const contents: Record<SchemaFolder, { items: ReactNode[] | null; error?: string }> = {
+                                tables: { items: tables.filter((table) => table.type === 'table').map(renderTable) },
+                                views: { items: tables.filter((table) => table.type === 'view').map(renderTable) },
+                                indexes: { items: ofType('index'), error: objectError },
+                                functions: { items: ofRoutine('function'), error: routineError },
+                                procedures: { items: ofRoutine('procedure'), error: routineError },
+                                sequences: { items: ofType('sequence'), error: objectError },
+                                triggers: { items: ofType('trigger'), error: objectError },
+                                synonyms: { items: ofType('synonym'), error: objectError },
+                              };
 
-                              return folders
-                                .filter((folder) => folder.items.length > 0)
-                                .map((folder) => {
-                                  const folderKey = `${key}::${folder.id}`;
-                                  const open = (folder.id === 'tables') !== toggledFolders.has(folderKey);
-                                  return (
-                                    <div key={folderKey}>
-                                      <button
-                                        type="button"
-                                        onClick={() => toggleFolder(folderKey)}
-                                        className="w-full flex items-center gap-1.5 px-2 py-1 rounded text-left text-gray-500 hover:text-gray-200 hover:bg-white/5"
-                                      >
-                                        {open ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
-                                        {open ? (
-                                          <FolderOpen size={12} className="text-gray-500" />
-                                        ) : (
-                                          <Folder size={12} className="text-gray-500" />
-                                        )}
-                                        <span className="text-[11px]">{folder.label}</span>
-                                        <span className="ml-auto text-[9px] text-gray-600">{folder.items.length}</span>
-                                      </button>
-                                      {open && (
-                                        <div className="ml-3 pl-1 border-l border-(--c-303541)">{folder.items}</div>
+                              // Like other database tools, every folder the database supports is shown, even when empty.
+                              return schemaFolders(connection.type).map((folder) => {
+                                const { items, error } = contents[folder];
+                                const folderKey = `${key}::${folder}`;
+                                const open = (folder === 'tables') !== toggledFolders.has(folderKey);
+                                return (
+                                  <div key={folderKey}>
+                                    <button
+                                      type="button"
+                                      onClick={() => toggleFolder(folderKey)}
+                                      className="w-full flex items-center gap-1.5 px-2 py-1 rounded text-left text-gray-500 hover:text-gray-200 hover:bg-white/5"
+                                    >
+                                      {open ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
+                                      {open ? (
+                                        <FolderOpen size={12} className="text-gray-500" />
+                                      ) : (
+                                        <Folder size={12} className="text-gray-500" />
                                       )}
-                                    </div>
-                                  );
-                                });
+                                      <span className="text-[11px]">{folderLabel(folder, connection.type)}</span>
+                                      <span className="ml-auto text-[9px] text-gray-600">
+                                        {error ? '!' : (items?.length ?? '…')}
+                                      </span>
+                                    </button>
+                                    {open && (
+                                      <div className="ml-3 pl-1 border-l border-(--c-303541)">
+                                        {error ? (
+                                          <p className="px-2 py-1 text-[10px] text-red-400 break-words">{error}</p>
+                                        ) : items === null ? (
+                                          <p className="px-2 py-1 text-[10px] text-gray-600">Loading…</p>
+                                        ) : items.length === 0 ? (
+                                          <p className="px-2 py-1 text-[10px] text-gray-600">Empty</p>
+                                        ) : (
+                                          items
+                                        )}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              });
                             })()}
                         </div>
                       )}

@@ -78,35 +78,39 @@ export function useExplorer() {
     [tables],
   );
 
-  /** Function/procedure list; stays empty on error (permissions etc.). */
+  /** Function/procedure list; on error (permissions etc.) it is empty and the error is kept under `<key>::routines`. */
   const loadRoutines = useCallback(
     async (connectionId: string, schema: string, force = false) => {
       const key = schemaKey(connectionId, schema);
 
       if (!force && routines[key]) return;
 
+      setErrorFor(`${key}::routines`, '');
       try {
         const response = await connectionsApi.getRoutines(connectionId, schema);
         setRoutines((previous) => ({ ...previous, [key]: response.routines }));
-      } catch {
+      } catch (error) {
         setRoutines((previous) => ({ ...previous, [key]: [] }));
+        setErrorFor(`${key}::routines`, errorMessage(error, 'Functions and procedures could not be loaded.'));
       }
     },
     [routines],
   );
 
-  /** Sequences, triggers and synonyms; stays empty on error (permissions etc.). */
+  /** Indexes, sequences, triggers and synonyms; on error the list is empty and the error is kept under `<key>::objects`. */
   const loadObjects = useCallback(
     async (connectionId: string, schema: string, force = false) => {
       const key = schemaKey(connectionId, schema);
 
       if (!force && objects[key]) return;
 
+      setErrorFor(`${key}::objects`, '');
       try {
         const response = await connectionsApi.getSchemaObjects(connectionId, schema);
         setObjects((previous) => ({ ...previous, [key]: response.objects }));
-      } catch {
+      } catch (error) {
         setObjects((previous) => ({ ...previous, [key]: [] }));
+        setErrorFor(`${key}::objects`, errorMessage(error, 'Schema objects could not be loaded.'));
       }
     },
     [objects],

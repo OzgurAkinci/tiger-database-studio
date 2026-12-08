@@ -165,7 +165,7 @@ export class SchemaObjectsService {
     }));
   }
 
-  /** Sequences, triggers and synonyms; empty for databases without them. */
+  /** Indexes, sequences, triggers and synonyms; empty for databases without them. */
   async getSchemaObjects(connectionId: string, schema: string): Promise<SchemaObjectsResponse> {
     const { connection, password, driver } = await this.contextService.resolve(connectionId);
 

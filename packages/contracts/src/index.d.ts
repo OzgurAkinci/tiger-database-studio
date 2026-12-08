@@ -590,13 +590,13 @@ export interface RoutineDefinitionResponse {
 }
 
 /** Schema objects listed in the explorer besides tables, views and routines. */
-export type SchemaObjectType = 'sequence' | 'trigger' | 'synonym';
+export type SchemaObjectType = 'index' | 'sequence' | 'trigger' | 'synonym';
 
 export interface DatabaseSchemaObject {
   name: string;
   schema: string;
   type: SchemaObjectType;
-  /** Table the object belongs to (triggers) or points to (synonyms); null otherwise. */
+  /** Table the object belongs to (indexes, triggers) or points to (synonyms); null otherwise. */
   table: string | null;
 }
 

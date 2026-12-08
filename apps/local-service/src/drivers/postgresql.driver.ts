@@ -907,7 +907,7 @@ export class PostgreSqlDriver implements DatabaseDriver {
     schema: string,
   ): Promise<DatabaseSchemaObject[]> {
     return this.withClient(connection, password, async (client) => {
-      const result = await client.query<{ name: string; type: 'sequence' | 'trigger'; table: string | null }>(
+      const result = await client.query<{ name: string; type: DatabaseSchemaObject['type']; table: string | null }>(
         `
           SELECT c.relname AS name, 'sequence' AS type, NULL AS "table"
           FROM pg_class c
@@ -919,6 +919,8 @@ export class PostgreSqlDriver implements DatabaseDriver {
           JOIN pg_class c ON c.oid = t.tgrelid
           JOIN pg_namespace n ON n.oid = c.relnamespace
           WHERE n.nspname = $1 AND NOT t.tgisinternal
+          UNION ALL
+          SELECT indexname, 'index', tablename FROM pg_indexes WHERE schemaname = $1
           ORDER BY 2, 1, 3
         `,
         [schema],
@@ -967,6 +969,16 @@ export class PostgreSqlDriver implements DatabaseDriver {
           cache: row.cache,
           cycle: row.cycle,
         });
+      }
+
+      if (object.type === 'index') {
+        const result = await client.query<{ definition: string }>(
+          'SELECT indexdef AS definition FROM pg_indexes WHERE schemaname = $1 AND indexname = $2',
+          [schema, object.name],
+        );
+        const definition = result.rows[0]?.definition;
+        if (!definition) throw new Error(`Index ${schema}.${object.name} not found.`);
+        return `${definition};`;
       }
 
       if (object.type === 'trigger') {

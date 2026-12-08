@@ -27,7 +27,7 @@ import {
   QueryResult,
   SchemaColumnRow,
 } from './database-driver.interface';
-import { buildSequenceDdl } from './ddl-builders';
+import { buildIndexDdl, buildSequenceDdl } from './ddl-builders';
 import { readSet, withResultSets } from './result-sets';
 import { PoolRegistry } from './pool-registry';
 import { mssqlDialect } from './sql-dialects';
@@ -818,6 +818,12 @@ export class MssqlDriver implements DatabaseDriver {
         JOIN sys.schemas s ON s.schema_id = o.schema_id
         LEFT JOIN sys.synonyms sn ON sn.object_id = o.object_id
         WHERE s.name = @p1 AND o.type IN ('SO', 'SN', 'TR') AND o.is_ms_shipped = 0
+        UNION ALL
+        SELECT i.name, 'index', t.name
+        FROM sys.indexes i
+        JOIN sys.tables t ON t.object_id = i.object_id
+        JOIN sys.schemas s ON s.schema_id = t.schema_id
+        WHERE s.name = @p1 AND i.name IS NOT NULL AND t.is_ms_shipped = 0
         ORDER BY 2, 1
       `,
       [schema],
@@ -874,6 +880,14 @@ export class MssqlDriver implements DatabaseDriver {
         // 1 renders NO CACHE; NULL cache_size on a cached sequence means the default size.
         cache: row.cached ? row.cache : 1,
       });
+    }
+
+    if (object.type === 'index') {
+      const index = object.table
+        ? (await this.getIndexes(connection, password, schema, object.table)).find((item) => item.name === object.name)
+        : undefined;
+      if (!index || !object.table) throw new Error(`Index ${object.name} not found.`);
+      return buildIndexDdl(this.dialect, schema, object.table, index);
     }
 
     if (object.type === 'synonym') {

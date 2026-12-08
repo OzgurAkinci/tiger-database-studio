@@ -88,3 +88,20 @@ export function buildTableDdl(
 
   return [`CREATE TABLE ${tableRef} (\n${lines.join(',\n')}\n);`, ...indexes].join('\n\n');
 }
+
+/** CREATE INDEX for an index read from the catalog (where no generator exists). */
+export function buildIndexDdl(
+  dialect: SqlDialect,
+  schema: string,
+  table: string,
+  index: DatabaseIndex,
+): string {
+  const quote = dialect.quoteIdentifier;
+  const tableRef = `${quote(schema)}.${quote(table)}`;
+  const columns = index.columns.map(quote).join(', ');
+
+  if (index.primary) {
+    return `ALTER TABLE ${tableRef} ADD CONSTRAINT ${quote(index.name)} PRIMARY KEY (${columns});`;
+  }
+  return `CREATE ${index.unique ? 'UNIQUE ' : ''}INDEX ${quote(index.name)} ON ${tableRef} (${columns});`;
+}

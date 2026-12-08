@@ -21,7 +21,7 @@ import {
   SchemaColumnRow,
 } from './database-driver.interface';
 import type { ResultSet } from '@tukaka/contracts';
-import { buildSequenceDdl, buildTableDdl } from './ddl-builders';
+import { buildIndexDdl, buildSequenceDdl, buildTableDdl } from './ddl-builders';
 import { withResultSets, writeSet } from './result-sets';
 import { JdbcBridge, type JdbcQueryResult } from './jdbc/jdbc-bridge';
 import { PoolRegistry } from './pool-registry';
@@ -685,10 +685,12 @@ export class Db2iDriver implements DatabaseDriver {
        UNION ALL
        SELECT TRIGGER_NAME, 'trigger', EVENT_OBJECT_TABLE FROM QSYS2.SYSTRIGGERS WHERE TRIGGER_SCHEMA = ?
        UNION ALL
+       SELECT INDEX_NAME, 'index', TABLE_NAME FROM QSYS2.SYSINDEXES WHERE INDEX_SCHEMA = ?
+       UNION ALL
        SELECT TABLE_NAME, 'synonym', BASE_TABLE_SCHEMA CONCAT '.' CONCAT BASE_TABLE_NAME
        FROM QSYS2.SYSTABLES WHERE TABLE_SCHEMA = ? AND TABLE_TYPE = 'A'
        ORDER BY 2, 1`,
-      [schema, schema, schema],
+      [schema, schema, schema, schema],
     );
 
     return rows.map((row) => ({ name: row.name, schema, type: row.type, table: row.table ?? null }));
@@ -706,6 +708,14 @@ export class Db2iDriver implements DatabaseDriver {
 
     const quote = this.dialect.quoteIdentifier;
     const name = `${quote(schema)}.${quote(object.name)}`;
+
+    if (object.type === 'index') {
+      const index = object.table
+        ? (await this.getIndexes(connection, password, schema, object.table)).find((item) => item.name === object.name)
+        : undefined;
+      if (!index || !object.table) throw new Error(`Index ${name} not found.`);
+      return buildIndexDdl(this.dialect, schema, object.table, index);
+    }
 
     if (object.type === 'sequence') {
       const [row] = await this.rows<Row>(

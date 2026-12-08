@@ -678,12 +678,12 @@ export class SqliteDriver implements DatabaseDriver {
     const db = await this.getDatabase(connection);
     const rows = db
       .prepare(
-        `SELECT name, tbl_name AS "table" FROM ${this.dialect.quoteIdentifier(schema)}.sqlite_master
-         WHERE type = 'trigger' ORDER BY name`,
+        `SELECT name, type, tbl_name AS "table" FROM ${this.dialect.quoteIdentifier(schema)}.sqlite_master
+         WHERE type IN ('index', 'trigger') ORDER BY type, name`,
       )
-      .all() as Array<{ name: string; table: string }>;
+      .all() as Array<{ name: string; type: 'index' | 'trigger'; table: string }>;
 
-    return rows.map((row) => ({ name: row.name, schema, type: 'trigger', table: row.table }));
+    return rows.map((row) => ({ name: row.name, schema, type: row.type, table: row.table }));
   }
 
   async getObjectDefinition(
@@ -692,16 +692,20 @@ export class SqliteDriver implements DatabaseDriver {
     schema: string,
     object: Pick<DatabaseSchemaObject, 'name' | 'type' | 'table'>,
   ): Promise<string> {
-    if (object.type !== 'trigger') throw new Error(`SQLite has no ${object.type} objects.`);
+    if (object.type !== 'trigger' && object.type !== 'index') {
+      throw new Error(`SQLite has no ${object.type} objects.`);
+    }
 
     const db = await this.getDatabase(connection);
     const row = db
       .prepare(
-        `SELECT sql FROM ${this.dialect.quoteIdentifier(schema)}.sqlite_master WHERE type = 'trigger' AND name = ?`,
+        `SELECT sql FROM ${this.dialect.quoteIdentifier(schema)}.sqlite_master WHERE type = ? AND name = ?`,
       )
-      .get(object.name) as { sql: string | null } | undefined;
+      .get(object.type, object.name) as { sql: string | null } | undefined;
 
-    if (!row?.sql) throw new Error(`Trigger ${object.name} not found.`);
+    if (!row) throw new Error(`${object.type === 'index' ? 'Index' : 'Trigger'} ${object.name} not found.`);
+    // Indexes created for PRIMARY KEY / UNIQUE constraints have no statement of their own.
+    if (!row.sql) return `-- ${object.name} is created automatically for a PRIMARY KEY or UNIQUE constraint of ${object.table ?? 'the table'}.`;
 
     return `${row.sql};`;
   }

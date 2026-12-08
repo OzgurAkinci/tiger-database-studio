@@ -289,18 +289,27 @@ describe('SqliteDriver', () => {
     expect(key.referencedColumns).toEqual(['id']);
   });
 
-  it('lists triggers and returns their definition', async () => {
+  it('lists indexes and triggers and returns their definition', async () => {
     await driver.executeQuery(
       profile,
       null,
-      `CREATE TRIGGER users_audit AFTER INSERT ON users BEGIN SELECT 1; END`,
+      `CREATE TRIGGER users_audit AFTER INSERT ON users BEGIN SELECT 1; END;
+       CREATE INDEX posts_user_idx ON posts(user_id)`,
       [],
       options,
     );
 
     expect(await driver.getSchemaObjects(profile, null, 'main')).toEqual([
+      { name: 'posts_user_idx', schema: 'main', type: 'index', table: 'posts' },
       { name: 'users_audit', schema: 'main', type: 'trigger', table: 'users' },
     ]);
+    expect(
+      await driver.getObjectDefinition(profile, null, 'main', {
+        name: 'posts_user_idx',
+        type: 'index',
+        table: 'posts',
+      }),
+    ).toBe('CREATE INDEX posts_user_idx ON posts(user_id);');
     expect(
       await driver.getObjectDefinition(profile, null, 'main', {
         name: 'users_audit',

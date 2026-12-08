@@ -28,7 +28,7 @@ import {
   QueryResult,
   SchemaColumnRow,
 } from './database-driver.interface';
-import { buildSequenceDdl, buildTableDdl } from './ddl-builders';
+import { buildIndexDdl, buildSequenceDdl, buildTableDdl } from './ddl-builders';
 import type { ResultSet } from '@tukaka/contracts';
 import { readSet, withResultSets, writeSet } from './result-sets';
 import { PoolRegistry } from './pool-registry';
@@ -771,6 +771,8 @@ export class OracleDriver implements DatabaseDriver {
        UNION ALL
        SELECT trigger_name, 'trigger', table_name FROM all_triggers WHERE owner = :owner
        UNION ALL
+       SELECT index_name, 'index', table_name FROM all_indexes WHERE owner = :owner AND index_type <> 'LOB'
+       UNION ALL
        SELECT synonym_name, 'synonym', table_owner || '.' || table_name FROM all_synonyms WHERE owner = :owner
        ORDER BY 2, 1`,
       { owner: schema },
@@ -797,6 +799,14 @@ export class OracleDriver implements DatabaseDriver {
 
     const quote = this.dialect.quoteIdentifier;
     const name = `${quote(schema)}.${quote(object.name)}`;
+
+    if (object.type === 'index') {
+      const index = object.table
+        ? (await this.getIndexes(connection, password, schema, object.table)).find((item) => item.name === object.name)
+        : undefined;
+      if (!index || !object.table) throw new Error(`Index ${name} not found.`);
+      return buildIndexDdl(this.dialect, schema, object.table, index);
+    }
 
     if (object.type === 'sequence') {
       const [row] = await this.rows<Row>(
