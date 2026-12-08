@@ -18,8 +18,10 @@ import {
   Plus,
   SquareFunction,
   RefreshCw,
+  Search,
   Table2,
   Trash2,
+  X,
   Zap,
 } from '../icons';
 import { useCallback, useState, type ReactNode } from 'react';
@@ -41,6 +43,7 @@ import { supportsActivity } from '../lib/activity';
 import { connectionSafety } from '../lib/environments';
 import { CONNECTION_DRAG_TYPE } from '../lib/dragTypes';
 import type { MenuEntry } from '../lib/menu';
+import { nameMatcher } from '../lib/treeFilter';
 import ContextMenu from './ContextMenu';
 
 export interface ActiveTableRef {
@@ -164,6 +167,10 @@ export default function DatabaseExplorer({
     null,
   );
   const closeMenu = useCallback(() => setMenu(null), []);
+  // Object filter text per connection.
+  const [filters, setFilters] = useState<Record<string, string>>({});
+  const setFilter = (connectionId: string, value: string) =>
+    setFilters((previous) => ({ ...previous, [connectionId]: value }));
   // Folders whose open state differs from the default (only Tables starts open).
   const [toggledFolders, setToggledFolders] = useState<Set<string>>(() => new Set());
   const toggleFolder = (folderKey: string) =>
@@ -296,6 +303,8 @@ export default function DatabaseExplorer({
         const schemasLoading = explorer.loading[connection.id];
         const schemasError = explorer.errors[connection.id];
         const safety = connectionSafety(connection);
+        const filterText = filters[connection.id] ?? '';
+        const match = nameMatcher(filterText);
 
         return (
           <div key={connection.id} className="mb-1">
@@ -437,6 +446,33 @@ export default function DatabaseExplorer({
                   </button>
                 </div>
 
+                {schemas && schemas.length > 0 && (
+                  <div className="mx-1 mb-1 flex items-center gap-1.5 rounded border border-(--c-303541) bg-(--c-1c2029) px-2 focus-within:border-blue-500">
+                    <Search size={11} className="shrink-0 text-gray-500" />
+                    <input
+                      value={filterText}
+                      onChange={(event) => setFilter(connection.id, event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Escape') setFilter(connection.id, '');
+                      }}
+                      placeholder="Filter schemas and objects…"
+                      title="Filters schema names and the objects of opened schemas. * and % match any text, ? and _ one character."
+                      spellCheck={false}
+                      className="h-6 min-w-0 flex-1 bg-transparent text-[11px] text-gray-200 outline-none placeholder:text-gray-600"
+                    />
+                    {filterText && (
+                      <button
+                        type="button"
+                        title="Clear filter (Esc)"
+                        onClick={() => setFilter(connection.id, '')}
+                        className="shrink-0 rounded p-0.5 text-gray-500 hover:text-gray-200"
+                      >
+                        <X size={11} />
+                      </button>
+                    )}
+                  </div>
+                )}
+
                 {schemasLoading && !schemas && (
                   <div className="flex items-center gap-2 px-2 py-2 text-[11px] text-gray-500">
                     <Loader2 size={12} className="animate-spin" />
@@ -473,6 +509,19 @@ export default function DatabaseExplorer({
                   const objects = explorer.objects[key];
                   const supportsRoutines = databases[connection.type]?.supports.routines ?? false;
 
+                  // With a filter: the schema stays if its name or a loaded object matches. Objects are
+                  // narrowed down only when some match, so a schema found by name still shows its contents.
+                  const objectMatches = match
+                    ? [tables, routines, objects].reduce(
+                        (count, list) => count + (list?.filter((item) => match(item.name)).length ?? 0),
+                        0,
+                      )
+                    : 0;
+                  if (match && !match(schema.name) && objectMatches === 0) return null;
+                  const narrowed = match !== null && objectMatches > 0;
+                  const keep = <T extends { name: string }>(list: T[]) =>
+                    narrowed ? list.filter((item) => match(item.name)) : list;
+
                   return (
                     <div key={key}>
                       <div className="group/schema flex items-center rounded hover:bg-white/5">
@@ -490,10 +539,19 @@ export default function DatabaseExplorer({
                         )}
                         <FolderTree size={13} className="text-amber-400" />
                         <span className="text-[11px] truncate">{schema.name}</span>
-                        {tables && (
-                          <span className="ml-auto text-[9px] text-gray-600 group-hover/schema:hidden">
-                            {tables.length}
+                        {narrowed ? (
+                          <span
+                            className="ml-auto rounded bg-blue-500/20 px-1 text-[9px] text-blue-300 group-hover/schema:hidden"
+                            title="Matching objects"
+                          >
+                            {objectMatches}
                           </span>
+                        ) : (
+                          tables && (
+                            <span className="ml-auto text-[9px] text-gray-600 group-hover/schema:hidden">
+                              {tables.length}
+                            </span>
+                          )
                         )}
                       </button>
                       <button
@@ -656,14 +714,14 @@ export default function DatabaseExplorer({
                               };
 
                               const ofType = (type: DatabaseSchemaObject['type']) =>
-                                objects?.filter((object) => object.type === type).map(renderObject) ?? null;
+                                objects ? keep(objects.filter((object) => object.type === type)).map(renderObject) : null;
                               const ofRoutine = (type: DatabaseRoutine['type']) =>
-                                routines?.filter((routine) => routine.type === type).map(renderRoutine) ?? null;
+                                routines ? keep(routines.filter((routine) => routine.type === type)).map(renderRoutine) : null;
                               const routineError = explorer.errors[`${key}::routines`];
                               const objectError = explorer.errors[`${key}::objects`];
                               const contents: Record<SchemaFolder, { items: ReactNode[] | null; error?: string }> = {
-                                tables: { items: tables.filter((table) => table.type === 'table').map(renderTable) },
-                                views: { items: tables.filter((table) => table.type === 'view').map(renderTable) },
+                                tables: { items: keep(tables.filter((table) => table.type === 'table')).map(renderTable) },
+                                views: { items: keep(tables.filter((table) => table.type === 'view')).map(renderTable) },
                                 indexes: { items: ofType('index'), error: objectError },
                                 functions: { items: ofRoutine('function'), error: routineError },
                                 procedures: { items: ofRoutine('procedure'), error: routineError },
@@ -673,10 +731,14 @@ export default function DatabaseExplorer({
                               };
 
                               // Like other database tools, every folder the database supports is shown, even when empty.
-                              return schemaFolders(connection.type).map((folder) => {
+                              // While filtering, only folders with matches are shown, and they are open.
+                              const visible = schemaFolders(connection.type).filter(
+                                (folder) => !narrowed || (contents[folder].items?.length ?? 0) > 0,
+                              );
+                              return visible.map((folder) => {
                                 const { items, error } = contents[folder];
                                 const folderKey = `${key}::${folder}`;
-                                const open = (folder === 'tables') !== toggledFolders.has(folderKey);
+                                const open = narrowed || (folder === 'tables') !== toggledFolders.has(folderKey);
                                 return (
                                   <div key={folderKey}>
                                     <button
