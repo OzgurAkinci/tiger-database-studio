@@ -7,6 +7,8 @@ export type CommandId =
   | 'runQuery'
   | 'explainQuery'
   | 'formatSql'
+  | 'indentMore'
+  | 'indentLess'
   | 'saveQuery'
   | 'openFile'
   | 'saveFileAs'
@@ -30,6 +32,8 @@ export const COMMANDS: CommandDefinition[] = [
   { id: 'runQuery', label: 'Run query / selection', group: 'Editor', shortcut: 'Ctrl+Enter' },
   { id: 'explainQuery', label: 'Explain query plan', group: 'Editor', shortcut: 'Ctrl+Shift+Enter' },
   { id: 'formatSql', label: 'Format SQL', group: 'Editor', shortcut: 'Shift+Alt+F' },
+  { id: 'indentMore', label: 'Indent line / selection', group: 'Editor', shortcut: 'Tab' },
+  { id: 'indentLess', label: 'Outdent line / selection', group: 'Editor', shortcut: 'Shift+Tab' },
   { id: 'saveQuery', label: 'Save query', group: 'Editor', shortcut: 'Ctrl+S' },
   { id: 'saveFileAs', label: 'Save SQL to file', group: 'Editor', shortcut: 'Ctrl+Shift+S' },
   { id: 'openFile', label: 'Open SQL file', group: 'Application', shortcut: 'Ctrl+O' },
@@ -86,8 +90,8 @@ export function normalizeShortcut(value: unknown): string | null {
 
   const name = keyName(key);
   if (MODIFIERS.some((modifier) => modifier === name)) return null;
-  // Without modifiers only function keys are allowed (letters would break typing).
-  if (modifiers.size === 0 && !/^F\d{1,2}$/.test(name)) return null;
+  // Without modifiers only function keys and Tab are allowed (letters would break typing).
+  if (modifiers.size === 0 && !/^(F\d{1,2}|Tab)$/.test(name)) return null;
 
   return [...MODIFIERS.filter((modifier) => modifiers.has(modifier)), name].join('+');
 }

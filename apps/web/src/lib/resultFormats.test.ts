@@ -114,6 +114,10 @@ describe('shortcuts', () => {
     assert.equal(codeMirrorKey('Ctrl+Shift+Enter'), 'Mod-Shift-Enter');
     assert.equal(codeMirrorKey('Shift+Alt+F'), 'Shift-Alt-f');
     assert.equal(codeMirrorKey(''), null);
+    assert.equal(normalizeShortcut('tab'), 'Tab');
+    assert.equal(normalizeShortcut('shift+tab'), 'Shift+Tab');
+    assert.equal(normalizeShortcut('Q'), null);
+    assert.equal(codeMirrorKey('Shift+Tab'), 'Shift-Tab');
     assert.deepEqual(normalizeShortcutOverrides({ runQuery: 'Ctrl+Enter', newQuery: 'ctrl+n', bogus: 'Ctrl+X' }), {
       newQuery: 'Ctrl+N',
     });

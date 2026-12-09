@@ -31,7 +31,7 @@ import {
   StateField,
 } from '@codemirror/state';
 import { indentUnit, syntaxTree } from '@codemirror/language';
-import { toggleComment } from '@codemirror/commands';
+import { indentLess, indentMore, toggleComment } from '@codemirror/commands';
 import {
   MariaSQL,
   MSSQL,
@@ -434,6 +434,31 @@ function snippetSource(getSnippets: () => Snippet[]): CompletionSource {
   };
 }
 
+/**
+ * Indents the selected lines; with only cursors, inserts spaces up to the next
+ * indent stop (or the indent unit when it is a tab).
+ */
+function indentLineOrSelection(view: EditorView): boolean {
+  const { state } = view;
+  if (state.readOnly) return false;
+  if (state.selection.ranges.some((range) => !range.empty)) return indentMore(view);
+
+  const unit = state.facet(indentUnit);
+  view.dispatch({
+    ...state.changeByRange((range) => {
+      const column = range.from - state.doc.lineAt(range.from).from;
+      const insert = unit === '\t' ? unit : ' '.repeat(unit.length - (column % unit.length));
+      return {
+        changes: { from: range.from, insert },
+        range: EditorSelection.cursor(range.from + insert.length),
+      };
+    }),
+    scrollIntoView: true,
+    userEvent: 'input.indent',
+  });
+  return true;
+}
+
 /** Tab: expands the word before the cursor if it is a snippet trigger. */
 function expandSnippet(view: EditorView, snippets: Snippet[]): boolean {
   const selection = view.state.selection.main;
@@ -796,6 +821,16 @@ function buildMenuItems(
       onSelect: after(() => toggleComment(view)),
     },
     {
+      label: 'Indent',
+      shortcut: shortcutFor('indentMore', overrides) || undefined,
+      onSelect: after(() => indentMore(view)),
+    },
+    {
+      label: 'Outdent',
+      shortcut: shortcutFor('indentLess', overrides) || undefined,
+      onSelect: after(() => indentLess(view)),
+    },
+    {
       label: 'UPPERCASE',
       disabled: !hasSelection,
       onSelect: after(() => transformSelection(view, (text) => text.toUpperCase())),
@@ -949,14 +984,21 @@ export default function SqlEditor({
         ],
       ];
 
-      return Prec.highest(
+      const toKeymap = (entries: Array<[string, (view: EditorView) => boolean]>) =>
         keymap.of(
-          bindings.flatMap(([shortcut, run]) => {
+          entries.flatMap(([shortcut, run]) => {
             const key = codeMirrorKey(shortcut);
             return key ? [{ key, run, preventDefault: true }] : [];
           }),
-        ),
-      );
+        );
+
+      // Low precedence: snippet expansion and snippet field navigation keep Tab first.
+      const indentBindings: Array<[string, (view: EditorView) => boolean]> = [
+        [shortcutFor('indentMore', overrides), indentLineOrSelection],
+        [shortcutFor('indentLess', overrides), indentLess],
+      ];
+
+      return [Prec.highest(toKeymap(bindings)), Prec.low(toKeymap(indentBindings))];
     },
     [runFormat],
   );
