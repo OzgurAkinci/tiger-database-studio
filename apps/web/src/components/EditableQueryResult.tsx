@@ -14,6 +14,7 @@ import { useAppSettings } from '../hooks/useSettings';
 import { useRowEditing } from '../hooks/useRowEditing';
 import { databases } from '../lib/databases';
 import { connectionSafety } from '../lib/environments';
+import { mongoEditableFind } from '../lib/mongo';
 import { mapEditableResult, parseSelectList, parseTableName, type EditCheck } from '../lib/resultEditing';
 import CellEditor from './CellEditor';
 import Modal, { primaryButtonClass, secondaryButtonClass } from './Modal';
@@ -115,21 +116,29 @@ export default function EditableQueryResult({
   const safety = connectionSafety(connection);
   const connectionId = connection?.id ?? null;
 
+  // MongoDB: a single find() on one collection, edited by _id like the Data Viewer.
+  const mongo = connection?.type === 'mongodb';
+  const mongoFind = useMemo(() => (mongo && sql ? mongoEditableFind(sql) : null), [mongo, sql]);
   const target = useMemo(() => {
+    if (mongo) {
+      const database = mongoFind?.database ?? schema ?? completion?.defaultSchema ?? null;
+      return mongoFind && database ? { schema: database, table: mongoFind.collection } : null;
+    }
     const resolved = resolveTarget(tableName, schema, completion);
     return resolved ? canonicalTable(resolved, completion) : null;
-  }, [tableName, schema, completion]);
-  const select = useMemo(() => (sql ? parseSelectList(sql) : null), [sql]);
+  }, [mongo, mongoFind, tableName, schema, completion]);
+  const select = useMemo(
+    () => (mongo ? (mongoFind?.select ?? null) : sql ? parseSelectList(sql) : null),
+    [mongo, mongoFind, sql],
+  );
 
   // Is editing disabled at the connection level? (Then there is no need to read columns.)
   const connectionReason = !connection
     ? null
     : safety.readOnly
       ? 'the connection is read-only'
-      : !databases[connection.type].supports.rowEditing || connection.type === 'mongodb'
-        ? `${databases[connection.type].label} results cannot be edited here${
-            connection.type === 'mongodb' ? '; edit documents in the collection’s Data tab' : ''
-          }`
+      : !databases[connection.type].supports.rowEditing
+        ? `${databases[connection.type].label} results cannot be edited here`
         : null;
 
   // Table columns (primary key, types).
@@ -161,13 +170,19 @@ export default function EditableQueryResult({
     if (!loaded) return null;
     if (!loaded.columns) return { ok: false, reason: loaded.error ?? 'columns could not be read' };
     if (loaded.columns.length === 0) return { ok: false, reason: `table ${target.schema}.${target.table} was not found` };
-    return mapEditableResult(columns, loaded.columns, select);
-  }, [target, select, loaded, columns]);
+    const result = mapEditableResult(columns, loaded.columns, select);
+    // The SQL wording ("SELECT list") does not fit MongoDB.
+    if (mongo && !result.ok && !columns.includes('_id')) return { ok: false, reason: 'include _id in the projection' };
+    return result;
+  }, [target, select, loaded, columns, mongo]);
 
   const editable = check?.ok ? check.result : null;
   /** Reason shown when the panel opens read-only. */
   const readOnlyReason =
-    connectionReason ?? blockedReason ?? (check && !check.ok ? check.reason : null);
+    connectionReason ??
+    blockedReason ??
+    (check && !check.ok ? check.reason : null) ??
+    (mongo && !mongoFind ? 'only the result of a single find() on one collection can be edited' : null);
   const canEdit = Boolean(editable) && !readOnlyReason;
 
   const version = useMemo(() => versionOf(rows), [rows]);

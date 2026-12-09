@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { mongoFindCommand, reviewMongoCommands } from './mongo.ts';
+import { mongoEditableFind, mongoFindCommand, reviewMongoCommands } from './mongo.ts';
 import { findParameters } from './queryParameters.ts';
 import { reviewStatements } from './sqlSafety.ts';
 import { splitStatements } from './sqlStatements.ts';
@@ -57,5 +57,39 @@ describe('SQL helpers with MongoDB', () => {
 
   it('reviews MongoDB commands instead of SQL', () => {
     assert.equal(reviewStatements('db.users.deleteMany({})', 'mongodb')[0]?.reason, 'deleteMany() without a filter');
+  });
+});
+
+describe('mongoEditableFind', () => {
+  it('accepts a find with cursor modifiers', () => {
+    assert.deepEqual(mongoEditableFind('db.movies.find({ year: 1999 }).sort({ title: 1 }).limit(50);'), {
+      database: null,
+      collection: 'movies',
+      select: { star: true, plain: [], derived: [] },
+    });
+    assert.deepEqual(mongoEditableFind('db.getSiblingDB("shop").getCollection("order-items").findOne()'), {
+      database: 'shop',
+      collection: 'order-items',
+      select: { star: true, plain: [], derived: [] },
+    });
+  });
+
+  it('reads simple projections', () => {
+    assert.deepEqual(mongoEditableFind('db.m.find({}, { title: 1, "year": true })')?.select, {
+      star: false,
+      plain: ['_id', 'title', 'year'],
+      derived: [],
+    });
+    assert.deepEqual(mongoEditableFind('db.m.find({}).projection({ title: 1, _id: 0 })')?.select.plain, ['title']);
+    assert.equal(mongoEditableFind('db.m.find({}, { plot: 0 })')?.select.star, true);
+  });
+
+  it('rejects results that are not stored documents', () => {
+    assert.equal(mongoEditableFind('db.m.aggregate([])'), null);
+    assert.equal(mongoEditableFind('db.m.find({}).count()'), null);
+    assert.equal(mongoEditableFind('db.m.find({}).explain()'), null);
+    assert.equal(mongoEditableFind('db.m.find({}, { "a.b": 1 })'), null);
+    assert.equal(mongoEditableFind('db.m.find({}, { tags: { $slice: 2 } })'), null);
+    assert.equal(mongoEditableFind('db.m.find({})\ndb.n.find({})'), null);
   });
 });
