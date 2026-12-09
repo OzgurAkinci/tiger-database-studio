@@ -981,6 +981,7 @@ function App() {
                 onOpenErDiagram={workspace.openErTab}
                 onCompareSchema={(connectionId, schema) => workspace.openCompareTab({ connectionId, schema })}
                 onOpenActivity={workspace.openActivityTab}
+                onOpenQuery={(connectionId, schema, sql) => workspace.openQueryTab({ connectionId, schema, sql })}
                 onCreateTable={(connectionId, schema) =>
                   setTableDesigner({ connectionId, schema })
                 }

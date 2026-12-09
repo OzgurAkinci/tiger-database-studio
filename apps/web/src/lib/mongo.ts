@@ -17,9 +17,13 @@ export function mongoCollectionRef(collection: string): string {
     : `db.getCollection(${JSON.stringify(collection)})`;
 }
 
-/** Command that lists the documents of a collection. */
+/**
+ * Starting command for a collection in the editor: filter, projection, sort and
+ * limit ready to fill in. Empty values change nothing (limit 0 = no limit; the
+ * result is still capped by the row limit).
+ */
 export function mongoFindCommand(collection: string): string {
-  return `${mongoCollectionRef(collection)}.find({})`;
+  return `${mongoCollectionRef(collection)}.find({})\n.projection({})\n.sort({})\n.limit(0)`;
 }
 
 const WRITE_METHODS: Record<string, StatementReview['kind']> = {

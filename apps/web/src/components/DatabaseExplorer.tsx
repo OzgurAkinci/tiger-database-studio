@@ -39,6 +39,7 @@ import { schemaKey, type ExplorerState } from '../hooks/useExplorer';
 import { connectionsApi } from '../api/connections';
 import type { TableTab } from '../hooks/useWorkspaceTabs';
 import { databases, isMongo, qualifiedName } from '../lib/databases';
+import { mongoFindCommand } from '../lib/mongo';
 import { supportsActivity } from '../lib/activity';
 import { connectionSafety } from '../lib/environments';
 import { CONNECTION_DRAG_TYPE } from '../lib/dragTypes';
@@ -81,6 +82,8 @@ export interface DatabaseExplorerProps {
   onCompareSchema?: (connectionId: string, schema: string) => void;
   /** Opens the Activity Monitor tab. */
   onOpenActivity?: (connectionId: string) => void;
+  /** Opens a query tab with the given command, on the schema (MongoDB: Open in Editor). */
+  onOpenQuery?: (connectionId: string, schema: string, sql: string) => void;
   onCreateTable: (connectionId: string, schema: string) => void;
   onOpenRoutine: (connectionId: string, schema: string, routine: DatabaseRoutine) => void;
   /** Opens the definition of a sequence, trigger or synonym. */
@@ -159,6 +162,7 @@ export default function DatabaseExplorer({
   onOpenErDiagram,
   onCompareSchema,
   onOpenActivity,
+  onOpenQuery,
   onCreateTable,
   onOpenRoutine,
   onOpenObject,
@@ -286,6 +290,9 @@ export default function DatabaseExplorer({
 
     return [
       { label: 'Open Data', onSelect: () => open('data') },
+      ...(onOpenQuery && isMongo(connection.type)
+        ? [{ label: 'Open in Editor', onSelect: () => onOpenQuery(connection.id, schema, mongoFindCommand(table.name)) }]
+        : []),
       { label: 'Show Structure', onSelect: () => open('structure') },
       { label: 'Show DDL', onSelect: () => open('ddl') },
       { separator: true },

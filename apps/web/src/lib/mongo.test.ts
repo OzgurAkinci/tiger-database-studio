@@ -8,9 +8,14 @@ import { splitStatements } from './sqlStatements.ts';
 
 describe('mongoFindCommand', () => {
   it('uses dot access for plain names and getCollection otherwise', () => {
-    assert.equal(mongoFindCommand('users'), 'db.users.find({})');
-    assert.equal(mongoFindCommand('order-items'), 'db.getCollection("order-items").find({})');
-    assert.equal(mongoFindCommand('runCommand'), 'db.getCollection("runCommand").find({})');
+    const tail = '\n.projection({})\n.sort({})\n.limit(0)';
+    assert.equal(mongoFindCommand('users'), `db.users.find({})${tail}`);
+    assert.equal(mongoFindCommand('order-items'), `db.getCollection("order-items").find({})${tail}`);
+    assert.equal(mongoFindCommand('runCommand'), `db.getCollection("runCommand").find({})${tail}`);
+  });
+
+  it('opens as an editable find()', () => {
+    assert.deepEqual(mongoEditableFind(mongoFindCommand('users'))?.select, { star: true, plain: [], derived: [] });
   });
 });
 
