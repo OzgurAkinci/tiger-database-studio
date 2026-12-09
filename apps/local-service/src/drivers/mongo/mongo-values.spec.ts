@@ -40,7 +40,26 @@ describe('documentsToRows', () => {
     expect(documentsToRows([{ name: 'a', _id: 1 }, { _id: 2, age: 3 }, 'scalar'])).toEqual({
       columns: ['_id', 'name', 'age', 'value'],
       rows: [{ name: 'a', _id: 1 }, { _id: 2, age: 3 }, { value: 'scalar' }],
+      valueTypes: [{}, {}, {}],
     });
+  });
+
+  it('records the BSON types the plain values hide, by path', () => {
+    const id = new ObjectId('65a1b2c3d4e5f6a7b8c9d0e1');
+    const { valueTypes } = documentsToRows([
+      {
+        _id: id,
+        when: new Date(0),
+        n: 1,
+        big: Long.fromString('9007199254740993'),
+        nested: { price: Decimal128.fromString('1.50'), tags: ['a', new UUID('1b4e28ba-2fa1-11d2-883f-0016d3cca427')] },
+      },
+      new Date(0),
+    ]);
+    expect(valueTypes).toEqual([
+      { _id: 'objectId', when: 'date', big: 'long', 'nestedprice': 'decimal', 'nestedtags1': 'uuid' },
+      { value: 'date' },
+    ]);
   });
 });
 

@@ -245,8 +245,9 @@ export class MongoDbDriver implements DatabaseDriver {
       if ('affected' in outcome) {
         set = writeSet(outcome.affected);
       } else {
-        const { columns, rows } = documentsToRows(outcome.documents);
+        const { columns, rows, valueTypes } = documentsToRows(outcome.documents);
         set = readSet(columns, rows, options.maxRows);
+        set.valueTypes = valueTypes.slice(0, set.rows.length);
       }
       sets.push(set);
       // Like the SQL drivers: the last read result is shown, otherwise the last write.
@@ -261,6 +262,7 @@ export class MongoDbDriver implements DatabaseDriver {
         truncated: last!.truncated,
         durationMs: Math.round(performance.now() - startedAt),
         statementCount: commands.length,
+        ...(last!.valueTypes && { valueTypes: last!.valueTypes }),
       },
       sets,
     );
@@ -546,8 +548,9 @@ export class MongoDbDriver implements DatabaseDriver {
         : await collection.estimatedDocumentCount({ maxTimeMS });
     }
 
-    const { columns, rows } = documentsToRows(documents.slice(0, request.limit));
+    const { columns, rows, valueTypes } = documentsToRows(documents.slice(0, request.limit));
     return {
+      valueTypes,
       columns:
         columns.length > 0
           ? columns

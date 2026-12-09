@@ -33,6 +33,24 @@
   --color-pink-400: #db2777;
   --color-rose-400: #e11d48;
   --color-teal-400: #0d9488;
+
+  /* Document tree values (see below). */
+  --tree-key: #075985;
+  --tree-string: #92400e;
+  --tree-number: #047857;
+  --tree-bool: #6d28d9;
+  --tree-special: #0e7490;
+  --tree-muted: #6b7280;
+}
+
+/* Document tree (MongoDB) value colors; the light theme overrides them above. */
+:root {
+  --tree-key: #7dd3fc;
+  --tree-string: #fde68a;
+  --tree-number: #6ee7b7;
+  --tree-bool: #c4b5fd;
+  --tree-special: #bae6fd;
+  --tree-muted: #6b7280;
 }
 
 :root {

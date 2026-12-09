@@ -30,6 +30,9 @@ import { useForeignKeyNavigation } from '../hooks/useForeignKeyNavigation';
 import { useRowEditing } from '../hooks/useRowEditing';
 import CellEditor from './CellEditor';
 import ExportAllDialog from './ExportAllDialog';
+import DocumentTree from './DocumentTree';
+import DocumentViewToggle from './DocumentViewToggle';
+import { useDocumentView } from '../hooks/useDocumentView';
 import ExportMenu from './ExportMenu';
 import ImportDialog from './ImportDialog';
 import ResultGrid from './ResultGrid';
@@ -159,6 +162,7 @@ export default function TableDataViewer({
   // --- Row editing ------------------------------------------------------------
   // MongoDB: import and full-table export are built on SQL and not offered yet.
   const mongo = databaseType === 'mongodb';
+  const [documentView, setDocumentView] = useDocumentView();
   const primaryKey = columns.filter((column) => column.isPrimaryKey).map((column) => column.name);
   const canUpdate = canEdit && primaryKey.length > 0;
 
@@ -333,6 +337,13 @@ export default function TableDataViewer({
 
           <div className="flex items-center gap-3 text-gray-500">
             {loading && <Loader2 size={13} className="animate-spin" />}
+            {mongo && (
+              <DocumentViewToggle
+                view={documentView}
+                onChange={setDocumentView}
+                treeDisabledReason={editing.pendingCount > 0 ? 'Save or discard the pending changes first' : null}
+              />
+            )}
             <button
               type="button"
               title="Refresh"
@@ -354,7 +365,7 @@ export default function TableDataViewer({
           </div>
         </div>
 
-        {canEdit && (
+        {canEdit && !(mongo && documentView === 'tree') && (
           <div className="flex h-9 items-center gap-3 border-t border-(--c-292d36) px-4 text-[11px]">
             <button
               type="button"
@@ -538,6 +549,12 @@ export default function TableDataViewer({
               Try again
             </button>
           </div>
+        ) : data && mongo && documentView === 'tree' ? (
+          <DocumentTree rows={rows} valueTypes={data.valueTypes ?? null} startIndex={offset + 1}>
+            <div className="py-10 text-center text-xs text-gray-500">
+              {filters.length > 0 ? 'No documents match the filters.' : 'Collection is empty.'}
+            </div>
+          </DocumentTree>
         ) : data ? (
           <>
             <ResultGrid

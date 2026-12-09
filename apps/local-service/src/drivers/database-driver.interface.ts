@@ -71,6 +71,8 @@ export interface TablePage {
   rows: Record<string, unknown>[];
   totalCount: number | null;
   hasMore: boolean;
+  /** See TableDataResponse.valueTypes. */
+  valueTypes?: Array<Record<string, string>>;
 }
 
 /** Row changes applied by a driver without SQL: preview text and, when run, affected rows. */

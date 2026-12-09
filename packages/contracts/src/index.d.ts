@@ -350,6 +350,13 @@ export interface QueryResult {
    * On SQL Server only statements returning rows are listed.
    */
   resultSets?: ResultSet[];
+  /**
+   * MongoDB: per row, the BSON types that the JSON values hide (objectId, date,
+   * long, decimal, uuid, binData, regex, timestamp…), keyed by field path with
+   * segments joined by U+001F (array indexes as numbers). Other values have
+   * their JSON type (string, bool, int/double, array, object, null).
+   */
+  valueTypes?: Array<Record<string, string>>;
 }
 
 /** Result of a single statement in a script. */
@@ -361,6 +368,13 @@ export interface ResultSet {
   truncated: boolean;
   /** If the script ran statement by statement: this statement failed (rowCount is meaningless). */
   error?: string;
+  /**
+   * MongoDB: per row, the BSON types that the JSON values hide (objectId, date,
+   * long, decimal, uuid, binData, regex, timestamp…), keyed by field path with
+   * segments joined by U+001F (array indexes as numbers). Other values have
+   * their JSON type (string, bool, int/double, array, object, null).
+   */
+  valueTypes?: Array<Record<string, string>>;
 }
 
 /**
@@ -501,6 +515,13 @@ export interface TableDataResponse {
   /** Whether there are rows after this page. */
   hasMore: boolean;
   durationMs: number;
+  /**
+   * MongoDB: per row, the BSON types that the JSON values hide (objectId, date,
+   * long, decimal, uuid, binData, regex, timestamp…), keyed by field path with
+   * segments joined by U+001F (array indexes as numbers). Other values have
+   * their JSON type (string, bool, int/double, array, object, null).
+   */
+  valueTypes?: Array<Record<string, string>>;
 }
 
 // ---------------------------------------------------------------------------

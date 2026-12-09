@@ -29,6 +29,9 @@ import { lineAndColumn } from '../lib/errorLocation';
 import { DEFAULT_LAYOUT, setLayout, useLayoutSizes } from '../lib/layout';
 import { guessTableName } from '../lib/resultFormats';
 import type { TableReference } from '../lib/tableReference';
+import DocumentTree from './DocumentTree';
+import DocumentViewToggle from './DocumentViewToggle';
+import { useDocumentView } from '../hooks/useDocumentView';
 import EditableQueryResult from './EditableQueryResult';
 import ExplainPlanView from './ExplainPlanView';
 import ExportAllDialog from './ExportAllDialog';
@@ -116,6 +119,9 @@ export default function QueryTabView({
       : (readSets.at(-1) ?? null);
   /** Result shown in the grid, exports and the status bar. */
   const shown = resultSets && activeSet !== null ? resultSets[activeSet] : result;
+  // MongoDB documents can also be shown as a tree.
+  const [documentView, setDocumentView] = useDocumentView();
+  const documentTree = isMongo(connection?.type) && documentView === 'tree';
 
   // Autocompletion looks up unqualified names in the selected schema first.
   const defaultSchemas = useMemo(() => [tab.schema], [tab.schema]);
@@ -469,7 +475,10 @@ export default function QueryTabView({
 
           <div className="flex min-w-0 items-center gap-3 text-gray-500">
             {/* The result search bar is rendered here (ResultGrid searchTarget). */}
-            <div ref={setSearchSlot} className="flex min-w-0 items-center" />
+            <div ref={setSearchSlot} className={`flex min-w-0 items-center ${documentTree ? 'hidden' : ''}`} />
+            {isMongo(connection?.type) && tab.panel === 'results' && (
+              <DocumentViewToggle view={documentView} onChange={setDocumentView} />
+            )}
             <button
               type="button"
               title="Run last query again"
@@ -559,7 +568,17 @@ export default function QueryTabView({
                     ))}
                   </div>
                 )}
-                <div className="min-h-0 flex-1">
+                {documentTree && (
+                  <div className="min-h-0 flex-1">
+                    <DocumentTree
+                      key={activeSet ?? 'single'}
+                      rows={shown.rows}
+                      valueTypes={shown.valueTypes ?? null}
+                    />
+                  </div>
+                )}
+                {/* Kept mounted in tree view so pending edits survive the switch. */}
+                <div className={`min-h-0 flex-1 ${documentTree ? 'hidden' : ''}`}>
                   {resultSets ? (
                     <ResultGridPane
                       key={activeSet ?? 'single'}

@@ -88,24 +88,49 @@ function toSafeNumber(text: string): number | string {
     : text;
 }
 
+/** Separator of field path segments in valueTypes keys. */
+export const PATH_SEPARATOR = '';
+
+/** Types the JSON form of a value already tells. */
+const JSON_TYPES = new Set(['string', 'bool', 'int', 'double', 'array', 'object', 'null']);
+
+/** BSON types hidden by toPlain, by field path (see QueryResult.valueTypes). */
+export function hiddenTypes(value: unknown, path: string[] = [], result: Record<string, string> = {}): Record<string, string> {
+  const type = bsonTypeName(value);
+  if (!JSON_TYPES.has(type)) {
+    result[path.join(PATH_SEPARATOR)] = type;
+  } else if (type === 'array') {
+    (value as unknown[]).forEach((item, index) => hiddenTypes(item, [...path, String(index)], result));
+  } else if (type === 'object') {
+    for (const [key, item] of Object.entries(value as Row)) hiddenTypes(item, [...path, key], result);
+  }
+  return result;
+}
+
 /**
  * Documents → grid rows. Columns are the top-level fields in order of first
- * appearance, `_id` first.
+ * appearance, `_id` first. valueTypes holds the BSON types the rows hide.
  */
-export function documentsToRows(documents: unknown[]): { columns: string[]; rows: Row[] } {
+export function documentsToRows(documents: unknown[]): {
+  columns: string[];
+  rows: Row[];
+  valueTypes: Array<Record<string, string>>;
+} {
   const columns = new Set<string>();
   const rows: Row[] = [];
+  const valueTypes: Array<Record<string, string>> = [];
 
   for (const document of documents) {
     const plain = toPlain(document);
-    const row: Row =
-      plain && typeof plain === 'object' && !Array.isArray(plain) ? (plain as Row) : { value: plain };
+    const isDocument = plain && typeof plain === 'object' && !Array.isArray(plain);
+    const row: Row = isDocument ? (plain as Row) : { value: plain };
     if ('_id' in row) columns.add('_id');
     for (const key of Object.keys(row)) columns.add(key);
     rows.push(row);
+    valueTypes.push(isDocument ? hiddenTypes(document) : hiddenTypes(document, ['value']));
   }
 
-  return { columns: [...columns], rows };
+  return { columns: [...columns], rows, valueTypes };
 }
 
 /** BSON type name of a value as shown in the structure view. */
