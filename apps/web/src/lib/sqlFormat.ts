@@ -1,6 +1,7 @@
 import { format, type SqlLanguage } from 'sql-formatter';
 import type { DatabaseType } from '@tukaka/contracts';
 
+import { formatMongo } from './mongoFormat.ts';
 import { DEFAULT_SETTINGS, type FormatSettings } from './settings.ts';
 
 /** sql-formatter equivalent of the connection type. */
@@ -28,7 +29,8 @@ export function formatSql(
 ): string {
   const options = { ...settings, tabWidth };
 
-  if (databaseType === 'mongodb') throw new Error('MongoDB commands cannot be formatted.');
+  // mongosh commands are JavaScript: they have their own formatter.
+  if (databaseType === 'mongodb') return formatMongo(text, tabWidth);
   const language = databaseType ? languages[databaseType] : 'sql';
 
   try {

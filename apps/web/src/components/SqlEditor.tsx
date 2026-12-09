@@ -905,7 +905,7 @@ export default function SqlEditor({
       formatInEditor(view, databaseTypeRef.current, formatOptionsRef.current);
     } catch (error) {
       setNotice(
-        `Could not format SQL: ${error instanceof Error ? error.message.split('\n')[0] : 'parse error'}`,
+        `Could not format ${databaseTypeRef.current === 'mongodb' ? 'the commands' : 'SQL'}: ${error instanceof Error ? error.message.split('\n')[0] : 'parse error'}`,
       );
     }
     return true;
