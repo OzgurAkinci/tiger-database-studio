@@ -807,16 +807,27 @@ export class MongoDbDriver implements DatabaseDriver {
     throw new Error('MongoDB has no stored routines.');
   }
 
-  /** Stops the server operations tagged with `comment` (best effort). */
+  /**
+   * Stops the server operations tagged with `comment` (best effort). The tag is
+   * matched here, not in a currentOp filter: Atlas shared tiers ignore filters
+   * on nested fields such as command.comment.
+   */
   private async killTagged(client: MongoClient, comment: string): Promise<void> {
-    try {
-      const admin = client.db('admin');
-      const { inprog } = await admin.command({ currentOp: true, $ownOps: true, 'command.comment': comment });
-      for (const operation of (inprog ?? []) as Document[]) {
-        await admin.command({ killOp: 1, op: operation.opid }).catch(() => undefined);
+    const admin = client.db('admin');
+    for (const listing of [{ currentOp: true, $ownOps: true }, { currentOp: true }]) {
+      try {
+        const { inprog } = await admin.command(listing, { timeoutMS: 10_000 });
+        const tagged = ((inprog ?? []) as Document[]).filter(
+          (operation) => (operation.command as Document | undefined)?.comment === comment,
+        );
+        if (tagged.length === 0) continue;
+        for (const operation of tagged) {
+          await admin.command({ killOp: 1, op: operation.opid }).catch(() => undefined);
+        }
+        return;
+      } catch {
+        // Try the next listing; the client-side abort still stops the query in the app.
       }
-    } catch {
-      // The client-side abort still stops the query in the app.
     }
   }
 
