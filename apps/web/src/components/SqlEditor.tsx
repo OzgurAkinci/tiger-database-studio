@@ -42,6 +42,7 @@ import {
   StandardSQL,
   sql,
 } from '@codemirror/lang-sql';
+import { javascript, javascriptLanguage } from '@codemirror/lang-javascript';
 import {
   autocompletion,
   snippet,
@@ -371,7 +372,7 @@ async function loadFileInto(
   onLoaded?.(loaded.name, replaced);
 }
 
-const dialects: Record<DatabaseType, typeof StandardSQL> = {
+const dialects: Record<Exclude<DatabaseType, 'mongodb'>, typeof StandardSQL> = {
   postgresql: PostgreSQL,
   mysql: MySQL,
   mariadb: MariaSQL,
@@ -392,6 +393,10 @@ function languageExtension(
   objects: CompletionSource,
   snippets: CompletionSource,
 ) {
+  // MongoDB: mongosh commands are JavaScript; SQL completion does not apply.
+  if (databaseType === 'mongodb') {
+    return [javascript(), javascriptLanguage.data.of({ autocomplete: mongoMethodCompletion })];
+  }
   const dialect = databaseType ? dialects[databaseType] : StandardSQL;
   return [
     sql({ dialect }),
@@ -399,6 +404,49 @@ function languageExtension(
     dialect.language.data.of({ autocomplete: snippets }),
   ];
 }
+
+const MONGO_METHODS = [
+  'find',
+  'findOne',
+  'aggregate',
+  'countDocuments',
+  'estimatedDocumentCount',
+  'distinct',
+  'getIndexes',
+  'insertOne',
+  'insertMany',
+  'updateOne',
+  'updateMany',
+  'replaceOne',
+  'deleteOne',
+  'deleteMany',
+  'createIndex',
+  'sort',
+  'limit',
+  'skip',
+  'projection',
+  'explain',
+  'getCollection',
+  'getCollectionNames',
+  'runCommand',
+];
+
+/** Highlighting for read-only code (DDL, definitions): mongosh for MongoDB, otherwise SQL. */
+function readOnlyLanguage(databaseType: DatabaseType | null | undefined) {
+  if (databaseType === 'mongodb') return javascript();
+  return sql({ dialect: databaseType ? dialects[databaseType] : StandardSQL });
+}
+
+/** Method names after a dot in a mongosh command. */
+const mongoMethodCompletion: CompletionSource = (context) => {
+  const word = context.matchBefore(/\.[A-Za-z]*$/);
+  if (!word) return null;
+  return {
+    from: word.from + 1,
+    options: MONGO_METHODS.map((label) => ({ label, type: 'method', apply: `${label}(` })),
+    validFor: /^[A-Za-z]*$/,
+  };
+};
 
 /** Snippets in the suggestion list (once the start of a trigger is typed). */
 function snippetSource(getSnippets: () => Snippet[]): CompletionSource {
@@ -1233,7 +1281,7 @@ export function SqlViewer({ value, databaseType }: SqlViewerProps) {
         extensions: [
           basicSetup,
           EditorState.readOnly.of(true),
-          languageCompartment.current.of(sql({ dialect: type ? dialects[type] : StandardSQL })),
+          languageCompartment.current.of(readOnlyLanguage(type)),
           themeCompartment.current.of(themeExtension(initialTheme)),
         ],
       }),
@@ -1255,9 +1303,7 @@ export function SqlViewer({ value, databaseType }: SqlViewerProps) {
     viewRef.current?.dispatch({
       effects: [
         themeCompartment.current.reconfigure(themeExtension(theme)),
-        languageCompartment.current.reconfigure(
-          sql({ dialect: databaseType ? dialects[databaseType] : StandardSQL }),
-        ),
+        languageCompartment.current.reconfigure(readOnlyLanguage(databaseType)),
       ],
     });
   }, [theme, databaseType]);

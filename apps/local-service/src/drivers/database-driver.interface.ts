@@ -150,6 +150,12 @@ export interface SqlDialect {
 export interface DatabaseDriver {
   readonly dialect: SqlDialect;
 
+  /**
+   * Language of the query text (default `sql`). For `mongo` the text is mongosh
+   * syntax, and SQL-based features are rejected (see assertSqlDriver).
+   */
+  readonly queryLanguage?: 'sql' | 'mongo';
+
   /** Whether running queries can be cancelled. */
   readonly supportsCancel: boolean;
 

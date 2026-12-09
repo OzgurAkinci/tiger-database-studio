@@ -9,7 +9,7 @@ import {
 } from '@nestjs/common';
 import type { TableDataResponse } from '@tukaka/contracts';
 
-import { ConnectionContextService } from '../connection-context.service';
+import { assertSqlDriver, ConnectionContextService } from '../connection-context.service';
 import { DEFAULT_QUERY_OPTIONS } from '../database-driver.interface';
 import { TableDataDto } from '../dto/table-data.dto';
 import { buildTableDataQuery } from './table-data-query';
@@ -30,6 +30,7 @@ export class TableDataService {
   ): Promise<TableDataResponse> {
     const { connection, password, driver } =
       await this.contextService.resolve(connectionId);
+    assertSqlDriver(driver, 'The Data Viewer');
 
     const limit = dto.limit ?? DEFAULT_PAGE_SIZE;
     const offset = dto.offset ?? 0;

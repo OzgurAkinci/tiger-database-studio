@@ -49,6 +49,12 @@ function restOfLine(sql: string, pos: number): string {
 }
 
 export function splitStatements(sql: string, type: DatabaseType | null | undefined): StatementRange[] {
+  // MongoDB commands run together in one request (the service splits them).
+  if (type === 'mongodb') {
+    const from = sql.length - sql.trimStart().length;
+    const to = sql.trimEnd().length;
+    return to > from ? [{ from, to }] : [];
+  }
   const tokens = tokenize(sql, tokenizerOptions(type));
   const ranges: StatementRange[] = [];
   const mysql = type === 'mysql' || type === 'mariadb';

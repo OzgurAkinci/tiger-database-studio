@@ -16,6 +16,7 @@ import type {
   ConnectionCollection,
   ConnectionProfile,
   DatabaseType,
+  JdbcDatabaseType,
   DatabaseRoutine,
   DatabaseSchemaObject,
   SavedQuery,
@@ -231,7 +232,7 @@ function App() {
   );
   const [settingsOpen, setSettingsOpen] = useState(false);
   /** Drivers section; with initialDbType, opens the new driver form for that type. */
-  const [driversDialog, setDriversDialog] = useState<{ initialDbType?: DatabaseType } | null>(
+  const [driversDialog, setDriversDialog] = useState<{ initialDbType?: JdbcDatabaseType } | null>(
     null,
   );
   const [collectionDialog, setCollectionDialog] =
@@ -1152,7 +1153,15 @@ function App() {
                     )}
                     defaultPageSize={settings.pageSize}
                     onViewChange={(view) => workspace.updateTab(tab.id, { view })}
-                    onQueryTable={(sql) => newQueryTab(tab.connectionId, sql)}
+                    onQueryTable={(sql) =>
+                      workspace.openQueryTab({
+                        connectionId: tab.connectionId,
+                        sql,
+                        // A MongoDB command names only the collection: its database is the tab's schema.
+                        ...(connections.connections.find((item) => item.id === tab.connectionId)?.type ===
+                          'mongodb' && { schema: tab.schema }),
+                      })
+                    }
                     onOpenRelated={(schema, table, filters) =>
                       workspace.openTableTab(tab.connectionId, schema, table, 'table', 'data', filters)
                     }

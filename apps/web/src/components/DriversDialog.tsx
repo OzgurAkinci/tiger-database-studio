@@ -12,11 +12,11 @@ import {
   Trash2,
   Upload,
 } from '../icons';
-import type { DatabaseType, JdbcDriver, JdbcDriverPreset } from '@tukaka/contracts';
+import type { JdbcDatabaseType, JdbcDriver, JdbcDriverPreset } from '@tukaka/contracts';
 
 import { errorMessage } from '../api/client';
 import { driversApi } from '../api/drivers';
-import { databaseGroups, databases, databaseTypes, type DatabaseGroup } from '../lib/databases';
+import { databaseGroups, databases, jdbcDatabaseTypes, type DatabaseGroup } from '../lib/databases';
 import Modal, { inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from './Modal';
 
 interface DriversDialogProps {
@@ -25,7 +25,7 @@ interface DriversDialogProps {
   /** Reloads the list (a driver was added, changed or deleted). */
   onChanged: () => Promise<void> | void;
   /** When opened, shows the new driver form for this type. */
-  initialDbType?: DatabaseType;
+  initialDbType?: JdbcDatabaseType;
 }
 
 type Source = 'maven' | 'files';
@@ -42,7 +42,7 @@ function formatBytes(bytes: number): string {
 
 interface FormState {
   name: string;
-  dbType: DatabaseType;
+  dbType: JdbcDatabaseType;
   driverClass: string;
   urlTemplate: string;
   description: string;
@@ -58,7 +58,7 @@ function formFor(driver: JdbcDriver): FormState {
   };
 }
 
-function newForm(dbType: DatabaseType, preset: JdbcDriverPreset | undefined): FormState {
+function newForm(dbType: JdbcDatabaseType, preset: JdbcDriverPreset | undefined): FormState {
   return {
     name: `${databases[dbType].label} JDBC`,
     dbType,
@@ -204,7 +204,7 @@ export default function DriversDialog({
     resetTransient();
   };
 
-  const startNew = (dbType: DatabaseType = form.dbType) => {
+  const startNew = (dbType: JdbcDatabaseType = form.dbType) => {
     setSelectedId('new');
     setForm(newForm(dbType, presets.find((item) => item.dbType === dbType)));
     setNameTouched(false);
@@ -213,7 +213,7 @@ export default function DriversDialog({
     resetTransient();
   };
 
-  const changeType = (dbType: DatabaseType) => {
+  const changeType = (dbType: JdbcDatabaseType) => {
     const next = presets.find((item) => item.dbType === dbType);
     setForm((current) => ({
       ...current,
@@ -552,12 +552,14 @@ export default function DriversDialog({
                 id="driver-type"
                 value={form.dbType}
                 disabled={!isNew}
-                onChange={(event) => changeType(event.target.value as DatabaseType)}
+                onChange={(event) => changeType(event.target.value as JdbcDatabaseType)}
                 className={`${inputClass} disabled:cursor-not-allowed disabled:opacity-70`}
               >
-                {(Object.keys(databaseGroups) as DatabaseGroup[]).map((group) => (
+                {(Object.keys(databaseGroups) as DatabaseGroup[])
+                  .filter((group) => jdbcDatabaseTypes.some((value) => databases[value].group === group))
+                  .map((group) => (
                   <optgroup key={group} label={databaseGroups[group]}>
-                    {databaseTypes
+                    {jdbcDatabaseTypes
                       .filter((value) => databases[value].group === group)
                       .map((value) => (
                         <option key={value} value={value}>

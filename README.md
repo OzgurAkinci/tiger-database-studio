@@ -1,6 +1,6 @@
 # TUKAKA Database Studio
 
-A desktop database client for macOS and Windows that supports PostgreSQL, MySQL, MariaDB, SQLite, SQL Server, Oracle, IBM i (AS400) and ClickHouse.
+A desktop database client for macOS and Windows that supports PostgreSQL, MySQL, MariaDB, SQLite, SQL Server, Oracle, IBM i (AS400), ClickHouse and MongoDB.
 
 ## Repository layout
 
@@ -45,6 +45,7 @@ PostgreSQL, MySQL and SQLite are tested against real servers. The SQL Server, Or
 - **Default schema:** each query tab has a schema selector that resolves unqualified table names (`search_path`, `USE`, `CURRENT_SCHEMA` or JDBC `setSchema`, depending on the database).
 - **IBM i:** uses JTOpen (jt400). SQL PL blocks end with a line containing only `/`. EXPLAIN is not supported.
 - **Oracle:** uses the `oracledb` Thin driver, so Oracle Instant Client is not required (Oracle 12.1 or later). PL/SQL blocks end with a line containing only `/`.
+- **MongoDB:** the query editor accepts mongosh syntax, for example `db.users.find({ age: { $gt: 30 } }).sort({ name: 1 }).limit(20)`, `db.orders.aggregate([...])`, `db.runCommand({ dbStats: 1 })` and `show collections`. Commands are parsed, not evaluated, so variables and JavaScript expressions are not supported. Arguments may use BSON helpers such as `ObjectId()`, `ISODate()` and `NumberLong()`. Databases appear as schemas and collections as tables; the structure view infers fields from sample documents. Clicking a collection opens a `find({})` query. Read-only connections allow only read commands. The Data Viewer, row editing, import, ER diagram, schema comparison, EXPLAIN and the Activity Monitor are not available for MongoDB yet. Atlas clusters connect through the DNS seed list (`mongodb+srv`) option.
 - **Java:** end users do not need Java. The application bundles an Eclipse Temurin 21 JRE.
 
 ## Development

@@ -1,5 +1,6 @@
 import type { DatabaseType } from '@tukaka/contracts';
 
+import { reviewMongoCommands } from './mongo.ts';
 import { tokenize, tokenizerOptions, type Token } from './sql-completion/tokenizer.ts';
 
 /**
@@ -218,6 +219,7 @@ export function reviewStatements(
   sql: string,
   type: DatabaseType | null | undefined,
 ): StatementReview[] {
+  if (type === 'mongodb') return reviewMongoCommands(sql);
   return statements(sql, type).map((tokens) => {
     const start = commandStart(tokens);
     const command = word(tokens[start]);

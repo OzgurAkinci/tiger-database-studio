@@ -12,7 +12,7 @@ import type {
   ImportValue,
 } from '@tukaka/contracts';
 
-import { ConnectionContextService } from '../connection-context.service';
+import { assertSqlDriver, ConnectionContextService } from '../connection-context.service';
 import type { ConnectionContext } from '../connection-context.service';
 import type { QueryOptions } from '../database-driver.interface';
 import { ExportPageDto, ImportRowsDto } from '../dto/table-transfer.dto';
@@ -59,6 +59,7 @@ export class TableTransferService {
     dto: ImportRowsDto,
   ): Promise<ImportRowsResponse> {
     const context = await this.contextService.resolve(connectionId);
+    assertSqlDriver(context.driver, 'Importing data');
     const { connection, password, driver } = context;
     assertWritable(connection);
 
@@ -125,6 +126,7 @@ export class TableTransferService {
 
   async exportPage(connectionId: string, dto: ExportPageDto): Promise<ExportPageResponse> {
     const context = await this.contextService.resolve(connectionId);
+    assertSqlDriver(context.driver, 'Exporting all rows');
 
     try {
       if (dto.sql !== undefined) return await this.queryPage(context, dto, dto.sql);

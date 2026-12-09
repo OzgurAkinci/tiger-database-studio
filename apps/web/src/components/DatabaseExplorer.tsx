@@ -38,7 +38,7 @@ import type { ConnectionTestStatus } from '../hooks/useConnections';
 import { schemaKey, type ExplorerState } from '../hooks/useExplorer';
 import { connectionsApi } from '../api/connections';
 import type { TableTab } from '../hooks/useWorkspaceTabs';
-import { databases, qualifiedName } from '../lib/databases';
+import { databases, isMongo, qualifiedName } from '../lib/databases';
 import { supportsActivity } from '../lib/activity';
 import { connectionSafety } from '../lib/environments';
 import { CONNECTION_DRAG_TYPE } from '../lib/dragTypes';
@@ -243,7 +243,7 @@ export default function DatabaseExplorer({
       },
       { separator: true },
       { label: 'Edit Connection…', onSelect: () => onEdit(connection) },
-      ...(onChangePassword && connection.type !== 'sqlite'
+      ...(onChangePassword && connection.type !== 'sqlite' && connection.type !== 'mongodb'
         ? [{ label: 'Change Password…', onSelect: () => onChangePassword(connection) }]
         : []),
       ...(onMoveConnection
@@ -285,7 +285,7 @@ export default function DatabaseExplorer({
     };
 
     return [
-      { label: 'Open Data', onSelect: () => open('data') },
+      { label: isMongo(connection.type) ? 'Find Documents' : 'Open Data', onSelect: () => open('data') },
       { label: 'Show Structure', onSelect: () => open('structure') },
       { label: 'Show DDL', onSelect: () => open('ddl') },
       { separator: true },
@@ -560,6 +560,9 @@ export default function DatabaseExplorer({
                           )
                         )}
                       </button>
+                      {/* Table design, ER diagrams and schema comparison are SQL tools. */}
+                      {!isMongo(connection.type) && (
+                        <>
                       <button
                         type="button"
                         title="New table…"
@@ -576,7 +579,9 @@ export default function DatabaseExplorer({
                       >
                         <Network size={12} />
                       </button>
-                      {onCompareSchema && (
+                        </>
+                      )}
+                      {onCompareSchema && !isMongo(connection.type) && (
                         <button
                           type="button"
                           title="Compare with another schema…"

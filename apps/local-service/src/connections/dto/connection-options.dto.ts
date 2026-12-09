@@ -45,6 +45,17 @@ export class SshTunnelDto {
   privateKeyPath?: string;
 }
 
+export class MongoOptionsDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  authSource?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  srv?: boolean;
+}
+
 export class ConnectionOptionsDto {
   @IsOptional()
   @ValidateNested()
@@ -58,4 +69,9 @@ export class ConnectionOptionsDto {
   @IsOptional()
   @IsBoolean()
   readOnly?: boolean;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => MongoOptionsDto)
+  mongo?: MongoOptionsDto;
 }

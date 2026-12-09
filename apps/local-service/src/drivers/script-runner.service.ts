@@ -3,6 +3,7 @@ import type { QueryResult, ResultSet, ScriptEvent } from '@tukaka/contracts';
 
 import { QueryHistoryService } from '../queries/query-history.service';
 import {
+  assertSqlDriver,
   ConnectionContext,
   ConnectionContextService,
 } from './connection-context.service';
@@ -103,6 +104,7 @@ export class ScriptRunnerService {
   ): Promise<PreparedScript> {
     const statements = statementTexts(dto.sql, dto.statements);
     const context = await this.contextService.resolve(connectionId);
+    assertSqlDriver(context.driver, 'Statement-by-statement scripts');
     const { connection, password, driver } = context;
 
     assertReadOnlySql(connection, dto.sql);

@@ -17,7 +17,12 @@ export type DatabaseType =
   | 'clickhouse'
   | 'oracle'
   /** IBM i (AS400) — Db2 for i, via the jt400 JDBC bridge. */
-  | 'db2i';
+  | 'db2i'
+  /** MongoDB: queries use mongosh syntax instead of SQL. */
+  | 'mongodb';
+
+/** Database types that can use a JDBC driver (Drivers). */
+export type JdbcDatabaseType = Exclude<DatabaseType, 'mongodb'>;
 
 /** SSH tunnel settings (stored in the connection's `options_json` field). */
 export interface SshTunnelConfig {
@@ -37,6 +42,15 @@ export interface ConnectionOptions {
   environment?: ConnectionEnvironment | null;
   /** When true, only read statements run; data changes are rejected. */
   readOnly?: boolean;
+  /** MongoDB-specific settings. */
+  mongo?: MongoConnectionOptions;
+}
+
+export interface MongoConnectionOptions {
+  /** Database the user is defined in (default `admin`). */
+  authSource?: string;
+  /** Resolve the host as a DNS seed list (`mongodb+srv://`, e.g. MongoDB Atlas). */
+  srv?: boolean;
 }
 
 export type ConnectionEnvironment = 'development' | 'test' | 'staging' | 'production';
@@ -128,7 +142,7 @@ export interface JdbcDriver {
   id: string;
   name: string;
   /** Database type the driver is used for. */
-  db_type: DatabaseType;
+  db_type: JdbcDatabaseType;
   /** java.sql.Driver class; detected from the jars if empty. */
   driver_class: string | null;
   /**
@@ -155,7 +169,7 @@ export interface MavenArtifact {
 
 /** Recommended driver settings for a database type. */
 export interface JdbcDriverPreset {
-  dbType: DatabaseType;
+  dbType: JdbcDatabaseType;
   driverClass: string;
   urlTemplate: string;
   maven: MavenArtifact;
@@ -166,7 +180,7 @@ export interface JdbcDriverPreset {
 
 export interface CreateJdbcDriverPayload {
   name: string;
-  dbType: DatabaseType;
+  dbType: JdbcDatabaseType;
   driverClass?: string | null;
   urlTemplate: string;
   description?: string | null;

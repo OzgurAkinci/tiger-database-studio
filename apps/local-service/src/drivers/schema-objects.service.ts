@@ -24,7 +24,7 @@ import type {
 } from '@tukaka/contracts';
 
 import { QueryHistoryService } from '../queries/query-history.service';
-import { ConnectionContextService } from './connection-context.service';
+import { assertSqlDriver, ConnectionContextService } from './connection-context.service';
 import {
   ApplyChangesDto,
   ExplainDto,
@@ -227,6 +227,7 @@ export class SchemaObjectsService {
   ): Promise<SchemaSnapshotResponse> {
     const { connection, password, driver } =
       await this.contextService.resolve(connectionId);
+    assertSqlDriver(driver, 'Schema comparison');
 
     return this.upstream('Schema snapshot', async () => {
       const [allTables, columns, foreignKeys] = await Promise.all([
@@ -289,6 +290,7 @@ export class SchemaObjectsService {
   ): Promise<ErDiagramResponse> {
     const { connection, password, driver } =
       await this.contextService.resolve(connectionId);
+    assertSqlDriver(driver, 'The ER diagram');
 
     return this.upstream('ER diagram', async () => {
       const [tables, columns, foreignKeys] = await Promise.all([
@@ -356,6 +358,7 @@ export class SchemaObjectsService {
   ): Promise<ApplyChangesResponse> {
     const { connection, password, driver } =
       await this.contextService.resolve(connectionId);
+    assertSqlDriver(driver, 'Row editing');
 
     if (!dto.dryRun) assertWritable(connection);
 

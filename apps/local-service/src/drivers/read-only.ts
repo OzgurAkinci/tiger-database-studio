@@ -1,6 +1,7 @@
 import { ForbiddenException } from '@nestjs/common';
 
 import { parseOptions, type ConnectionProfile } from '../connections/connections.service';
+import { findMongoWrite, MongoSyntaxError } from './mongo/mongo-shell';
 
 /**
  * Read-only connection check: only statements that read data are allowed.
@@ -159,10 +160,22 @@ export function isReadOnlyConnection(profile: Pick<ConnectionProfile, 'options_j
   return parseOptions(profile.options_json).readOnly === true;
 }
 
-/** Rejects SQL that writes on a read-only connection. */
-export function assertReadOnlySql(profile: Pick<ConnectionProfile, 'options_json'>, sql: string): void {
+/**
+ * Rejects SQL that writes on a read-only connection. For MongoDB the text is
+ * mongosh commands; a syntax error is left for the driver to report.
+ */
+export function assertReadOnlySql(
+  profile: Pick<ConnectionProfile, 'options_json'> & { type?: ConnectionProfile['type'] },
+  sql: string,
+): void {
   if (!isReadOnlyConnection(profile)) return;
-  const reason = findWriteStatement(sql);
+  let reason: string | null;
+  try {
+    reason = profile.type === 'mongodb' ? findMongoWrite(sql) : findWriteStatement(sql);
+  } catch (error) {
+    if (error instanceof MongoSyntaxError) return;
+    throw error;
+  }
   if (reason) {
     throw new ForbiddenException(
       `This connection is read-only: ${reason}. Turn off "Read-only connection" in the connection settings to change data.`,

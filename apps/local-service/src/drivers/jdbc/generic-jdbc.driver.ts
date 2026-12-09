@@ -20,7 +20,7 @@ import {
   SchemaColumnRow,
   SqlDialect,
 } from '../database-driver.interface';
-import type { ResultSet } from '@tukaka/contracts';
+import type { JdbcDatabaseType, ResultSet } from '@tukaka/contracts';
 import { buildTableDdl } from '../ddl-builders';
 import { withResultSets, writeSet } from '../result-sets';
 import { PoolRegistry } from '../pool-registry';
@@ -41,7 +41,7 @@ import {
 } from '../sql-splitter';
 import { JdbcBridge, type JdbcQueryResult } from './jdbc-bridge';
 
-const DIALECTS: Record<ConnectionProfile['type'], SqlDialect> = {
+const DIALECTS: Record<JdbcDatabaseType, SqlDialect> = {
   postgresql: postgresDialect,
   mysql: mysqlDialect,
   mariadb: mysqlDialect,

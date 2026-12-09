@@ -10,7 +10,8 @@ import type {
 import { errorMessage } from '../api/client';
 import { connectionsApi } from '../api/connections';
 import type { TableTab } from '../hooks/useWorkspaceTabs';
-import { databases, qualifiedName } from '../lib/databases';
+import { databases, isMongo, qualifiedName } from '../lib/databases';
+import { mongoFindCommand } from '../lib/mongo';
 import { useAppSettings } from '../hooks/useSettings';
 import { dropColumnSql } from '../lib/ddl';
 import { formatSql } from '../lib/sqlFormat';
@@ -121,7 +122,9 @@ export default function TableTabView({
   const safety = connectionSafety(connection);
   // Data and structure cannot be changed on a read-only connection (the service rejects it too).
   const canEdit = Boolean(info?.supports.rowEditing) && isTable && !safety.readOnly;
-  const canAlter = Boolean(type) && isTable && !safety.readOnly;
+  // MongoDB collections have no fixed columns to alter, and no Data Viewer yet.
+  const mongo = isMongo(type);
+  const canAlter = Boolean(type) && isTable && !safety.readOnly && !mongo;
 
   const selectView = (view: TableTab['view']) => {
     if (view === 'data') setDataOpened(true);
@@ -130,7 +133,11 @@ export default function TableTabView({
   };
 
   const openInEditor = () => {
-    onQueryTable(`SELECT *\nFROM ${qualifiedName(type, tab.schema, tab.table)}\nLIMIT 100;`);
+    onQueryTable(
+      mongo
+        ? mongoFindCommand(tab.table)
+        : `SELECT *\nFROM ${qualifiedName(type, tab.schema, tab.table)}\nLIMIT 100;`,
+    );
   };
 
   // DDL from the database may be a single line (e.g. SQLite); it can be formatted on request.
@@ -215,10 +222,12 @@ export default function TableTabView({
 
       {/* Sub tabs */}
       <div className="h-10 shrink-0 flex items-center gap-5 px-5 border-b border-(--c-292d36) bg-(--c-171a21)">
-        <button type="button" onClick={() => selectView('data')} className={subTab('data')}>
-          <Table2 size={13} />
-          Data
-        </button>
+        {!mongo && (
+          <button type="button" onClick={() => selectView('data')} className={subTab('data')}>
+            <Table2 size={13} />
+            Data
+          </button>
+        )}
         <button type="button" onClick={() => selectView('structure')} className={subTab('structure')}>
           <Settings2 size={13} />
           Structure

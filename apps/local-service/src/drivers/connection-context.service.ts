@@ -1,6 +1,7 @@
 
 import {
   BadGatewayException,
+  BadRequestException,
   Injectable,
   ServiceUnavailableException,
 } from '@nestjs/common';
@@ -22,8 +23,11 @@ export interface ConnectionContext {
   driver: DatabaseDriver;
 }
 
-/** Databases that allow connecting without a password (e.g. ClickHouse `default` user). */
-const PASSWORD_OPTIONAL: ReadonlyArray<ConnectionProfile['type']> = ['sqlite', 'clickhouse'];
+/**
+ * Databases that allow connecting without a password (e.g. ClickHouse `default`
+ * user, MongoDB without authentication).
+ */
+const PASSWORD_OPTIONAL: ReadonlyArray<ConnectionProfile['type']> = ['sqlite', 'clickhouse', 'mongodb'];
 
 /**
  * Resolves the profile, password, driver and (if needed) SSH tunnel for a
@@ -79,5 +83,15 @@ export class ConnectionContextService {
 
   markConnected(connectionId: string): void {
     this.connectionsService.markConnected(connectionId);
+  }
+}
+
+/**
+ * Rejects a feature built on SQL (Data Viewer, import, scripts, schema compare,
+ * ER diagram) for a driver queried in another language (MongoDB).
+ */
+export function assertSqlDriver(driver: DatabaseDriver, feature: string): void {
+  if ((driver.queryLanguage ?? 'sql') !== 'sql') {
+    throw new BadRequestException(`${feature} is not available for this database yet.`);
   }
 }

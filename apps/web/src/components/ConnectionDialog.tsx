@@ -5,6 +5,8 @@ import type {
   ConnectionCollection,
   ConnectionEnvironment,
   ConnectionOptions,
+  JdbcDatabaseType,
+  MongoConnectionOptions,
   DatabaseType,
   JdbcDriver,
   SshTunnelConfig,
@@ -51,6 +53,8 @@ export interface ConnectionConfig {
   environment?: ConnectionEnvironment | null;
   /** Allow read statements only. */
   readOnly?: boolean;
+  /** MongoDB settings (auth database, DNS seed list). */
+  mongo?: MongoConnectionOptions;
 }
 
 interface ConnectionDialogProps {
@@ -63,7 +67,7 @@ interface ConnectionDialogProps {
   /** Defined JDBC drivers (Drivers section). */
   drivers?: JdbcDriver[];
   /** Opens the Drivers section (with the new driver form for the given type). */
-  onManageDrivers?: (type: DatabaseType) => void;
+  onManageDrivers?: (type: JdbcDatabaseType) => void;
   initialConfig?: {
     collection_id?: string | null;
     driver_id?: string | null;
@@ -129,6 +133,8 @@ export default function ConnectionDialog({
       : null,
   );
   const [readOnly, setReadOnly] = useState(initialOptions.readOnly === true);
+  const [authSource, setAuthSource] = useState(initialOptions.mongo?.authSource ?? '');
+  const [srv, setSrv] = useState(initialOptions.mongo?.srv === true);
 
   const [sshOpen, setSshOpen] = useState(Boolean(initialSsh?.enabled));
   const [ssh, setSsh] = useState<SshTunnelConfig>(
@@ -211,6 +217,7 @@ export default function ConnectionDialog({
         ssh: { ...ssh, enabled: ssh.enabled && Boolean(ssh.host && ssh.username) },
         ...(sshSecret && { sshSecret }),
       }),
+      ...(type === 'mongodb' && { mongo: { authSource: authSource.trim(), srv } }),
     });
   };
 
@@ -274,6 +281,7 @@ export default function ConnectionDialog({
               </p>
             </div>
 
+            {type !== 'mongodb' && (
             <div>
               <div className="mb-1.5 flex items-center justify-between">
                 <label className={`${labelClass} mb-0`} htmlFor="connection-driver">Driver</label>
@@ -314,6 +322,7 @@ export default function ConnectionDialog({
                     : `No ${info.label} drivers defined. Use "Manage drivers…" to add one (download it automatically or add its .jar files).`}
               </p>
             </div>
+            )}
 
             <div>
               <label className={labelClass} htmlFor="connection-name">Connection Name</label>
@@ -463,7 +472,9 @@ export default function ConnectionDialog({
                     <label className={labelClass} htmlFor="connection-port">Port</label>
                     <input
                       id="connection-port"
-                      required
+                      required={!(type === 'mongodb' && srv)}
+                      disabled={type === 'mongodb' && srv}
+                      title={type === 'mongodb' && srv ? 'The DNS seed list provides the ports' : undefined}
                       type="number"
                       min="1"
                       max="65535"
@@ -495,10 +506,10 @@ export default function ConnectionDialog({
                     <label className={labelClass} htmlFor="connection-username">Username</label>
                     <input
                       id="connection-username"
-                      required
+                      required={!info.credentialsOptional}
                       value={username}
                       onChange={(event) => setUsername(event.target.value)}
-                      placeholder="Database username"
+                      placeholder={info.credentialsOptional ? 'None (no authentication)' : 'Database username'}
                       className={inputClass}
                     />
                   </div>
@@ -514,6 +525,35 @@ export default function ConnectionDialog({
                     />
                   </div>
                 </div>
+
+                {type === 'mongodb' && (
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className={labelClass} htmlFor="connection-auth-source">Auth database</label>
+                      <input
+                        id="connection-auth-source"
+                        value={authSource}
+                        onChange={(event) => setAuthSource(event.target.value)}
+                        placeholder="admin"
+                        disabled={!username}
+                        className={`${inputClass} disabled:opacity-50`}
+                      />
+                      <p className={hintClass}>Database the user is defined in.</p>
+                    </div>
+                    <label className="flex items-start gap-2 pt-6 text-xs text-gray-300">
+                      <input
+                        type="checkbox"
+                        checked={srv}
+                        onChange={(event) => setSrv(event.target.checked)}
+                        className="mt-0.5"
+                      />
+                      <span>
+                        DNS seed list (mongodb+srv)
+                        <span className={`${hintClass} block`}>For MongoDB Atlas clusters.</span>
+                      </span>
+                    </label>
+                  </div>
+                )}
 
                 {info.supports.ssl && sslFromTemplate && (
                   <p className={hintClass}>

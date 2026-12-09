@@ -1,4 +1,4 @@
-import type { DatabaseType, JdbcDriverPreset } from '@tukaka/contracts';
+import type { JdbcDatabaseType, JdbcDriverPreset } from '@tukaka/contracts';
 
 export interface DriverPresetDefinition extends JdbcDriverPreset {
   /** Versions shown in the Maven version list (e.g. jre11 for SQL Server). */
@@ -13,7 +13,7 @@ export const PRERELEASE = /(alpha|beta|rc\d*|snapshot|preview|-m\d+)/i;
  * Central" option uses these artifacts; the URL template and class name are
  * initial values for the form.
  */
-export const DRIVER_PRESETS: Record<DatabaseType, DriverPresetDefinition> = {
+export const DRIVER_PRESETS: Record<JdbcDatabaseType, DriverPresetDefinition> = {
   postgresql: {
     dbType: 'postgresql',
     driverClass: 'org.postgresql.Driver',

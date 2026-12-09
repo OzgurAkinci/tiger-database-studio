@@ -42,9 +42,9 @@ export class UpdateConnectionDto {
   @Max(65535)
   port?: number;
 
+  // Empty only for MongoDB (no authentication); ConnectionsService.update checks the rest.
   @IsOptional()
   @IsString()
-  @IsNotEmpty()
   @MaxLength(255)
   username?: string;
 

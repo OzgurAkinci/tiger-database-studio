@@ -7,9 +7,9 @@ import {
   Matches,
   MaxLength,
 } from 'class-validator';
-import type { DatabaseType } from '@tukaka/contracts';
+import type { JdbcDatabaseType } from '@tukaka/contracts';
 
-import { CONNECTION_TYPES } from '../../connections/dto/create-connection.dto';
+import { JDBC_CONNECTION_TYPES } from '../../connections/dto/create-connection.dto';
 
 /** Java class name (package.Class). */
 const CLASS_NAME = /^[A-Za-z_$][\w$]*(\.[A-Za-z_$][\w$]*)*$/;
@@ -21,8 +21,8 @@ export class CreateJdbcDriverDto {
   @MaxLength(100)
   name!: string;
 
-  @IsIn(CONNECTION_TYPES)
-  dbType!: DatabaseType;
+  @IsIn(JDBC_CONNECTION_TYPES)
+  dbType!: JdbcDatabaseType;
 
   @IsOptional()
   @IsString()
@@ -69,8 +69,8 @@ export class UpdateJdbcDriverDto {
 }
 
 export class MavenArtifactQueryDto {
-  @IsIn(CONNECTION_TYPES)
-  dbType!: DatabaseType;
+  @IsIn(JDBC_CONNECTION_TYPES)
+  dbType!: JdbcDatabaseType;
 
   @IsOptional()
   @Matches(COORDINATE)

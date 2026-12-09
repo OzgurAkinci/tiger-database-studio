@@ -32,6 +32,7 @@
     "better-sqlite3": "file:../../vendor/npm/better-sqlite3-13.1.1.tgz",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.15.1",
+    "mongodb": "^7.10.0",
     "mssql": "^12.8.1",
     "mysql2": "^3.24.6",
     "oracledb": "^26.0.0",

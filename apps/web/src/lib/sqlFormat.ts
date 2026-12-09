@@ -4,7 +4,7 @@ import type { DatabaseType } from '@tukaka/contracts';
 import { DEFAULT_SETTINGS, type FormatSettings } from './settings.ts';
 
 /** sql-formatter equivalent of the connection type. */
-const languages: Record<DatabaseType, SqlLanguage> = {
+const languages: Record<Exclude<DatabaseType, 'mongodb'>, SqlLanguage> = {
   postgresql: 'postgresql',
   mysql: 'mysql',
   mariadb: 'mariadb',
@@ -28,6 +28,7 @@ export function formatSql(
 ): string {
   const options = { ...settings, tabWidth };
 
+  if (databaseType === 'mongodb') throw new Error('MongoDB commands cannot be formatted.');
   const language = databaseType ? languages[databaseType] : 'sql';
 
   try {

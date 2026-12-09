@@ -34,6 +34,8 @@ const PROGRAM_BODY =
 
 /** Finds the parameters in the SQL, skipping comments, strings and quoted names. */
 export function findParameters(sql: string, type: DatabaseType | null): QueryParameter[] {
+  // MongoDB commands are not SQL: `{ name: 1 }` is not a parameter.
+  if (type === 'mongodb') return [];
   const named = !PROGRAM_BODY.test(sql);
   // In PostgreSQL, ? is a JSON operator.
   const positional = type !== 'postgresql';

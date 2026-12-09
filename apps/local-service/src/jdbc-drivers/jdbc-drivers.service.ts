@@ -14,6 +14,7 @@ import { Subject } from 'rxjs';
 
 import type {
   DatabaseType,
+  JdbcDatabaseType,
   DetectDriverClassResponse,
   DownloadDriverPayload,
   JdbcDriver,
@@ -47,7 +48,7 @@ type DriverRow = Omit<JdbcDriver, 'files' | 'connection_count'>;
 export interface JdbcDriverRuntime {
   id: string;
   name: string;
-  dbType: DatabaseType;
+  dbType: JdbcDatabaseType;
   driverClass: string | null;
   urlTemplate: string;
   jars: string[];
@@ -139,7 +140,7 @@ export class JdbcDriversService implements OnModuleDestroy {
   /** When saving a connection: does the driver exist and does its type match? */
   assertUsableFor(id: string, type: DatabaseType): void {
     const row = this.db.prepare('SELECT db_type FROM jdbc_drivers WHERE id = ?').get(id) as
-      | { db_type: DatabaseType }
+      | { db_type: JdbcDatabaseType }
       | undefined;
 
     if (!row) throw new BadRequestException('Driver not found.');
@@ -263,7 +264,7 @@ export class JdbcDriversService implements OnModuleDestroy {
     return this.findOne(id);
   }
 
-  private artifactFor(dbType: DatabaseType, payload?: Partial<MavenArtifact>): MavenArtifact {
+  private artifactFor(dbType: JdbcDatabaseType, payload?: Partial<MavenArtifact>): MavenArtifact {
     if (payload?.group && payload.artifact) {
       return {
         group: payload.group.trim(),
@@ -276,7 +277,7 @@ export class JdbcDriversService implements OnModuleDestroy {
   }
 
   async listVersions(
-    dbType: DatabaseType,
+    dbType: JdbcDatabaseType,
     custom?: Partial<MavenArtifact>,
   ): Promise<MavenVersionsResponse> {
     const artifact = this.artifactFor(dbType, custom);

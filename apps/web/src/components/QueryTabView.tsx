@@ -23,7 +23,7 @@ import type {
 } from '@tukaka/contracts';
 
 import { isDirty, type QueryTab } from '../hooks/useWorkspaceTabs';
-import { databases } from '../lib/databases';
+import { databases, isMongo } from '../lib/databases';
 import { connectionSafety } from '../lib/environments';
 import { lineAndColumn } from '../lib/errorLocation';
 import { DEFAULT_LAYOUT, setLayout, useLayoutSizes } from '../lib/layout';
@@ -177,11 +177,13 @@ export default function QueryTabView({
   // A statement-by-statement script stops between statements even if the driver cannot cancel.
   const canCancel = (connection ? databases[connection.type].supports.cancel : true) || Boolean(tab.progress);
   const canExplain = connection ? databases[connection.type].supports.explain : true;
+  // Exporting all rows re-runs the query page by page in SQL; not available for MongoDB yet.
+  const canExportAll = !isMongo(connection?.type);
   // Source table of the result for INSERT copies / exports (simple queries only).
   const resultTable = useMemo(
     // In a multi-statement script the source table is unknown.
-    () => (resultSets ? null : guessTableName(tab.lastRunSql)),
-    [resultSets, tab.lastRunSql],
+    () => (resultSets || !canExportAll ? null : guessTableName(tab.lastRunSql)),
+    [resultSets, canExportAll, tab.lastRunSql],
   );
   const canTransact = connection ? databases[connection.type].supports.transactions : true;
 
@@ -486,6 +488,7 @@ export default function QueryTabView({
               tableName={resultTable}
               databaseType={connection?.type ?? null}
               {...(!resultSets &&
+                canExportAll &&
                 tab.lastRunSql &&
                 tab.connectionId &&
                 shown &&
@@ -734,7 +737,7 @@ export default function QueryTabView({
             {shown?.truncated && (
               <span className="text-amber-400">
                 Limited to first {shown.rowCount} rows
-                {!resultSets && tab.lastRunSql && tab.connectionId && (
+                {!resultSets && canExportAll && tab.lastRunSql && tab.connectionId && (
                   <>
                     {' · '}
                     <button

@@ -13,7 +13,7 @@ import {
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
-import type { DatabaseType } from '@tukaka/contracts';
+import type { DatabaseType, JdbcDatabaseType } from '@tukaka/contracts';
 
 import { ConnectionOptionsDto } from './connection-options.dto';
 
@@ -28,7 +28,13 @@ export const CONNECTION_TYPES: ConnectionType[] = [
   'clickhouse',
   'oracle',
   'db2i',
+  'mongodb',
 ];
+
+/** Connection types that can use a JDBC driver (Drivers). */
+export const JDBC_CONNECTION_TYPES = CONNECTION_TYPES.filter(
+  (type): type is JdbcDatabaseType => type !== 'mongodb',
+);
 
 export type SslMode =
   | 'disable'
@@ -63,7 +69,11 @@ export class CreateConnectionDto {
   @Max(65535)
   port?: number;
 
-  @ValidateIf((dto: CreateConnectionDto) => dto.type !== 'sqlite')
+  // MongoDB servers often run without authentication: the username may be empty.
+  @ValidateIf(
+    (dto: CreateConnectionDto) =>
+      dto.type !== 'sqlite' && !(dto.type === 'mongodb' && !dto.username),
+  )
   @IsString()
   @IsNotEmpty()
   @MaxLength(255)

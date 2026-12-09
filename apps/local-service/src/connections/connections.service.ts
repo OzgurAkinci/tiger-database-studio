@@ -42,6 +42,7 @@ export function mergeOptions(
     if (patch.ssh !== undefined) merged.ssh = patch.ssh;
     if (patch.environment !== undefined) merged.environment = patch.environment ?? null;
     if (patch.readOnly !== undefined) merged.readOnly = patch.readOnly === true;
+    if (patch.mongo !== undefined) merged.mongo = patch.mongo;
     return merged;
 }
 
@@ -110,7 +111,8 @@ export class ConnectionsService {
                 host: dto.host ?? null,
                 port: dto.port ?? null,
                 database: dto.database.trim(),
-                username: dto.username ?? null,
+                // An empty MongoDB username means no authentication.
+                username: dto.username || null,
                 ssl_mode: dto.sslMode ?? 'prefer',
                 options_json: JSON.stringify(dto.options ?? {}),
                 collection_id: dto.collectionId ?? null,
@@ -164,7 +166,7 @@ export class ConnectionsService {
             database: dto.database?.trim() ?? current.database,
             host: dto.host ?? current.host,
             port: dto.port ?? current.port,
-            username: dto.username ?? current.username,
+            username: dto.username !== undefined ? dto.username || null : current.username,
             ssl_mode: dto.sslMode ?? current.ssl_mode,
             options_json:
                 dto.options !== undefined
@@ -179,7 +181,7 @@ export class ConnectionsService {
             if (
                 !updated.host ||
                 !updated.port ||
-                !updated.username
+                (!updated.username && current.type !== 'mongodb')
             ) {
                 throw new BadRequestException('Invalid connection configuration.');
             }

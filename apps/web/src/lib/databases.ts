@@ -1,10 +1,11 @@
-import type { DatabaseType } from '@tukaka/contracts';
+import type { DatabaseType, JdbcDatabaseType } from '@tukaka/contracts';
 
-export type DatabaseGroup = 'server' | 'analytics' | 'file';
+export type DatabaseGroup = 'server' | 'analytics' | 'document' | 'file';
 
 export const databaseGroups: Record<DatabaseGroup, string> = {
   server: 'Relational databases',
   analytics: 'Analytics',
+  document: 'Document databases',
   file: 'Local files',
 };
 
@@ -30,6 +31,13 @@ export interface DatabaseInfo {
   color: string;
   /** Whether it is server-based (host/port/user). */
   server: boolean;
+  /**
+   * Query language of the editor (default SQL). `mongo`: mongosh commands; the
+   * SQL tools (formatting, parameters, Data Viewer, ER diagram…) are hidden.
+   */
+  queryLanguage?: 'sql' | 'mongo';
+  /** Username and password may be left empty (no authentication). */
+  credentialsOptional?: boolean;
   supports: {
     /** Inserting/editing/deleting rows in the Data Viewer. */
     rowEditing: boolean;
@@ -146,6 +154,24 @@ export const databases: Record<DatabaseType, DatabaseInfo> = {
     // Row editing requires commitment control: tables must be journaled.
     supports: { rowEditing: true, routines: true, cancel: true, ssl: true, explain: false, transactions: true },
   },
+  mongodb: {
+    label: 'MongoDB',
+    sslNoNegotiation: true,
+    description:
+      'MongoDB 4.2+ and Atlas. Queries use mongosh syntax: db.users.find({ age: { $gt: 30 } }).',
+    group: 'document',
+    databaseLabel: 'Default database',
+    databasePlaceholder: 'test',
+    portHint: 'Several hosts: host1:27017,host2:27017. For Atlas, enter the cluster host and turn on DNS seed list.',
+    defaultPort: 27017,
+    defaultDatabase: 'test',
+    defaultUsername: '',
+    color: 'text-green-400',
+    server: true,
+    queryLanguage: 'mongo',
+    credentialsOptional: true,
+    supports: { rowEditing: false, routines: false, cancel: false, ssl: true, explain: false, transactions: false },
+  },
   sqlite: {
     label: 'SQLite',
     description: 'A local SQLite database file.',
@@ -162,6 +188,16 @@ export const databases: Record<DatabaseType, DatabaseInfo> = {
 };
 
 export const databaseTypes = Object.keys(databases) as DatabaseType[];
+
+/** Types that can use a JDBC driver (Drivers). */
+export const jdbcDatabaseTypes = databaseTypes.filter(
+  (type): type is JdbcDatabaseType => type !== 'mongodb',
+);
+
+/** Whether the connection is queried with mongosh commands instead of SQL. */
+export function isMongo(type: DatabaseType | null | undefined): boolean {
+  return Boolean(type && databases[type].queryLanguage === 'mongo');
+}
 
 /** Quotes an identifier (table/column name) for the database. */
 export function quoteIdentifier(type: DatabaseType | undefined, name: string): string {

@@ -25,7 +25,7 @@ function serverFields(config: ConnectionConfig) {
     port: config.port,
     username: config.username,
     sslMode: config.sslMode,
-    options: { ...options, ssh: config.ssh },
+    options: { ...options, ssh: config.ssh, ...(config.mongo && { mongo: config.mongo }) },
   };
 }
 
