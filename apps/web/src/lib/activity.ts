@@ -8,6 +8,7 @@ const ACTIVITY_TYPES: ReadonlySet<DatabaseType> = new Set([
   'mssql',
   'oracle',
   'clickhouse',
+  'mongodb',
 ]);
 
 export const supportsActivity = (type: DatabaseType | null | undefined) =>

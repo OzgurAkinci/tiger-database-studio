@@ -53,6 +53,7 @@ import { oneDark } from '@codemirror/theme-one-dark';
 import type { CompletionMetadata, DatabaseType } from '@tukaka/contracts';
 
 import { useAppSettings } from '../hooks/useSettings';
+import { mongoCompletionSource } from '../lib/sql-completion/mongoSource';
 import type { MenuEntry } from '../lib/menu';
 import type { EditorSettings, FormatSettings } from '../lib/settings';
 import { codeMirrorKey, shortcutFor, type ShortcutOverrides } from '../lib/shortcuts';
@@ -392,10 +393,11 @@ function languageExtension(
   databaseType: DatabaseType | null | undefined,
   objects: CompletionSource,
   snippets: CompletionSource,
+  mongo: CompletionSource,
 ) {
   // MongoDB: mongosh commands are JavaScript; SQL completion does not apply.
   if (databaseType === 'mongodb') {
-    return [javascript(), javascriptLanguage.data.of({ autocomplete: mongoMethodCompletion })];
+    return [javascript(), javascriptLanguage.data.of({ autocomplete: mongo })];
   }
   const dialect = databaseType ? dialects[databaseType] : StandardSQL;
   return [
@@ -405,48 +407,11 @@ function languageExtension(
   ];
 }
 
-const MONGO_METHODS = [
-  'find',
-  'findOne',
-  'aggregate',
-  'countDocuments',
-  'estimatedDocumentCount',
-  'distinct',
-  'getIndexes',
-  'insertOne',
-  'insertMany',
-  'updateOne',
-  'updateMany',
-  'replaceOne',
-  'deleteOne',
-  'deleteMany',
-  'createIndex',
-  'sort',
-  'limit',
-  'skip',
-  'projection',
-  'explain',
-  'getCollection',
-  'getCollectionNames',
-  'runCommand',
-];
-
 /** Highlighting for read-only code (DDL, definitions): mongosh for MongoDB, otherwise SQL. */
 function readOnlyLanguage(databaseType: DatabaseType | null | undefined) {
   if (databaseType === 'mongodb') return javascript();
   return sql({ dialect: databaseType ? dialects[databaseType] : StandardSQL });
 }
-
-/** Method names after a dot in a mongosh command. */
-const mongoMethodCompletion: CompletionSource = (context) => {
-  const word = context.matchBefore(/\.[A-Za-z]*$/);
-  if (!word) return null;
-  return {
-    from: word.from + 1,
-    options: MONGO_METHODS.map((label) => ({ label, type: 'method', apply: `${label}(` })),
-    validFor: /^[A-Za-z]*$/,
-  };
-};
 
 /** Snippets in the suggestion list (once the start of a trigger is typed). */
 function snippetSource(getSnippets: () => Snippet[]): CompletionSource {
@@ -926,6 +891,7 @@ export default function SqlEditor({
 
   // Created together with the editor (see the effect below).
   const objectCompletion = useRef<CompletionSource | null>(null);
+  const mongoCompletion = useRef<CompletionSource | null>(null);
 
   // Short notices such as formatting errors disappear after a few seconds.
   useEffect(() => {
@@ -1031,6 +997,7 @@ export default function SqlEditor({
 
     objectCompletion.current = sqlCompletionSource(() => completionEnv.current);
     snippetCompletionSource.current = snippetSource(() => snippetsRef.current);
+    mongoCompletion.current = mongoCompletionSource(() => completionEnv.current);
 
     const view = new EditorView({
       doc: value,
@@ -1047,7 +1014,7 @@ export default function SqlEditor({
         basicSetup,
         statementGutter,
         languageCompartment.current.of(
-          languageExtension(databaseType, objectCompletion.current, snippetCompletionSource.current),
+          languageExtension(databaseType, objectCompletion.current, snippetCompletionSource.current, mongoCompletion.current),
         ),
         themeCompartment.current.of(themeExtension(theme)),
         optionsCompartment.current.of(optionsExtension(editorOptions)),
@@ -1156,7 +1123,7 @@ export default function SqlEditor({
   useEffect(() => {
     viewRef.current?.dispatch({
       effects: languageCompartment.current.reconfigure(
-        languageExtension(databaseType, objectCompletion.current!, snippetCompletionSource.current!),
+        languageExtension(databaseType, objectCompletion.current!, snippetCompletionSource.current!, mongoCompletion.current!),
       ),
     });
   }, [databaseType]);

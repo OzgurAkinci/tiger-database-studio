@@ -8,7 +8,8 @@ import {
   MongoClient,
   type MongoClientOptions,
 } from 'mongodb';
-import type { ResultSet, RowChange } from '@tukaka/contracts';
+import { randomUUID } from 'node:crypto';
+import type { ActivityAction, ActivitySnapshot, ResultSet, RowChange } from '@tukaka/contracts';
 
 import { ConnectionProfile, parseOptions } from '../../connections/connections.service';
 import { POOL_SIZE } from '../connection-limits';
@@ -33,6 +34,8 @@ import {
 } from '../database-driver.interface';
 import { PoolRegistry } from '../pool-registry';
 import { readSet, withResultSets, writeSet } from '../result-sets';
+import { mongoActivity } from './mongo-activity';
+import { explainableCommand, explainToNodes } from './mongo-explain';
 import { commandName, type MongoCommand, parseMongoCommands } from './mongo-shell';
 import {
   buildMongoFilter,
@@ -170,12 +173,24 @@ export function mongoClientConfig(
   return { uri: `${srv ? 'mongodb+srv' : 'mongodb'}://${hosts.join(',')}/`, options };
 }
 
+/**
+ * Added to every operation of an editor query: the comment finds the query's
+ * server operations to stop with killOp, the signal stops waiting on the client.
+ */
+interface OperationTag {
+  comment: string;
+  signal: AbortSignal;
+}
+
+/** Prefix of the comment that tags the app's operations. */
+const COMMENT_PREFIX = 'tukaka:';
+
 export class MongoDbDriver implements DatabaseDriver {
   readonly dialect = mongoDialect;
 
   readonly queryLanguage = 'mongo' as const;
 
-  readonly supportsCancel = false;
+  readonly supportsCancel = true;
 
   private readonly clients = new PoolRegistry<MongoClient>((client) => client.close());
 
@@ -214,11 +229,18 @@ export class MongoDbDriver implements DatabaseDriver {
     const client = await this.client(connection, password);
     const defaultDatabase = options.schema || connection.database;
     const startedAt = performance.now();
+
+    const controller = new AbortController();
+    const base: OperationTag = { comment: `${COMMENT_PREFIX}${randomUUID()}`, signal: controller.signal };
+    options.onCancelAvailable?.(async () => {
+      controller.abort(new Error('The query was cancelled.'));
+      await this.killTagged(client, base.comment);
+    });
     const sets: ResultSet[] = [];
     let last: ResultSet | null = null;
 
     for (const command of commands) {
-      const outcome = await this.run(client, defaultDatabase, command, options);
+      const outcome = await this.run(client, defaultDatabase, command, options, base);
       let set: ResultSet;
       if ('affected' in outcome) {
         set = writeSet(outcome.affected);
@@ -249,20 +271,23 @@ export class MongoDbDriver implements DatabaseDriver {
     defaultDatabase: string,
     command: MongoCommand,
     options: QueryOptions,
+    /** `signal` and `comment` added to every operation, for cancelling (see executeQuery). */
+    base: OperationTag,
   ): Promise<Outcome> {
+    const opts = <T extends Document>(extra: T): T & OperationTag => ({ ...extra, ...base });
     const limit = options.maxRows + 1;
     const maxTimeMS = options.timeoutMs;
 
     if (command.kind === 'show') {
       if (command.what === 'dbs') {
-        const { databases } = await client.db('admin').admin().listDatabases({ nameOnly: false });
+        const { databases } = await client.db('admin').admin().listDatabases(opts({ nameOnly: false }));
         return {
           documents: databases.map(({ name, sizeOnDisk, empty }) => ({ name, sizeOnDisk, empty })),
         };
       }
       const collections = await client
         .db(defaultDatabase)
-        .listCollections({}, { nameOnly: true })
+        .listCollections({}, opts({ nameOnly: true }))
         .toArray();
       return {
         documents: collections
@@ -281,28 +306,28 @@ export class MongoDbDriver implements DatabaseDriver {
           const target = command.method === 'adminCommand' ? client.db('admin') : db;
           const document = typeof first === 'string' ? { [first]: 1 } : documentArg(first, 'The command');
           if (!commandName([document])) throw new Error('The command document is empty.');
-          return { documents: [await target.command(document)] };
+          return { documents: [await target.command(document, base)] };
         }
         case 'getCollectionNames': {
-          const collections = await db.listCollections({}, { nameOnly: true }).toArray();
+          const collections = await db.listCollections({}, opts({ nameOnly: true })).toArray();
           return { documents: collections.map(({ name }) => ({ name })).sort((a, b) => a.name.localeCompare(b.name)) };
         }
         case 'getCollectionInfos':
-          return { documents: await db.listCollections(optionsArg(first)).toArray() };
+          return { documents: await db.listCollections(opts(optionsArg(first))).toArray() };
         case 'stats':
-          return { documents: [await db.command({ dbStats: 1 })] };
+          return { documents: [await db.command({ dbStats: 1 }, base)] };
         case 'createCollection':
           if (typeof first !== 'string') throw new Error('createCollection() expects a collection name.');
-          await db.createCollection(first, optionsArg(second));
+          await db.createCollection(first, opts(optionsArg(second)));
           return { affected: 0 };
         case 'createView':
           if (typeof first !== 'string' || typeof second !== 'string' || !Array.isArray(third)) {
             throw new Error('createView() expects a name, a source collection and a pipeline.');
           }
-          await db.createCollection(first, { viewOn: second, pipeline: third as Document[] });
+          await db.createCollection(first, opts({ viewOn: second, pipeline: third as Document[] }));
           return { affected: 0 };
         case 'dropDatabase':
-          await db.dropDatabase();
+          await db.dropDatabase(base);
           return { affected: 0 };
       }
     }
@@ -315,7 +340,7 @@ export class MongoDbDriver implements DatabaseDriver {
       case 'find': {
         const filter = documentArg(first, 'The filter', {});
         const findOptions = {
-          ...optionsArg(third),
+          ...opts(optionsArg(third)),
           ...(cursor.projection !== undefined || second !== undefined
             ? { projection: optionsArg(cursor.projection ?? second) }
             : {}),
@@ -324,6 +349,7 @@ export class MongoDbDriver implements DatabaseDriver {
           ...(cursor.hint !== undefined && { hint: cursor.hint as Document }),
           ...(cursor.collation !== undefined && { collation: cursor.collation as CollationOptions }),
           maxTimeMS: cursor.maxTimeMS ?? maxTimeMS,
+          ...base,
         };
 
         if (cursor.count) {
@@ -331,6 +357,7 @@ export class MongoDbDriver implements DatabaseDriver {
             ...(cursor.skip !== undefined && { skip: cursor.skip }),
             ...(cursor.limit !== undefined && { limit: cursor.limit }),
             maxTimeMS: findOptions.maxTimeMS,
+            ...base,
           });
           return { documents: [{ count }] };
         }
@@ -347,9 +374,10 @@ export class MongoDbDriver implements DatabaseDriver {
 
       case 'findOne': {
         const document = await collection.findOne(documentArg(first, 'The filter', {}), {
-          ...optionsArg(third),
+          ...opts(optionsArg(third)),
           ...(second !== undefined && { projection: optionsArg(second) }),
           maxTimeMS,
+          ...base,
         });
         return { documents: document ? [document] : [] };
       }
@@ -357,10 +385,11 @@ export class MongoDbDriver implements DatabaseDriver {
       case 'aggregate': {
         if (!Array.isArray(first)) throw new Error('aggregate() expects a pipeline array ([ … ]).');
         const aggregation = collection.aggregate(first as Document[], {
-          ...optionsArg(second),
+          ...opts(optionsArg(second)),
           ...(cursor.hint !== undefined && { hint: cursor.hint as Document }),
           ...(cursor.collation !== undefined && { collation: cursor.collation as CollationOptions }),
           maxTimeMS: cursor.maxTimeMS ?? maxTimeMS,
+          ...base,
         });
         if (cursor.explain !== undefined) {
           return { documents: [await aggregation.explain(cursor.explain as 'queryPlanner')] };
@@ -371,44 +400,46 @@ export class MongoDbDriver implements DatabaseDriver {
       case 'countDocuments':
       case 'count': {
         const count = await collection.countDocuments(documentArg(first, 'The filter', {}), {
-          ...optionsArg(second),
+          ...opts(optionsArg(second)),
           maxTimeMS,
+          ...base,
         });
         return { documents: [{ count }] };
       }
 
       case 'estimatedDocumentCount':
-        return { documents: [{ count: await collection.estimatedDocumentCount({ maxTimeMS }) }] };
+        return { documents: [{ count: await collection.estimatedDocumentCount({ maxTimeMS, ...base }) }] };
 
       case 'distinct': {
         if (typeof first !== 'string') throw new Error('distinct() expects a field name.');
         const values = await collection.distinct(first, documentArg(second, 'The filter', {}), {
-          ...optionsArg(third),
+          ...opts(optionsArg(third)),
           maxTimeMS,
+          ...base,
         });
         return { documents: values.map((value) => ({ value })) };
       }
 
       case 'getIndexes':
-        return { documents: await collection.indexes() };
+        return { documents: await collection.indexes(base) };
 
       case 'stats':
         return {
           documents: await take(
-            collection.aggregate([{ $collStats: { storageStats: {}, count: {} } }]),
+            collection.aggregate([{ $collStats: { storageStats: {}, count: {} } }], base),
             limit,
           ),
         };
 
       case 'insertOne':
-        await collection.insertOne(documentArg(first, 'The document'), optionsArg(second));
+        await collection.insertOne(documentArg(first, 'The document'), opts(optionsArg(second)));
         return { affected: 1 };
 
       case 'insertMany': {
         if (!Array.isArray(first) || !first.every(isPlainObject)) {
           throw new Error('insertMany() expects an array of documents.');
         }
-        const result = await collection.insertMany(first, optionsArg(second));
+        const result = await collection.insertMany(first, opts(optionsArg(second)));
         return { affected: result.insertedCount };
       }
 
@@ -419,8 +450,8 @@ export class MongoDbDriver implements DatabaseDriver {
         const update = Array.isArray(second) ? (second as Document[]) : documentArg(second, 'The update');
         const result =
           command.method === 'updateOne'
-            ? await collection.updateOne(filter, update, optionsArg(third))
-            : await collection.updateMany(filter, update, optionsArg(third));
+            ? await collection.updateOne(filter, update, opts(optionsArg(third)))
+            : await collection.updateMany(filter, update, opts(optionsArg(third)));
         return { affected: result.modifiedCount + result.upsertedCount };
       }
 
@@ -428,7 +459,7 @@ export class MongoDbDriver implements DatabaseDriver {
         const result = await collection.replaceOne(
           documentArg(first, 'The filter'),
           documentArg(second, 'The replacement'),
-          optionsArg(third),
+          opts(optionsArg(third)),
         );
         return { affected: result.modifiedCount + result.upsertedCount };
       }
@@ -438,8 +469,8 @@ export class MongoDbDriver implements DatabaseDriver {
         const filter = documentArg(first, 'The filter');
         const result =
           command.method === 'deleteOne'
-            ? await collection.deleteOne(filter, optionsArg(second))
-            : await collection.deleteMany(filter, optionsArg(second));
+            ? await collection.deleteOne(filter, opts(optionsArg(second)))
+            : await collection.deleteMany(filter, opts(optionsArg(second)));
         return { affected: result.deletedCount };
       }
 
@@ -449,34 +480,34 @@ export class MongoDbDriver implements DatabaseDriver {
         const filter = documentArg(first, 'The filter');
         const document =
           command.method === 'findOneAndDelete'
-            ? await collection.findOneAndDelete(filter, optionsArg(second))
+            ? await collection.findOneAndDelete(filter, opts(optionsArg(second)))
             : command.method === 'findOneAndReplace'
-              ? await collection.findOneAndReplace(filter, documentArg(second, 'The replacement'), optionsArg(third))
+              ? await collection.findOneAndReplace(filter, documentArg(second, 'The replacement'), opts(optionsArg(third)))
               : await collection.findOneAndUpdate(
                   filter,
                   Array.isArray(second) ? (second as Document[]) : documentArg(second, 'The update'),
-                  optionsArg(third),
+                  opts(optionsArg(third)),
                 );
         return { documents: document ? [document] : [] };
       }
 
       case 'createIndex': {
-        const name = await collection.createIndex(documentArg(first, 'The index keys'), optionsArg(second));
+        const name = await collection.createIndex(documentArg(first, 'The index keys'), opts(optionsArg(second)));
         return { documents: [{ name }] };
       }
 
       case 'dropIndex':
         if (typeof first !== 'string') throw new Error('dropIndex() expects the index name.');
-        await collection.dropIndex(first);
+        await collection.dropIndex(first, base);
         return { affected: 0 };
 
       case 'drop':
-        await collection.drop();
+        await collection.drop(base);
         return { affected: 0 };
 
       case 'renameCollection':
         if (typeof first !== 'string') throw new Error('renameCollection() expects the new name.');
-        await collection.rename(first, { dropTarget: second === true });
+        await collection.rename(first, opts({ dropTarget: second === true }));
         return { affected: 0 };
     }
   }
@@ -776,8 +807,70 @@ export class MongoDbDriver implements DatabaseDriver {
     throw new Error('MongoDB has no stored routines.');
   }
 
-  async explain(): Promise<ExplainResult> {
-    throw new Error('Add .explain() to a find() or aggregate() command to see its plan.');
+  /** Stops the server operations tagged with `comment` (best effort). */
+  private async killTagged(client: MongoClient, comment: string): Promise<void> {
+    try {
+      const admin = client.db('admin');
+      const { inprog } = await admin.command({ currentOp: true, $ownOps: true, 'command.comment': comment });
+      for (const operation of (inprog ?? []) as Document[]) {
+        await admin.command({ killOp: 1, op: operation.opid }).catch(() => undefined);
+      }
+    } catch {
+      // The client-side abort still stops the query in the app.
+    }
+  }
+
+  async explain(
+    connection: ConnectionProfile,
+    password: string | null,
+    text: string,
+    schema?: string,
+  ): Promise<ExplainResult> {
+    const commands = parseMongoCommands(text);
+    if (commands.length !== 1) throw new Error('EXPLAIN takes a single command: select the command to explain.');
+    const [command] = commands;
+    const db = await this.db(connection, password, command.kind === 'collection' ? command.database ?? schema : schema);
+    // queryPlanner: the plan is chosen but the command is not run (writes change nothing).
+    const plan = await db.command(
+      { explain: explainableCommand(command), verbosity: 'queryPlanner' },
+      { timeoutMS: 30_000 },
+    );
+    const { $clusterTime: _clock, operationTime: _time, ok: _ok, ...rest } = plan;
+    return { nodes: explainToNodes(plan), raw: JSON.stringify(toPlain(rest), null, 2) };
+  }
+
+  async getActivity(connection: ConnectionProfile, password: string | null): Promise<ActivitySnapshot> {
+    const admin = await this.db(connection, password, 'admin');
+    // Tried in order: everything (idle connections too), active operations, own operations.
+    // Atlas shared tiers refuse $all; users without the inprog privilege see only their own.
+    const attempts: Array<[Document, string | null]> = [
+      [{ currentOp: true, $all: true }, null],
+      [{ currentOp: true }, 'Only active operations are listed: this server does not allow listing idle connections.'],
+      [{ currentOp: true, $ownOps: true }, 'Only your own operations are listed: your user lacks the inprog privilege.'],
+    ];
+    let lastError: unknown;
+    for (const [command, notice] of attempts) {
+      try {
+        const { inprog } = await admin.command(command, { timeoutMS: 10_000 });
+        return mongoActivity((inprog ?? []) as Document[], notice);
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    throw lastError;
+  }
+
+  async activityAction(
+    connection: ConnectionProfile,
+    password: string | null,
+    sessionId: string,
+    action: ActivityAction,
+  ): Promise<void> {
+    if (action !== 'cancel') throw new Error('MongoDB can only stop operations (killOp), not sessions.');
+    // opid is a number, or "shard:number" on sharded clusters.
+    if (!/^(?:[\w.-]+:)?-?\d{1,12}$/.test(sessionId)) throw new Error(`Invalid operation id: ${sessionId}`);
+    const op = /^-?\d+$/.test(sessionId) ? Number(sessionId) : sessionId;
+    await (await this.db(connection, password, 'admin')).command({ killOp: 1, op });
   }
 
   async executeInTransaction(

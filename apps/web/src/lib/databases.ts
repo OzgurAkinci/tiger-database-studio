@@ -171,7 +171,7 @@ export const databases: Record<DatabaseType, DatabaseInfo> = {
     queryLanguage: 'mongo',
     credentialsOptional: true,
     // Row editing works on documents by _id in the Data Viewer.
-    supports: { rowEditing: true, routines: false, cancel: false, ssl: true, explain: false, transactions: false },
+    supports: { rowEditing: true, routines: false, cancel: true, ssl: true, explain: true, transactions: false },
   },
   sqlite: {
     label: 'SQLite',
