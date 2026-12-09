@@ -122,7 +122,7 @@ export default function TableTabView({
   const safety = connectionSafety(connection);
   // Data and structure cannot be changed on a read-only connection (the service rejects it too).
   const canEdit = Boolean(info?.supports.rowEditing) && isTable && !safety.readOnly;
-  // MongoDB collections have no fixed columns to alter, and no Data Viewer yet.
+  // MongoDB collections have no fixed columns to alter.
   const mongo = isMongo(type);
   const canAlter = Boolean(type) && isTable && !safety.readOnly && !mongo;
 
@@ -222,12 +222,10 @@ export default function TableTabView({
 
       {/* Sub tabs */}
       <div className="h-10 shrink-0 flex items-center gap-5 px-5 border-b border-(--c-292d36) bg-(--c-171a21)">
-        {!mongo && (
-          <button type="button" onClick={() => selectView('data')} className={subTab('data')}>
-            <Table2 size={13} />
-            Data
-          </button>
-        )}
+        <button type="button" onClick={() => selectView('data')} className={subTab('data')}>
+          <Table2 size={13} />
+          Data
+        </button>
         <button type="button" onClick={() => selectView('structure')} className={subTab('structure')}>
           <Settings2 size={13} />
           Structure

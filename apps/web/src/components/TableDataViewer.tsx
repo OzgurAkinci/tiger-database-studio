@@ -157,6 +157,8 @@ export default function TableDataViewer({
   const error = loading ? null : (completed?.error ?? null);
 
   // --- Row editing ------------------------------------------------------------
+  // MongoDB: import and full-table export are built on SQL and not offered yet.
+  const mongo = databaseType === 'mongodb';
   const primaryKey = columns.filter((column) => column.isPrimaryKey).map((column) => column.name);
   const canUpdate = canEdit && primaryKey.length > 0;
 
@@ -346,7 +348,7 @@ export default function TableDataViewer({
               disabled={rows.length === 0}
               tableName={`${schema}.${table}`}
               databaseType={databaseType}
-              onExportAll={() => setTransfer('export')}
+              {...(!mongo && { onExportAll: () => setTransfer('export') })}
               exportAllLabel="Export entire table…"
             />
           </div>
@@ -363,6 +365,7 @@ export default function TableDataViewer({
               Add row
             </button>
 
+            {!mongo && (
             <button
               type="button"
               disabled={editing.pendingCount > 0 || columns.length === 0}
@@ -377,6 +380,7 @@ export default function TableDataViewer({
               <Upload size={12} />
               Import…
             </button>
+            )}
 
             {canUpdate && (
               <button
@@ -686,6 +690,10 @@ export default function TableDataViewer({
       )}
       {review && (
         <ReviewChangesDialog
+          {...(mongo && {
+            subtitle: `${review.length} command(s) will run together`,
+            note: 'On a replica set (such as Atlas) the commands run in one transaction: if one fails, or a document was deleted meanwhile, nothing is saved. On a standalone server they run one by one. Edited values keep the type the field already has.',
+          })}
           statements={review}
           applying={applying}
           error={editError}

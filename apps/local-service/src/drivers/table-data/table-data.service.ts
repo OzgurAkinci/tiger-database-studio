@@ -30,12 +30,36 @@ export class TableDataService {
   ): Promise<TableDataResponse> {
     const { connection, password, driver } =
       await this.contextService.resolve(connectionId);
-    assertSqlDriver(driver, 'The Data Viewer');
+    if (!driver.readTablePage) assertSqlDriver(driver, 'The Data Viewer');
 
     const limit = dto.limit ?? DEFAULT_PAGE_SIZE;
     const offset = dto.offset ?? 0;
 
     try {
+      // Drivers without SQL (MongoDB) read the page themselves. Their documents
+      // have no fixed columns, so filter and sort fields are not checked here.
+      if (driver.readTablePage) {
+        const startedAt = performance.now();
+        const page = await driver.readTablePage(connection, password, schema, table, {
+          limit,
+          offset,
+          sort: dto.sort,
+          filters: dto.filters,
+          includeTotal: dto.includeTotal !== false,
+          timeoutMs: DEFAULT_QUERY_OPTIONS.timeoutMs,
+        });
+        return {
+          success: true,
+          connectionId,
+          schema,
+          table,
+          ...page,
+          limit,
+          offset,
+          durationMs: Math.round(performance.now() - startedAt),
+        };
+      }
+
       const tableColumns = await driver.getColumns(
         connection,
         password,

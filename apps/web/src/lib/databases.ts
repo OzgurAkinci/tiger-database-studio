@@ -33,7 +33,7 @@ export interface DatabaseInfo {
   server: boolean;
   /**
    * Query language of the editor (default SQL). `mongo`: mongosh commands; the
-   * SQL tools (formatting, parameters, Data Viewer, ER diagram…) are hidden.
+   * SQL tools (formatting, parameters, import, ER diagram…) are hidden.
    */
   queryLanguage?: 'sql' | 'mongo';
   /** Username and password may be left empty (no authentication). */
@@ -170,7 +170,8 @@ export const databases: Record<DatabaseType, DatabaseInfo> = {
     server: true,
     queryLanguage: 'mongo',
     credentialsOptional: true,
-    supports: { rowEditing: false, routines: false, cancel: false, ssl: true, explain: false, transactions: false },
+    // Row editing works on documents by _id in the Data Viewer.
+    supports: { rowEditing: true, routines: false, cancel: false, ssl: true, explain: false, transactions: false },
   },
   sqlite: {
     label: 'SQLite',

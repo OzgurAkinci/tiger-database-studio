@@ -1,5 +1,6 @@
 import {
   type AbstractCursor,
+  type ClientSession,
   type CollationOptions,
   type Collection,
   type Db,
@@ -7,7 +8,7 @@ import {
   MongoClient,
   type MongoClientOptions,
 } from 'mongodb';
-import type { ResultSet } from '@tukaka/contracts';
+import type { ResultSet, RowChange } from '@tukaka/contracts';
 
 import { ConnectionProfile, parseOptions } from '../../connections/connections.service';
 import { POOL_SIZE } from '../connection-limits';
@@ -26,11 +27,23 @@ import {
   QueryResult,
   SchemaColumnRow,
   SqlDialect,
+  TableChangesResult,
+  TablePage,
+  TablePageRequest,
 } from '../database-driver.interface';
 import { PoolRegistry } from '../pool-registry';
 import { readSet, withResultSets, writeSet } from '../result-sets';
 import { commandName, type MongoCommand, parseMongoCommands } from './mongo-shell';
-import { documentsToRows, inferColumns } from './mongo-values';
+import {
+  buildMongoFilter,
+  columnTypes,
+  fromCellValue,
+  idCandidates,
+  MongoValueError,
+  shellCollection,
+  toShell,
+} from './mongo-documents';
+import { bsonTypeName, documentsToRows, inferColumns, toPlain } from './mongo-values';
 
 /** Documents sampled to infer the fields of a collection. */
 const SAMPLE_SIZE = 200;
@@ -83,6 +96,18 @@ async function take(cursor: AbstractCursor, count: number): Promise<unknown[]> {
     await cursor.close().catch(() => undefined);
   }
   return documents;
+}
+
+/** A standalone server refuses transactions; the changes then run one by one. */
+function transactionsUnsupported(error: unknown): boolean {
+  const { code, message } = (error ?? {}) as { code?: unknown; message?: unknown };
+  return code === 20 && /transaction numbers/i.test(String(message));
+}
+
+/** A change prepared for the preview and for execution. */
+interface PlannedChange {
+  statement: string;
+  run: (session?: ClientSession) => Promise<number>;
 }
 
 /** Hosts of the connection: `host` may list several (`a:27017,b:27018`). */
@@ -454,6 +479,179 @@ export class MongoDbDriver implements DatabaseDriver {
         await collection.rename(first, { dropTarget: second === true });
         return { affected: 0 };
     }
+  }
+
+  async readTablePage(
+    connection: ConnectionProfile,
+    password: string | null,
+    schema: string,
+    table: string,
+    request: TablePageRequest,
+  ): Promise<TablePage> {
+    const collection = (await this.db(connection, password, schema)).collection(table);
+    const maxTimeMS = request.timeoutMs;
+
+    // Filter values are converted to the field types found in sample documents.
+    const sampled = request.filters?.length ? await this.getColumns(connection, password, schema, table) : [];
+    const filter = buildMongoFilter(request.filters, (field) =>
+      columnTypes(sampled.find((column) => column.name === field)?.dataType),
+    );
+
+    // `_id` keeps the order stable between pages.
+    const sort: Document = request.sort
+      ? { [request.sort.column]: request.sort.direction === 'desc' ? -1 : 1 }
+      : {};
+    if (!('_id' in sort)) sort._id = 1;
+
+    const documents = await take(
+      collection.find(filter, { sort, skip: request.offset, limit: request.limit + 1, maxTimeMS }),
+      request.limit + 1,
+    );
+
+    let totalCount: number | null = null;
+    if (request.includeTotal) {
+      totalCount = request.filters?.length
+        ? await collection.countDocuments(filter, { maxTimeMS })
+        : await collection.estimatedDocumentCount({ maxTimeMS });
+    }
+
+    const { columns, rows } = documentsToRows(documents.slice(0, request.limit));
+    return {
+      columns:
+        columns.length > 0
+          ? columns
+          : (await this.getColumns(connection, password, schema, table)).map((column) => column.name),
+      rows,
+      totalCount,
+      hasMore: documents.length > request.limit,
+    };
+  }
+
+  async applyTableChanges(
+    connection: ConnectionProfile,
+    password: string | null,
+    schema: string,
+    table: string,
+    changes: RowChange[],
+    dryRun: boolean,
+  ): Promise<TableChangesResult> {
+    const client = await this.client(connection, password);
+    const collection = client.db(schema).collection(table);
+    const target = shellCollection(table);
+
+    // New documents take the field types seen in sample documents.
+    const sampled = changes.some((change) => change.type === 'insert')
+      ? await this.getColumns(connection, password, schema, table)
+      : [];
+    const typesOf = (field: string) =>
+      columnTypes(sampled.find((column) => column.name === field)?.dataType);
+
+    const planned: PlannedChange[] = [];
+
+    for (const change of changes) {
+      if (change.type === 'insert') {
+        const document: Document = {};
+        for (const [field, value] of Object.entries(change.values)) {
+          // An empty _id lets the server generate an ObjectId.
+          if (field === '_id' && (value === null || value === '')) continue;
+          document[field] = fromCellValue(
+            value,
+            field === '_id' ? [...new Set(['objectId', 'uuid', ...typesOf(field)])] : typesOf(field),
+            field,
+          );
+        }
+        planned.push({
+          statement: `${target}.insertOne(${toShell(document)})`,
+          run: async (session) => {
+            await collection.insertOne(document, { session });
+            return 1;
+          },
+        });
+        continue;
+      }
+
+      const original = await this.findByKey(collection, change.key);
+      // `_id` can be of any BSON type, not only ObjectId.
+      const filter: Document = { _id: original._id as unknown };
+
+      if (change.type === 'delete') {
+        planned.push({
+          statement: `${target}.deleteOne(${toShell(filter)})`,
+          run: async (session) => {
+            const { deletedCount } = await collection.deleteOne(filter, { session });
+            if (deletedCount !== 1) throw new MongoValueError(`Document ${toShell(filter._id)} was deleted by someone else. No changes were saved.`);
+            return deletedCount;
+          },
+        });
+        continue;
+      }
+
+      const set: Document = {};
+      for (const [field, value] of Object.entries(change.values)) {
+        if (field === '_id') {
+          if (JSON.stringify(toPlain(original._id)) === JSON.stringify(value)) continue;
+          throw new MongoValueError('The _id field cannot be changed. Insert a new document instead.');
+        }
+        // The value keeps the type the field has in this document.
+        const current = original[field] as unknown;
+        const types = current === undefined || current === null ? typesOf(field) : [bsonTypeName(current)];
+        set[field] = fromCellValue(value, types, field);
+      }
+      if (Object.keys(set).length === 0) continue;
+
+      planned.push({
+        statement: `${target}.updateOne(${toShell(filter)}, ${toShell({ $set: set })})`,
+        run: async (session) => {
+          const { matchedCount } = await collection.updateOne(filter, { $set: set }, { session });
+          if (matchedCount !== 1) throw new MongoValueError(`Document ${toShell(filter._id)} was deleted by someone else. No changes were saved.`);
+          return matchedCount;
+        },
+      });
+    }
+
+    const statements = planned.map((change) => change.statement);
+    if (dryRun) return { statements, affectedRows: null };
+
+    const runAll = async (session?: ClientSession) => {
+      const affected: number[] = [];
+      for (const change of planned) affected.push(await change.run(session));
+      return affected;
+    };
+
+    // All changes in one transaction where the server supports it (replica sets, Atlas).
+    const session = client.startSession();
+    try {
+      let affected: number[] = [];
+      try {
+        await session.withTransaction(async () => {
+          affected = await runAll(session);
+        });
+      } catch (error) {
+        if (!transactionsUnsupported(error)) throw error;
+        affected = await runAll();
+      }
+      return { statements, affectedRows: affected };
+    } finally {
+      await session.endSession();
+    }
+  }
+
+  /** The document a grid row stands for, found by its `_id` (hex text may be an ObjectId). */
+  private async findByKey(collection: Collection, key: Record<string, unknown>): Promise<Document> {
+    if (!('_id' in key)) throw new MongoValueError('Documents can be changed only through their _id field.');
+
+    const matches = await collection
+      .find({ _id: { $in: idCandidates(key._id) } } as Document, { limit: 2, maxTimeMS: 15_000 })
+      .toArray();
+    if (matches.length === 0) {
+      throw new MongoValueError(
+        `Document ${JSON.stringify(key._id)} was not found; it may have been deleted. Reload the data.`,
+      );
+    }
+    if (matches.length > 1) {
+      throw new MongoValueError(`Several documents match _id ${JSON.stringify(key._id)}; edit them with a query instead.`);
+    }
+    return matches[0];
   }
 
   async getSchemas(connection: ConnectionProfile, password: string | null): Promise<DatabaseSchema[]> {

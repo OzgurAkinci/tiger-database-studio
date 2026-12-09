@@ -13,6 +13,9 @@ import type {
   ErTable,
   ExplainPlanNode,
   QueryResult,
+  RowChange,
+  TableFilter,
+  TableSort,
 } from '@tukaka/contracts';
 
 export type {
@@ -51,6 +54,29 @@ export function assertAffectedRows(
         'The row may have been changed or deleted by someone else. No changes were saved.',
     );
   }
+}
+
+/** A Data Viewer page request for drivers that read tables without SQL. */
+export interface TablePageRequest {
+  limit: number;
+  offset: number;
+  sort?: TableSort;
+  filters?: TableFilter[];
+  includeTotal: boolean;
+  timeoutMs: number;
+}
+
+export interface TablePage {
+  columns: string[];
+  rows: Record<string, unknown>[];
+  totalCount: number | null;
+  hasMore: boolean;
+}
+
+/** Row changes applied by a driver without SQL: preview text and, when run, affected rows. */
+export interface TableChangesResult {
+  statements: string[];
+  affectedRows: number[] | null;
 }
 
 export interface ExplainResult {
@@ -306,6 +332,32 @@ export interface DatabaseDriver {
     password: string | null,
     statements: ParameterizedStatement[],
   ): Promise<number[]>;
+
+  /**
+   * Data Viewer page for drivers queried without SQL (MongoDB). When defined,
+   * the service uses it instead of building a SELECT.
+   */
+  readTablePage?(
+    connection: ConnectionProfile,
+    password: string | null,
+    schema: string,
+    table: string,
+    request: TablePageRequest,
+  ): Promise<TablePage>;
+
+  /**
+   * Data Viewer row changes for drivers queried without SQL (MongoDB). With
+   * `dryRun` only the preview is returned. Otherwise all changes are applied
+   * together; an update or delete that matches no row fails the whole set.
+   */
+  applyTableChanges?(
+    connection: ConnectionProfile,
+    password: string | null,
+    schema: string,
+    table: string,
+    changes: RowChange[],
+    dryRun: boolean,
+  ): Promise<TableChangesResult>;
 
   /**
    * Opens a session that is committed manually (Manual transaction mode). Not

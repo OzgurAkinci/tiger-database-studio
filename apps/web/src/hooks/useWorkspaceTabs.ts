@@ -22,7 +22,6 @@ import {
 import type { RunConfirmRequest } from '../components/RunConfirmDialog';
 import { reviewStatements, type StatementReview } from '../lib/sqlSafety';
 import { splitStatements } from '../lib/sqlStatements';
-import { mongoFindCommand } from '../lib/mongo';
 import { ScriptProgress, type StatementMarks } from '../lib/scriptRun';
 import { ENVIRONMENTS, type EnvironmentInfo } from '../lib/environments';
 import { readStorage, writeStorageText } from '../lib/storage';
@@ -437,9 +436,6 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
     [openQueryTab],
   );
 
-  /** Query tabs to run once they are in the state (see the effect after runQuery). */
-  const pendingRuns = useRef<string[]>([]);
-
   const openTableTab = useCallback(
     (
       connectionId: string,
@@ -449,13 +445,6 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
       view?: TableTab['view'],
       filters?: TableFilter[],
     ) => {
-      // MongoDB has no Data Viewer yet: the collection opens as a find() in a query tab.
-      if ((view ?? 'data') === 'data' && databaseTypeOf.current?.(connectionId) === 'mongodb') {
-        pendingRuns.current.push(
-          openQueryTab({ connectionId, schema, title: table, sql: mongoFindCommand(table) }),
-        );
-        return;
-      }
 
       // For filtered opens (FK navigation), a tab already open with the same filter
       // is reused; otherwise a new tab opens so the user's original tab is untouched.
@@ -494,7 +483,7 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
       setTabs((previous) => [...previous, tab]);
       setActiveTabId(tab.id);
     },
-    [openQueryTab],
+    [],
   );
 
   const openErTab = useCallback((connectionId: string, schema: string) => {
@@ -876,15 +865,6 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
       updateQueryTab,
     ],
   );
-
-  // Runs the tabs opened by openTableTab for MongoDB collections. Declared after
-  // the effect that updates tabsRef, so runQuery finds the new tab.
-  useEffect(() => {
-    if (pendingRuns.current.length === 0) return;
-    const ready = pendingRuns.current.filter((id) => tabs.some((tab) => tab.id === id));
-    pendingRuns.current = pendingRuns.current.filter((id) => !ready.includes(id));
-    for (const id of ready) void runQuery(id);
-  }, [tabs, runQuery]);
 
   /** Fetches the query's estimated plan (the query is not executed). */
   const explainQuery = useCallback(

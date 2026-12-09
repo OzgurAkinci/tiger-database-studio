@@ -23,8 +23,10 @@ import type {
   TableRelationsResponse,
 } from '@tukaka/contracts';
 
+import type { ConnectionProfile } from '../connections/connections.service';
 import { QueryHistoryService } from '../queries/query-history.service';
 import { assertSqlDriver, ConnectionContextService } from './connection-context.service';
+import type { DatabaseDriver } from './database-driver.interface';
 import {
   ApplyChangesDto,
   ExplainDto,
@@ -358,9 +360,13 @@ export class SchemaObjectsService {
   ): Promise<ApplyChangesResponse> {
     const { connection, password, driver } =
       await this.contextService.resolve(connectionId);
-    assertSqlDriver(driver, 'Row editing');
+    if (!driver.applyTableChanges) assertSqlDriver(driver, 'Row editing');
 
     if (!dto.dryRun) assertWritable(connection);
+
+    if (driver.applyTableChanges) {
+      return this.applyDriverChanges(connectionId, connection, password, driver, schema, table, dto);
+    }
 
     const changes = dto.changes.map((change): RowChange => {
       const values = change.values ?? {};
@@ -430,6 +436,44 @@ export class SchemaObjectsService {
       this.recordHistory(connectionId, connection.name, previews, 'error', message, startedAt);
       this.logger.warn(`Row changes failed on ${schema}.${table}: ${message}`);
 
+      throw new BadRequestException(message);
+    }
+  }
+
+  /**
+   * Row changes for drivers without SQL (MongoDB): the driver converts the
+   * values to the document types and returns its own preview text.
+   */
+  private async applyDriverChanges(
+    connectionId: string,
+    connection: ConnectionProfile,
+    password: string | null,
+    driver: DatabaseDriver,
+    schema: string,
+    table: string,
+    dto: ApplyChangesDto,
+  ): Promise<ApplyChangesResponse> {
+    const changes = dto.changes.map((change): RowChange =>
+      change.type === 'insert'
+        ? { type: 'insert', values: change.values ?? {} }
+        : change.type === 'update'
+          ? { type: 'update', key: change.key ?? {}, values: change.values ?? {} }
+          : { type: 'delete', key: change.key ?? {} },
+    );
+    const startedAt = performance.now();
+
+    try {
+      const result = await driver.applyTableChanges!(connection, password, schema, table, changes, dto.dryRun === true);
+      if (!dto.dryRun) {
+        this.recordHistory(connectionId, connection.name, result.statements, 'success', null, startedAt);
+      }
+      return { success: true, ...result };
+    } catch (error) {
+      const message = errorText(error);
+      if (!dto.dryRun) {
+        this.recordHistory(connectionId, connection.name, [], 'error', message, startedAt);
+        this.logger.warn(`Row changes failed on ${schema}.${table}: ${message}`);
+      }
       throw new BadRequestException(message);
     }
   }

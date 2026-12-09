@@ -66,7 +66,8 @@ export default function ExportMenu({
           <div className="px-3 py-1.5 text-[10px] uppercase tracking-wider text-gray-500">
             Export {rows.length} rows
           </div>
-          {EXPORT_FORMATS.map(({ format, label }) => (
+          {/* SQL INSERT statements mean nothing for MongoDB documents. */}
+          {EXPORT_FORMATS.filter(({ format }) => format !== 'sql' || databaseType !== 'mongodb').map(({ format, label }) => (
             <button
               key={format}
               type="button"

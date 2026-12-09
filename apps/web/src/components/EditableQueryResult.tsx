@@ -126,8 +126,10 @@ export default function EditableQueryResult({
     ? null
     : safety.readOnly
       ? 'the connection is read-only'
-      : !databases[connection.type].supports.rowEditing
-        ? `${databases[connection.type].label} results cannot be edited here`
+      : !databases[connection.type].supports.rowEditing || connection.type === 'mongodb'
+        ? `${databases[connection.type].label} results cannot be edited here${
+            connection.type === 'mongodb' ? '; edit documents in the collection’s Data tab' : ''
+          }`
         : null;
 
   // Table columns (primary key, types).

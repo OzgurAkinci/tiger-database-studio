@@ -700,6 +700,17 @@ class Parser {
   }
 }
 
+/**
+ * Parses a single value written in mongosh syntax (`{ a: 1 }`, `[1, 2]`,
+ * `ObjectId("…")`, `"text"`). Throws MongoSyntaxError.
+ */
+export function parseMongoValue(text: string): unknown {
+  const parser = new Parser(text);
+  const value = parser.value();
+  if (!parser.eof()) parser.fail('Unexpected text after the value');
+  return value;
+}
+
 /** Parses the editor text into commands. Throws MongoSyntaxError. */
 export function parseMongoCommands(text: string): MongoCommand[] {
   return new Parser(text).commands();

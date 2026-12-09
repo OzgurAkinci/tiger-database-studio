@@ -285,7 +285,7 @@ export default function DatabaseExplorer({
     };
 
     return [
-      { label: isMongo(connection.type) ? 'Find Documents' : 'Open Data', onSelect: () => open('data') },
+      { label: 'Open Data', onSelect: () => open('data') },
       { label: 'Show Structure', onSelect: () => open('structure') },
       { label: 'Show DDL', onSelect: () => open('ddl') },
       { separator: true },
