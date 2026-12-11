@@ -41,25 +41,25 @@ function cylinderParts({ cx, rx, ry, top, bottom, stripes }) {
     stripes: stripes.map(stripe).join(' '),
     lid: `<ellipse cx="${cx}" cy="${top}" rx="${rx}" ry="${ry}" fill="url(#lid)" />`,
     lidRing: (width) =>
-      `<ellipse cx="${cx}" cy="${top + ry * 0.05}" rx="${f(rx * 0.7)}" ry="${f(ry * 0.62)}" fill="none" stroke="#f97316" stroke-opacity="0.45" stroke-width="${width}" />`,
+      `<ellipse cx="${cx}" cy="${top + ry * 0.05}" rx="${f(rx * 0.7)}" ry="${f(ry * 0.62)}" fill="none" stroke="#3b82f6" stroke-opacity="0.45" stroke-width="${width}" />`,
   };
 }
 
 const gradients = `
     <linearGradient id="cylinder" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#fb923c" />
-      <stop offset="0.4" stop-color="#f97316" />
-      <stop offset="1" stop-color="#b93c0a" />
+      <stop offset="0" stop-color="#ffffff" />
+      <stop offset="0.4" stop-color="#e2e8f0" />
+      <stop offset="1" stop-color="#94a3b8" />
     </linearGradient>
     <linearGradient id="lid" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#fff7ed" />
-      <stop offset="1" stop-color="#fed7aa" />
+      <stop offset="0" stop-color="#ffffff" />
+      <stop offset="1" stop-color="#dbeafe" />
     </linearGradient>`;
 
 const tile = (shadow) => `
     <linearGradient id="background" x1="0.15" y1="0" x2="0.85" y2="1">
-      <stop offset="0" stop-color="#2a2f3b" />
-      <stop offset="1" stop-color="#0e1015" />
+      <stop offset="0" stop-color="#1e3a8a" />
+      <stop offset="1" stop-color="#0b1533" />
     </linearGradient>
     <linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#ffffff" stop-opacity="0.09" />
@@ -81,7 +81,7 @@ const cylinder = (parts, ringWidth, filter) => `
   <!-- Database cylinder with tiger stripes -->
   <g${filter ? ' filter="url(#soft)"' : ''}>
     <path d="${parts.body}" fill="url(#cylinder)" />
-    <path clip-path="url(#body)" fill="#121419" d="${parts.stripes}" />
+    <path clip-path="url(#body)" fill="#0f172a" d="${parts.stripes}" />
     ${parts.lid}
     ${parts.lidRing(ringWidth)}
   </g>`;
