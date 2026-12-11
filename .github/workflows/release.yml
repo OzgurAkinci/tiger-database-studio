@@ -1,0 +1,90 @@
+# Builds the desktop app for every platform and publishes it on GitHub Releases,
+# where the installed apps look for updates (apps/desktop/src/updater.cjs).
+#
+# Release a version:
+#   1. Set "version" in the root package.json (e.g. 0.2.0) and commit it.
+#   2. Push a matching tag:  git tag v0.2.0 && git push origin v0.2.0
+#
+# Each platform uploads its installers and latest*.yml to a draft release; the
+# last job publishes the release once all uploads succeeded, so installed apps
+# never see a half-uploaded version.
+#
+# macOS builds (arm64 and x64) both upload latest-mac.yml, so the last one wins.
+# That is harmless: unsigned macOS builds only notify about updates and read the
+# newest release from the GitHub API instead.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check-version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: version
+        name: Tag must match package.json
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $version"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: check-version
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - os: windows-latest
+            args: --win --x64
+          - os: macos-latest
+            args: --mac --arm64
+          - os: macos-latest
+            args: --mac --x64
+          - os: ubuntu-latest
+            args: --linux --x64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      # JDK for the IBM i (AS400) JDBC bridge; the app bundles its own JRE.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Package and upload to the draft release
+        run: pnpm package:desktop -- --publish ${{ matrix.args }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  publish:
+    needs: [check-version, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish the draft release
+        run: gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

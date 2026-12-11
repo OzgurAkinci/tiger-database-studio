@@ -30,6 +30,30 @@ declare global {
     privateBytes: number | null;
   }
 
+  /**
+   * App update state (apps/desktop/src/updater.cjs). mode 'auto' downloads and
+   * installs; 'manual' only links to the release page; 'disabled' in development.
+   */
+  interface DesktopUpdateState {
+    mode: 'auto' | 'manual' | 'disabled';
+    status:
+      | 'disabled'
+      | 'idle'
+      | 'checking'
+      | 'not-available'
+      | 'available'
+      | 'downloading'
+      | 'downloaded'
+      | 'error';
+    currentVersion: string;
+    /** Newest version, once found. */
+    version?: string;
+    releaseUrl?: string;
+    /** Download progress, 0–100. */
+    progress?: number;
+    error?: string;
+  }
+
   /** Root package.json version (vite.config.ts `define`). */
   const __APP_VERSION__: string;
 
@@ -51,6 +75,15 @@ declare global {
       setTheme?: (theme: 'dark' | 'light') => void;
       /** Memory usage of the Electron processes (RAM indicator). */
       memory?: () => Promise<DesktopProcessMemory[]>;
+      /** App updates from GitHub Releases. */
+      updates?: {
+        getState: () => Promise<DesktopUpdateState>;
+        check: () => Promise<DesktopUpdateState>;
+        download: () => Promise<DesktopUpdateState>;
+        install: () => Promise<void>;
+        openReleases: () => Promise<void>;
+        onState: (listener: (state: DesktopUpdateState) => void) => () => void;
+      };
     };
   }
 }

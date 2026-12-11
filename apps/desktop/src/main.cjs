@@ -17,6 +17,8 @@ const netSocket = require('net');
 const path = require('path');
 const { pathToFileURL } = require('url');
 
+const { initUpdater } = require('./updater.cjs');
+
 app.setName('Tiger Database Studio');
 
 // Windows portable build (single exe): data is kept in a folder next to the exe
@@ -740,6 +742,7 @@ if (!app.requestSingleInstanceLock()) {
         ? await startBundledService()
         : await startDevService();
 
+      initUpdater({ getWindow: () => mainWindow });
       createWindow();
 
       app.on('activate', () => {

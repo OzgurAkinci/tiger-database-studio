@@ -12,11 +12,13 @@
  *   ... --clean                      # empty release/ first (removes old versions)
  *   ... --no-jre                     # do not bundle a Java runtime (IBM i/JDBC then need the user's Java)
  *   ... --offline                    # fail instead of downloading a JRE missing from vendor/jre
+ *   ... --publish                    # upload to GitHub Releases (needs GH_TOKEN)
  *
  * Steps:
  *   1. Build the web UI (Vite) and the service (tsc).
  *   2. Bundle the service into a single file with rolldown. The tsc output is
- *      used because it contains the decorator metadata Nest DI needs.
+ *      used because it contains the decorator metadata Nest DI needs. The
+ *      Electron main process is bundled too, with electron-updater.
  *   3. Create a staging folder under build/app with runtime files only; native
  *      modules (better-sqlite3, keyring) are unpacked there from the tarballs
  *      in vendor/npm, so no npm registry is needed. The development
@@ -106,6 +108,24 @@ function run(command, commandArgs, cwd = repoRoot) {
 
 function readJson(file) {
   return JSON.parse(readFileSync(file, 'utf8'));
+}
+
+/** Electron main process with its modules (updater.cjs, electron-updater) in one file. */
+async function bundleMain() {
+  const { build } = await import('rolldown');
+
+  await build({
+    input: path.join(desktopDir, 'src/main.cjs'),
+    platform: 'node',
+    external: (id) => id === 'electron' || id.startsWith('electron/'),
+    logLevel: 'warn',
+    output: {
+      file: path.join(stagingDir, 'main.cjs'),
+      format: 'cjs',
+      codeSplitting: false,
+      minify: false,
+    },
+  });
 }
 
 async function bundleService() {
@@ -292,7 +312,8 @@ async function main() {
   rmSync(stagingDir, { recursive: true, force: true });
   mkdirSync(stagingDir, { recursive: true });
 
-  cpSync(path.join(desktopDir, 'src/main.cjs'), path.join(stagingDir, 'main.cjs'));
+  step('Bundling main process');
+  await bundleMain();
   cpSync(path.join(desktopDir, 'src/preload.cjs'), path.join(stagingDir, 'preload.cjs'));
   cpSync(path.join(webDir, 'dist'), path.join(stagingDir, 'renderer'), {
     recursive: true,
@@ -366,7 +387,10 @@ async function main() {
       args.has('--dir') ? ['dir'] : undefined,
       Arch[targetArch],
     ),
-    publish: 'never',
+    // Uploads the installers and latest*.yml (read by electron-updater) to the
+    // draft GitHub release of this version; the release workflow publishes it
+    // once every platform is uploaded.
+    publish: args.has('--publish') ? 'always' : 'never',
   });
 
   console.log('\nArtifacts:');

@@ -109,6 +109,17 @@ pnpm package:desktop:dir  # unpacked app, for quick testing
 
 Output goes to `apps/desktop/release/`. The version comes from the root `package.json`. Additional options for `apps/desktop/scripts/package.mjs` are `--mac`, `--win`, `--linux`, `--x64`, `--arm64`, `--dir`, `--skip-build`, `--clean`, `--offline` and `--no-jre`.
 
+### Releases and updates
+
+Installed apps check GitHub Releases for new versions (`apps/desktop/src/updater.cjs`): at startup, every six hours and from **Help → Check for Updates…** or the About dialog. The Windows installer and the Linux AppImage download the update in the background and install it on restart; macOS (unsigned), the Windows portable exe and the zip builds show the new version and open its download page.
+
+To release a version:
+
+1. Set `version` in the root `package.json` (e.g. `0.2.0`) and commit it.
+2. Push a matching tag: `git tag v0.2.0` and `git push origin v0.2.0`.
+
+The Release workflow (`.github/workflows/release.yml`) builds Windows, macOS and Linux packages, uploads them with `latest*.yml` to a draft release and publishes it once every platform succeeded. A local build can be uploaded with `pnpm package:desktop -- --publish` and a `GH_TOKEN` environment variable.
+
 The app icon is a database cylinder whose rings are tiger stripes. Its artwork is defined in `apps/desktop/scripts/icon-artwork.mjs`; run `node apps/desktop/scripts/build-icons.mjs` (Chrome or Edge required, any OS) to regenerate the SVG, PNG, ICNS and ICO icons and the UI favicon.
 
 The Windows portable build keeps its data in a `Tiger Database Studio Data` folder next to the executable. Passwords remain in the Windows Credential Manager of each machine, so they must be entered again on another computer.

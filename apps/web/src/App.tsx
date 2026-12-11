@@ -28,6 +28,8 @@ import { queriesApi } from './api/queries';
 import AppMenuBar from './components/AppMenuBar';
 import ChangePasswordDialog from './components/ChangePasswordDialog';
 import PasswordPromptDialog from './components/PasswordPromptDialog';
+import { UpdateIndicator, UpdatePanel } from './components/UpdateIndicator';
+import { useAppUpdates } from './hooks/useAppUpdates';
 import CollectionDialog from './components/CollectionDialog';
 import ConnectionTree from './components/ConnectionTree';
 import Modal, { secondaryButtonClass } from './components/Modal';
@@ -239,6 +241,7 @@ function App() {
   const [collectionDialog, setCollectionDialog] =
     useState<CollectionDialogState>(null);
   const [aboutOpen, setAboutOpen] = useState(false);
+  const appUpdates = useAppUpdates();
   const [saveDialogTabId, setSaveDialogTabId] = useState<string | null>(null);
   const [passwordConnection, setPasswordConnection] = useState<ConnectionProfile | null>(null);
 
@@ -814,6 +817,17 @@ function App() {
       {
         label: 'Help',
         items: [
+          ...(appUpdates.state && appUpdates.state.mode !== 'disabled'
+            ? [
+                {
+                  label: 'Check for Updates…',
+                  onSelect: () => {
+                    setAboutOpen(true);
+                    void appUpdates.check();
+                  },
+                },
+              ]
+            : []),
           { label: 'About Tiger Database Studio', onSelect: () => setAboutOpen(true) },
         ],
       },
@@ -878,6 +892,8 @@ function App() {
         </div>
 
         <div className="flex items-center gap-1">
+          <UpdateIndicator updates={appUpdates} />
+
           <div className="flex items-center gap-2 text-[11px] text-gray-400 px-2">
             <span className="w-2 h-2 rounded-full bg-emerald-500" />
             Workspace
@@ -1298,6 +1314,7 @@ function App() {
                 {import.meta.env.DEV ? ' · development build' : ''}
               </p>
             )}
+            <UpdatePanel updates={appUpdates} />
           </div>
         </Modal>
       )}

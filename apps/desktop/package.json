@@ -2,5 +2,8 @@
   "name": "desktop",
   "version": "0.1.0",
   "private": true,
-  "main": "src/main.cjs"
+  "main": "src/main.cjs",
+  "devDependencies": {
+    "electron-updater": "^6.8.11"
+  }
 }

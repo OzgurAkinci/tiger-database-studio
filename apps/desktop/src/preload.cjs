@@ -23,4 +23,20 @@ contextBridge.exposeInMainWorld('desktopAPI', {
   setTheme: (theme) => ipcRenderer.send('tiger:set-theme', theme),
   /** Memory usage of the Electron processes. */
   memory: () => ipcRenderer.invoke('tiger:memory'),
+  /** App updates from GitHub Releases (see updater.cjs). */
+  updates: {
+    getState: () => ipcRenderer.invoke('tiger:update-state'),
+    check: () => ipcRenderer.invoke('tiger:update-check'),
+    /** Downloads the update, or opens the release page when it cannot be installed automatically. */
+    download: () => ipcRenderer.invoke('tiger:update-download'),
+    /** Restarts into the downloaded update. */
+    install: () => ipcRenderer.invoke('tiger:update-install'),
+    openReleases: () => ipcRenderer.invoke('tiger:update-open-releases'),
+    /** Returns a function that stops listening. */
+    onState: (listener) => {
+      const handler = (_event, state) => listener(state);
+      ipcRenderer.on('tiger:update-state', handler);
+      return () => ipcRenderer.removeListener('tiger:update-state', handler);
+    },
+  },
 });
