@@ -5,7 +5,7 @@ import type {
   DatabaseColumn,
   TableDetailsResponse,
   TableFilter,
-} from '@tukaka/contracts';
+} from '@tiger-database-studio/contracts';
 
 import { errorMessage } from '../api/client';
 import { connectionsApi } from '../api/connections';

@@ -6,7 +6,7 @@ import type {
   QueryHistoryQuery,
   SavedQuery,
   UpdateSavedQueryPayload,
-} from '@tukaka/contracts';
+} from '@tiger-database-studio/contracts';
 
 import { jsonBody, request } from './client';
 

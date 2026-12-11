@@ -10,7 +10,7 @@ import type {
 } from 'mysql2/promise';
 
 import { ConnectionProfile } from '../connections/connections.service';
-import type { ActivityAction, ActivitySnapshot } from '@tukaka/contracts';
+import type { ActivityAction, ActivitySnapshot } from '@tiger-database-studio/contracts';
 import {
   type ActivityRow,
   integerId,

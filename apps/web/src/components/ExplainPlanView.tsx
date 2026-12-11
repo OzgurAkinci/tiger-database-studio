@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ChevronDown, ChevronRight } from '../icons';
-import type { ExplainPlanNode, ExplainResponse } from '@tukaka/contracts';
+import type { ExplainPlanNode, ExplainResponse } from '@tiger-database-studio/contracts';
 
 interface ExplainPlanViewProps {
   plan: ExplainResponse;

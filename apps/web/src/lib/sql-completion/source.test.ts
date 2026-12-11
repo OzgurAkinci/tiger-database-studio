@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import type { CompletionContext, CompletionResult } from '@codemirror/autocomplete';
-import type { DatabaseColumn, DatabaseTable, DatabaseType } from '@tukaka/contracts';
+import type { DatabaseColumn, DatabaseTable, DatabaseType } from '@tiger-database-studio/contracts';
 
 import { MetadataCache } from './metadata.ts';
 import { sqlCompletionSource, type SqlCompletionEnv } from './source.ts';

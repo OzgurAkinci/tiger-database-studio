@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { CompletionMetadata } from '@tukaka/contracts';
+import type { CompletionMetadata } from '@tiger-database-studio/contracts';
 
 import { connectionsApi } from '../api/connections';
 import { invalidateMetadataCache } from '../lib/sql-completion';

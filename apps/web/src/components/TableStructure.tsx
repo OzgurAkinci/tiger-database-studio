@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Loader2, Plus, RefreshCw, Trash2 } from '../icons';
-import type { DatabaseColumn, TableDetailsResponse } from '@tukaka/contracts';
+import type { DatabaseColumn, TableDetailsResponse } from '@tiger-database-studio/contracts';
 
 interface TableStructureProps {
   columns: DatabaseColumn[];

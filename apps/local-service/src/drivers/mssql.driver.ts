@@ -4,7 +4,7 @@ import sql from 'mssql';
 import type { config as MssqlConfig, IRecordSet } from 'mssql';
 
 import { ConnectionProfile } from '../connections/connections.service';
-import type { ActivityAction, ActivitySnapshot } from '@tukaka/contracts';
+import type { ActivityAction, ActivitySnapshot } from '@tiger-database-studio/contracts';
 import { type ActivityRow, integerId, MSSQL_ACTIVITY_SQL, mssqlActivity } from './activity';
 import { ACQUIRE_TIMEOUT_MS, EDIT_LOCK_TIMEOUT_MS, POOL_SIZE } from './connection-limits';
 import {
@@ -181,7 +181,7 @@ export class MssqlDriver implements DatabaseDriver {
       },
       options: {
         ...encryption(connection.ssl_mode),
-        appName: 'TUKAKA Database Studio',
+        appName: 'Tiger Database Studio',
       },
     };
   }

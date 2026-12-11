@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { TableFilter, TableRelationsResponse } from '@tukaka/contracts';
+import type { TableFilter, TableRelationsResponse } from '@tiger-database-studio/contracts';
 
 import { connectionsApi } from '../api/connections';
 import { filterSummary, keyOfColumn, keysByColumn, referencedFilters, referencingFilters } from '../lib/foreignKeys';

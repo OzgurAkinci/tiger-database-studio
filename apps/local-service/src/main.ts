@@ -31,11 +31,11 @@ async function bootstrap() {
   installLifecycle(app, parentPort);
 
   // Extra development origins can be given, comma-separated
-  // (e.g. TUKAKA_ALLOWED_ORIGINS=http://127.0.0.1:5273).
+  // (e.g. TIGER_ALLOWED_ORIGINS=http://127.0.0.1:5273).
   const allowedOrigins = [
     'http://localhost:5173',
     'http://127.0.0.1:5173',
-    ...(process.env.TUKAKA_ALLOWED_ORIGINS ?? '')
+    ...(process.env.TIGER_ALLOWED_ORIGINS ?? '')
       .split(',')
       .map((origin) => origin.trim())
       .filter(Boolean),
@@ -73,7 +73,7 @@ async function bootstrap() {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'EADDRINUSE') {
       throw new Error(
-        `Port ${requestedPort} is already in use (another TUKAKA Local Service may still be running).`,
+        `Port ${requestedPort} is already in use (another Tiger Local Service may still be running).`,
         { cause: error },
       );
     }
@@ -82,14 +82,14 @@ async function bootstrap() {
 
   const { port } = app.getHttpServer().address() as AddressInfo;
 
-  console.log(`TUKAKA Local Service running at http://127.0.0.1:${port}`);
+  console.log(`Tiger Local Service running at http://127.0.0.1:${port}`);
 
   // Tell the Electron main process that the service is ready and which port it uses.
   parentPort?.postMessage({ type: 'ready', port });
 }
 
 bootstrap().catch((error: unknown) => {
-  console.error('TUKAKA Local Service failed to start:', error);
+  console.error('Tiger Local Service failed to start:', error);
 
   parentPort?.postMessage({
     type: 'error',

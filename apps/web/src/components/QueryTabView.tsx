@@ -20,7 +20,7 @@ import type {
   ConnectionProfile,
   DatabaseSchema,
   TableFilter,
-} from '@tukaka/contracts';
+} from '@tiger-database-studio/contracts';
 
 import { isDirty, type QueryTab } from '../hooks/useWorkspaceTabs';
 import { databases, isMongo } from '../lib/databases';

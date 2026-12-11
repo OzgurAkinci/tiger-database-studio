@@ -1,4 +1,4 @@
-# TUKAKA Database Studio
+# Tiger Database Studio
 
 A desktop database client for macOS and Windows that supports PostgreSQL, MySQL, MariaDB, SQLite, SQL Server, Oracle, IBM i (AS400), Db2 for LUW, ClickHouse and MongoDB.
 
@@ -66,9 +66,9 @@ Application data (connections, history, saved queries) is stored in `studio.sqli
 
 | Platform | Folder |
 |---|---|
-| macOS | `~/Library/Application Support/TUKAKA Database Studio/` |
-| Windows | `%APPDATA%\TUKAKA Database Studio\` |
-| Linux | `~/.local/share/tukaka-database-studio/` |
+| macOS | `~/Library/Application Support/Tiger Database Studio/` |
+| Windows | `%APPDATA%\Tiger Database Studio\` |
+| Linux | `~/.local/share/tiger-database-studio/` |
 
 Passwords are stored in the OS credential store, not in this file. Migrations run on startup (`apps/local-service/src/database/migrations.ts`).
 
@@ -111,19 +111,19 @@ Output goes to `apps/desktop/release/`. The version comes from the root `package
 
 Run `node apps/desktop/scripts/build-icons.mjs` to regenerate the app icons from `apps/desktop/build-resources/icon.svg`.
 
-The Windows portable build keeps its data in a `TUKAKA Database Studio Data` folder next to the executable. Passwords remain in the Windows Credential Manager of each machine, so they must be entered again on another computer.
+The Windows portable build keeps its data in a `Tiger Database Studio Data` folder next to the executable. Passwords remain in the Windows Credential Manager of each machine, so they must be entered again on another computer.
 
 ### Environment variables
 
 | Variable | Description |
 |---|---|
-| `TUKAKA_USER_DATA_DIR` | Data folder of the desktop app |
-| `TUKAKA_DATA_DIR` | Folder containing the service's `studio.sqlite` |
-| `TUKAKA_SESSION_TOKEN` | Service auth token. Electron generates it; without it, auth is disabled in development only |
-| `TUKAKA_ALLOWED_ORIGINS` | Extra CORS origins, comma-separated |
+| `TIGER_USER_DATA_DIR` | Data folder of the desktop app |
+| `TIGER_DATA_DIR` | Folder containing the service's `studio.sqlite` |
+| `TIGER_SESSION_TOKEN` | Service auth token. Electron generates it; without it, auth is disabled in development only |
+| `TIGER_ALLOWED_ORIGINS` | Extra CORS origins, comma-separated |
 | `LOCAL_SERVICE_PORT` | Service port (`0` picks a free port) |
-| `TUKAKA_JAVA_HOME` | Java used by the JDBC bridge. Falls back to `<TUKAKA_JAVA_DIR>/jre`, then `JAVA_HOME` and `PATH` |
-| `TUKAKA_JAVA_DIR` | Folder containing the bridge and driver jars (default: `apps/local-service/java`) |
+| `TIGER_JAVA_HOME` | Java used by the JDBC bridge. Falls back to `<TIGER_JAVA_DIR>/jre`, then `JAVA_HOME` and `PATH` |
+| `TIGER_JAVA_DIR` | Folder containing the bridge and driver jars (default: `apps/local-service/java`) |
 
 ### Code signing
 

@@ -6,7 +6,7 @@ import {
   Logger,
 } from '@nestjs/common';
 
-import type { CompletionMetadata } from '@tukaka/contracts';
+import type { CompletionMetadata } from '@tiger-database-studio/contracts';
 
 import { ConnectionContextService } from './connection-context.service';
 

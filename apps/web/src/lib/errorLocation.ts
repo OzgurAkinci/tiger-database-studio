@@ -1,4 +1,4 @@
-import type { ErrorPosition } from '@tukaka/contracts';
+import type { ErrorPosition } from '@tiger-database-studio/contracts';
 
 export interface TextRange {
   from: number;

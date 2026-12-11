@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Desktop packaging script for TUKAKA Database Studio.
+ * Desktop packaging script for Tiger Database Studio.
  *
  * Usage (from the repository root):
  *   pnpm package:desktop             # installer for this platform (dmg/zip, nsis, AppImage)
@@ -155,11 +155,11 @@ function writeStagingPackageJson() {
     path.join(stagingDir, 'package.json'),
     `${JSON.stringify(
       {
-        name: 'tukaka-database-studio',
-        productName: 'TUKAKA Database Studio',
+        name: 'tiger-database-studio',
+        productName: 'Tiger Database Studio',
         version: rootPackage.version,
         description: 'Desktop database client',
-        author: 'TUKAKA',
+        author: 'Tiger Database Studio',
         private: true,
         main: 'main.cjs',
         dependencies,
@@ -230,7 +230,7 @@ function prepareJava() {
   step('Preparing IBM i (AS400) JDBC bridge');
   run('node', [path.join(serviceDir, 'scripts/build-java.mjs')]);
 
-  const bridge = path.join(serviceDir, 'java/dist/tukaka-jdbc-bridge.jar');
+  const bridge = path.join(serviceDir, 'java/dist/tiger-jdbc-bridge.jar');
   const driver = path.join(serviceDir, 'java/lib/jt400.jar');
 
   rmSync(javaBuildDir, { recursive: true, force: true });
@@ -241,7 +241,7 @@ function prepareJava() {
   }
 
   mkdirSync(path.join(javaBuildDir, 'lib'), { recursive: true });
-  cpSync(bridge, path.join(javaBuildDir, 'tukaka-jdbc-bridge.jar'));
+  cpSync(bridge, path.join(javaBuildDir, 'tiger-jdbc-bridge.jar'));
   cpSync(driver, path.join(javaBuildDir, 'lib/jt400.jar'));
   return true;
 }

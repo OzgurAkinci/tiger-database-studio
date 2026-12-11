@@ -5,7 +5,7 @@ import type {
   ConnectionProfile,
   DatabaseColumn,
   RowChange,
-} from '@tukaka/contracts';
+} from '@tiger-database-studio/contracts';
 
 import { connectionsApi } from '../api/connections';
 import { errorMessage } from '../api/client';

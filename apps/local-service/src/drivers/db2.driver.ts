@@ -85,8 +85,8 @@ export function db2JdbcConfig(connection: ConnectionProfile): BridgeConnectionCo
       // Read LOBs fully so values stay valid after the result set is closed.
       progressiveStreaming: '2',
       fullyMaterializeLobData: 'true',
-      clientProgramName: 'TUKAKA',
-      clientApplicationInformation: 'TUKAKA Database Studio',
+      clientProgramName: 'TigerStudio',
+      clientApplicationInformation: 'Tiger Database Studio',
     },
   };
 }

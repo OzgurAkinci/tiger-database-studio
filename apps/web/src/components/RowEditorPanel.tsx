@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Key, Loader2, Lock, Save, Undo2, X } from '../icons';
-import type { DatabaseColumn } from '@tukaka/contracts';
+import type { DatabaseColumn } from '@tiger-database-studio/contracts';
 
 import { toEditableText } from '../hooks/useRowEditing';
 

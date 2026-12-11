@@ -4,7 +4,7 @@
  *
  *   1. Takes the JTOpen (jt400.jar) JDBC driver from vendor/java/ (or downloads
  *      it from Maven Central); its SHA-1 checksum is pinned (java/lib/).
- *   2. Compiles the JDBC bridge into java/dist/tukaka-jdbc-bridge.jar
+ *   2. Compiles the JDBC bridge into java/dist/tiger-jdbc-bridge.jar
  *      (requires a JDK; the output runs on Java 11+).
  *   3. Extracts the bundled JRE for this machine (vendor/jre) into java/jre, so
  *      development uses the same Java 21 as the packaged app. A JDK/JRE is
@@ -186,7 +186,7 @@ function compileBridge() {
     { stdio: 'inherit' },
   );
 
-  const output = path.join(distDir, 'tukaka-jdbc-bridge.jar');
+  const output = path.join(distDir, 'tiger-jdbc-bridge.jar');
   execFileSync(jdk.jar, ['--create', '--file', output, '-C', classes, '.'], { stdio: 'inherit' });
   rmSync(classes, { recursive: true, force: true });
 

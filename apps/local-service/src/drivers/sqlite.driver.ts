@@ -22,7 +22,7 @@ import {
   assertAffectedRows,
   groupCompletionRows,
 } from './database-driver.interface';
-import type { ResultSet } from '@tukaka/contracts';
+import type { ResultSet } from '@tiger-database-studio/contracts';
 import { withResultSets, writeSet } from './result-sets';
 import { formatDdl } from './ddl-format';
 import { sqliteDialect } from './sql-dialects';

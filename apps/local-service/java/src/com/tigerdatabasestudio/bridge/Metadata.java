@@ -1,4 +1,4 @@
-package com.tukaka.bridge;
+package com.tigerdatabasestudio.bridge;
 
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;

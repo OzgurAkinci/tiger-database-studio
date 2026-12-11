@@ -51,7 +51,7 @@ import {
   type CompletionSource,
 } from '@codemirror/autocomplete';
 import { oneDark } from '@codemirror/theme-one-dark';
-import type { CompletionMetadata, DatabaseType } from '@tukaka/contracts';
+import type { CompletionMetadata, DatabaseType } from '@tiger-database-studio/contracts';
 
 import { useAppSettings } from '../hooks/useSettings';
 import { mongoCompletionSource } from '../lib/sql-completion/mongoSource';

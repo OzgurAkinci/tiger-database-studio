@@ -12,7 +12,7 @@ import type { Request } from 'express';
 
 import { IS_PUBLIC_KEY } from './public.decorator';
 
-export const SESSION_TOKEN_ENV = 'TUKAKA_SESSION_TOKEN';
+export const SESSION_TOKEN_ENV = 'TIGER_SESSION_TOKEN';
 
 /**
  * Ensures only the application itself can reach the local service.

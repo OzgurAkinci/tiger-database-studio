@@ -3,7 +3,7 @@ import type {
   ConnectionCollection,
   CreateCollectionPayload,
   UpdateCollectionPayload,
-} from '@tukaka/contracts';
+} from '@tiger-database-studio/contracts';
 
 import { jsonBody, request } from './client';
 

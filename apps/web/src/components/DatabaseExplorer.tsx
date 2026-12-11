@@ -32,7 +32,7 @@ import type {
   DatabaseSchemaObject,
   DatabaseTable,
   DatabaseType,
-} from '@tukaka/contracts';
+} from '@tiger-database-studio/contracts';
 
 import type { ConnectionTestStatus } from '../hooks/useConnections';
 import { schemaKey, type ExplorerState } from '../hooks/useExplorer';

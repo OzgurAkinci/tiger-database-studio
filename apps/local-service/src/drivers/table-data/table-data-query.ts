@@ -3,7 +3,7 @@ import type {
   FilterOperator,
   TableFilter,
   TableSort,
-} from '@tukaka/contracts';
+} from '@tiger-database-studio/contracts';
 
 import type { SqlDialect } from '../database-driver.interface';
 

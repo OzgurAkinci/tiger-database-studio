@@ -1,4 +1,4 @@
-import type { ErrorPosition } from '@tukaka/contracts';
+import type { ErrorPosition } from '@tiger-database-studio/contracts';
 
 /**
  * Extracts the position within the SQL from a database error (for highlighting

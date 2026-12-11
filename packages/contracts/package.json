@@ -1,5 +1,5 @@
 {
-  "name": "@tukaka/contracts",
+  "name": "@tiger-database-studio/contracts",
   "version": "0.1.0",
   "private": true,
   "description": "API types shared by the web UI and the local service (types only, no runtime code).",

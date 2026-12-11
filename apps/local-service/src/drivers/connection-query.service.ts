@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
-import type { ExecuteQueryResponse } from '@tukaka/contracts';
+import type { ExecuteQueryResponse } from '@tiger-database-studio/contracts';
 
 import { QueryHistoryService } from '../queries/query-history.service';
 import { ConnectionContextService } from './connection-context.service';

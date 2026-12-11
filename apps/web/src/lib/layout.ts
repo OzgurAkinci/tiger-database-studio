@@ -10,7 +10,7 @@ export interface LayoutSizes {
   resultsRatio: number;
 }
 
-const STORAGE_KEY = 'tukaka.layout';
+const STORAGE_KEY = 'tiger.layout';
 
 export const DEFAULT_LAYOUT: LayoutSizes = { sidebarWidth: 280, resultsRatio: 0.42 };
 

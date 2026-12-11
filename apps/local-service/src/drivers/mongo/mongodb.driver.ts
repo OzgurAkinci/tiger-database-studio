@@ -9,7 +9,7 @@ import {
   type MongoClientOptions,
 } from 'mongodb';
 import { randomUUID } from 'node:crypto';
-import type { ActivityAction, ActivitySnapshot, ResultSet, RowChange } from '@tukaka/contracts';
+import type { ActivityAction, ActivitySnapshot, ResultSet, RowChange } from '@tiger-database-studio/contracts';
 
 import { ConnectionProfile, parseOptions } from '../../connections/connections.service';
 import { POOL_SIZE } from '../connection-limits';
@@ -140,7 +140,7 @@ export function mongoClientConfig(
 
   const hosts = srv ? [connection.host.trim()] : mongoHosts(connection.host, connection.port);
   const options: MongoClientOptions = {
-    appName: 'TUKAKA Database Studio',
+    appName: 'Tiger Database Studio',
     maxPoolSize: POOL_SIZE,
     serverSelectionTimeoutMS: 15_000,
     connectTimeoutMS: 15_000,
@@ -186,7 +186,7 @@ interface OperationTag {
 }
 
 /** Prefix of the comment that tags the app's operations. */
-const COMMENT_PREFIX = 'tukaka:';
+const COMMENT_PREFIX = 'tiger:';
 
 export class MongoDbDriver implements DatabaseDriver {
   readonly dialect = mongoDialect;

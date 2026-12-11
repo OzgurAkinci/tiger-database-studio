@@ -26,7 +26,7 @@ const source = path.join(resources, 'icon.svg');
 const CHROME =
   process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
-const work = mkdtempSync(path.join(os.tmpdir(), 'tukaka-icons-'));
+const work = mkdtempSync(path.join(os.tmpdir(), 'tiger-icons-'));
 
 try {
   // 1) SVG → 1024 px transparent PNG.

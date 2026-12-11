@@ -5,7 +5,7 @@ import type {
   DatabaseIndex,
   SchemaSnapshotResponse,
   SchemaSnapshotTable,
-} from '@tukaka/contracts';
+} from '@tiger-database-studio/contracts';
 
 import { errorMessage } from '../api/client';
 import { connectionsApi } from '../api/connections';

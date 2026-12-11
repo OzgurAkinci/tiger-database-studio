@@ -88,7 +88,7 @@ export function installLifecycle(nestApp: INestApplication, parentPort?: ParentP
     if (message?.type === 'shutdown') void shutdown('requested by the app');
   });
 
-  const parentPid = Number(process.env.TUKAKA_PARENT_PID);
+  const parentPid = Number(process.env.TIGER_PARENT_PID);
 
   if (Number.isInteger(parentPid) && parentPid > 0) {
     const timer = setInterval(() => {

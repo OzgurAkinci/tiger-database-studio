@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import type { ConnectionCollection } from '@tukaka/contracts';
+import type { ConnectionCollection } from '@tiger-database-studio/contracts';
 
 import { DatabaseService } from '../database/database.service';
 import { CreateCollectionDto, UpdateCollectionDto } from './dto/collection.dto';

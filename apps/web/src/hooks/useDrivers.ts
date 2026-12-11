@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { JdbcDriver } from '@tukaka/contracts';
+import type { JdbcDriver } from '@tiger-database-studio/contracts';
 
 import { driversApi } from '../api/drivers';
 

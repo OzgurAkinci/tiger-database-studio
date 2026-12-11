@@ -12,7 +12,7 @@ import type {
   ConnectionProfile,
   QueryHistoryEntry,
   SavedQuery,
-} from '@tukaka/contracts';
+} from '@tiger-database-studio/contracts';
 
 import { errorMessage } from '../api/client';
 import { queriesApi } from '../api/queries';

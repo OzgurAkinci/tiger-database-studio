@@ -4,7 +4,7 @@ import type {
   DatabaseType,
   SchemaSnapshotResponse,
   SchemaSnapshotTable,
-} from '@tukaka/contracts';
+} from '@tiger-database-studio/contracts';
 
 import { quoteIdentifier } from './resultFormats.ts';
 

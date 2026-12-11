@@ -1,5 +1,5 @@
 
-import type { PasswordChangeErrorBody } from '@tukaka/contracts';
+import type { PasswordChangeErrorBody } from '@tiger-database-studio/contracts';
 
 /** A password change the database refused, with an explanation for the user. */
 export class PasswordChangeError extends Error {

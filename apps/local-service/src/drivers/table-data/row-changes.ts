@@ -1,5 +1,5 @@
 
-import type { DatabaseColumn, RowChange } from '@tukaka/contracts';
+import type { DatabaseColumn, RowChange } from '@tiger-database-studio/contracts';
 
 import type {
   ParameterizedStatement,

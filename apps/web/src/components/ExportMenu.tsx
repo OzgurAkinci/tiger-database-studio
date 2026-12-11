@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Download } from '../icons';
 
-import type { DatabaseType } from '@tukaka/contracts';
+import type { DatabaseType } from '@tiger-database-studio/contracts';
 
 import { downloadResult, EXPORT_FORMATS, type ExportFormat } from '../lib/export';
 

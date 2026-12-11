@@ -4,7 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { Subject } from 'rxjs';
 
-import type { ScriptEvent } from '@tukaka/contracts';
+import type { ScriptEvent } from '@tiger-database-studio/contracts';
 
 import type { ConnectionEventsService } from '../connections/connection-events.service';
 import type { QueryHistoryService } from '../queries/query-history.service';
@@ -37,7 +37,7 @@ describe('ScriptRunnerService (SQLite)', () => {
   const recorded: unknown[] = [];
 
   beforeEach(() => {
-    directory = fs.mkdtempSync(path.join(os.tmpdir(), 'tukaka-script-'));
+    directory = fs.mkdtempSync(path.join(os.tmpdir(), 'tiger-script-'));
     file = path.join(directory, 'test.sqlite');
     const seed = new Database(file);
     seed.exec('CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT NOT NULL)');

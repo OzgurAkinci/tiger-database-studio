@@ -34,7 +34,7 @@ describe('AppController', () => {
 
   it('returns the service name', () => {
     expect(appController.getHello()).toBe(
-      'TUKAKA Database Studio Local Service',
+      'Tiger Database Studio Local Service',
     );
   });
 

@@ -3,7 +3,7 @@
  * suitable for the target column type.
  */
 
-import type { DatabaseColumn, ImportValue } from '@tukaka/contracts';
+import type { DatabaseColumn, ImportValue } from '@tiger-database-studio/contracts';
 
 import type { FileCell } from './tabularFile.ts';
 

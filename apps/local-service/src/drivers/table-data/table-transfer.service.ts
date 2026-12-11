@@ -10,7 +10,7 @@ import type {
   ExportPageResponse,
   ImportRowsResponse,
   ImportValue,
-} from '@tukaka/contracts';
+} from '@tiger-database-studio/contracts';
 
 import { assertSqlDriver, ConnectionContextService } from '../connection-context.service';
 import type { ConnectionContext } from '../connection-context.service';
@@ -237,7 +237,7 @@ export class TableTransferService {
     const result = await driver.executeQuery(
       connection,
       password,
-      `SELECT * FROM (${inner}) tukaka_export${driver.dialect.paginate(dto.limit, offset, false)}`,
+      `SELECT * FROM (${inner}) tiger_export${driver.dialect.paginate(dto.limit, offset, false)}`,
       [],
       {
         maxRows: dto.limit,

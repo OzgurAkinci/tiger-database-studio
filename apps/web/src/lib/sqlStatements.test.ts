@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import type { DatabaseType } from '@tukaka/contracts';
+import type { DatabaseType } from '@tiger-database-studio/contracts';
 
 import { splitStatements } from './sqlStatements.ts';
 

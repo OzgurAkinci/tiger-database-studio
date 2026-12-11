@@ -8,7 +8,7 @@ import {
   Plus,
   Trash2,
 } from '../icons';
-import type { ConnectionCollection, ConnectionProfile } from '@tukaka/contracts';
+import type { ConnectionCollection, ConnectionProfile } from '@tiger-database-studio/contracts';
 
 import DatabaseExplorer, { type DatabaseExplorerProps } from './DatabaseExplorer';
 import { COLLECTION_DRAG_TYPE, CONNECTION_DRAG_TYPE } from '../lib/dragTypes';
@@ -16,7 +16,7 @@ import type { MenuEntry } from '../lib/menu';
 import { readStorage, writeStorage } from '../lib/storage';
 import ContextMenu from './ContextMenu';
 
-const COLLAPSED_KEY = 'tukaka.collapsedCollections';
+const COLLAPSED_KEY = 'tiger.collapsedCollections';
 const UNGROUPED = 'ungrouped';
 
 interface ConnectionTreeProps

@@ -70,29 +70,29 @@ export interface JdbcBridgeLocation {
   classpath: string[];
 }
 
-const BRIDGE_JAR = 'tukaka-jdbc-bridge.jar';
-const MAIN_CLASS = 'com.tukaka.bridge.JdbcBridge';
+const BRIDGE_JAR = 'tiger-jdbc-bridge.jar';
+const MAIN_CLASS = 'com.tigerdatabasestudio.bridge.JdbcBridge';
 
 /**
  * Locates Java and the bridge jars.
  *
- * - Java: TUKAKA_JAVA_HOME (bundled JRE in the packaged app), then `jre/` in the
+ * - Java: TIGER_JAVA_HOME (bundled JRE in the packaged app), then `jre/` in the
  *   jar folder (the bundled JRE unpacked by build:java in development), and only
  *   then JAVA_HOME and `java` on PATH.
- * - Jars: TUKAKA_JAVA_DIR (packaged app), otherwise `java/` in the service folder
+ * - Jars: TIGER_JAVA_DIR (packaged app), otherwise `java/` in the service folder
  *   (development). `dist/` holds the bridge, `lib/` the JDBC drivers.
- *   TUKAKA_JDBC_CLASSPATH adds extra drivers (e.g. sqlite-jdbc in tests).
+ *   TIGER_JDBC_CLASSPATH adds extra drivers (e.g. sqlite-jdbc in tests).
  */
 export function locateBridge(env: NodeJS.ProcessEnv = process.env): JdbcBridgeLocation {
   const exe = process.platform === 'win32' ? 'java.exe' : 'java';
 
-  const javaDir = env.TUKAKA_JAVA_DIR
-    ? path.resolve(env.TUKAKA_JAVA_DIR)
+  const javaDir = env.TIGER_JAVA_DIR
+    ? path.resolve(env.TIGER_JAVA_DIR)
     : path.resolve(process.cwd(), 'java');
 
   const bundledJre = path.join(javaDir, 'jre');
   const javaHome =
-    env.TUKAKA_JAVA_HOME ||
+    env.TIGER_JAVA_HOME ||
     (existsSync(path.join(bundledJre, 'bin', exe)) ? bundledJre : undefined) ||
     env.JAVA_HOME;
   const java = javaHome ? path.join(javaHome, 'bin', exe) : exe;
@@ -115,7 +115,7 @@ export function locateBridge(env: NodeJS.ProcessEnv = process.env): JdbcBridgeLo
         .map((file) => path.join(libDir, file))
     : [];
 
-  const extra = (env.TUKAKA_JDBC_CLASSPATH ?? '')
+  const extra = (env.TIGER_JDBC_CLASSPATH ?? '')
     .split(path.delimiter)
     .filter(Boolean);
 

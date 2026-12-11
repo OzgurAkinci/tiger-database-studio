@@ -14,7 +14,7 @@ describe('memorySnapshot', () => {
         { pid: 3, type: 'GPU', name: null, workingSetBytes: 50 * MB, privateBytes: null },
         { pid: 4, type: 'Utility', name: 'Network Service', workingSetBytes: 20 * MB, privateBytes: null },
         // In the packaged app the service is also an Electron child process.
-        { pid: 9, type: 'Utility', name: 'TUKAKA Local Service', workingSetBytes: 99 * MB, privateBytes: null },
+        { pid: 9, type: 'Utility', name: 'Tiger Local Service', workingSetBytes: 99 * MB, privateBytes: null },
       ],
       {
         service: { pid: 9, rss: 100 * MB, heapUsed: 40 * MB },
@@ -45,7 +45,7 @@ describe('memorySnapshot', () => {
         { pid: 1, type: 'Browser', name: null, workingSetBytes: 106 * MB, privateBytes: 33 * MB },
         { pid: 2, type: 'Tab', name: null, workingSetBytes: 111 * MB, privateBytes: 37 * MB },
         { pid: 3, type: 'GPU', name: null, workingSetBytes: 100 * MB, privateBytes: 32 * MB },
-        { pid: 9, type: 'Utility', name: 'TUKAKA Local Service', workingSetBytes: 122 * MB, privateBytes: 70 * MB },
+        { pid: 9, type: 'Utility', name: 'Tiger Local Service', workingSetBytes: 122 * MB, privateBytes: 70 * MB },
         { pid: 12, type: 'Child', name: 'java.exe', workingSetBytes: 90 * MB, privateBytes: 60 * MB },
         { pid: 14, type: 'Child', name: 'conhost.exe', workingSetBytes: 8 * MB, privateBytes: 1 * MB },
       ],

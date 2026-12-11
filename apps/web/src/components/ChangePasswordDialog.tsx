@@ -1,5 +1,5 @@
 import { useState, type KeyboardEvent } from 'react';
-import type { ConnectionProfile, DatabaseType, PasswordChangeErrorBody } from '@tukaka/contracts';
+import type { ConnectionProfile, DatabaseType, PasswordChangeErrorBody } from '@tiger-database-studio/contracts';
 
 import { AlertTriangle, Check, CheckCircle2, Circle, Info, Key, Loader2 } from '../icons';
 import { ApiError } from '../api/client';

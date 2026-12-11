@@ -21,7 +21,7 @@ import {
   QueryResult,
   SchemaColumnRow,
 } from './database-driver.interface';
-import type { ActivityAction, ActivitySnapshot, ResultSet } from '@tukaka/contracts';
+import type { ActivityAction, ActivitySnapshot, ResultSet } from '@tiger-database-studio/contracts';
 import { CLICKHOUSE_ACTIVITY_SQL, clickhouseActivity } from './activity';
 import { describeClickHousePasswordError, PasswordChangeError } from './password-change';
 import { readSet, withResultSets, writeSet } from './result-sets';
@@ -147,7 +147,7 @@ export class ClickHouseDriver implements DatabaseDriver {
       password: password ?? '',
       database,
       request_timeout: 600_000,
-      application: 'TUKAKA Database Studio',
+      application: 'Tiger Database Studio',
     });
   }
 

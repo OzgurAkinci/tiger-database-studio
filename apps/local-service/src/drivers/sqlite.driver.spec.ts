@@ -14,7 +14,7 @@ describe('SqliteDriver', () => {
   const options = { maxRows: 1000, timeoutMs: 30_000 };
 
   beforeEach(() => {
-    directory = fs.mkdtempSync(path.join(os.tmpdir(), 'tukaka-sqlite-'));
+    directory = fs.mkdtempSync(path.join(os.tmpdir(), 'tiger-sqlite-'));
     const file = path.join(directory, 'test.sqlite');
 
     const seed = new Database(file);

@@ -47,7 +47,7 @@ describe('TransactionSessionsService (SQLite)', () => {
     (await driver.executeQuery(profile, null, 'SELECT COUNT(*) AS n FROM items', [], options)).rows[0].n;
 
   beforeEach(() => {
-    directory = fs.mkdtempSync(path.join(os.tmpdir(), 'tukaka-tx-'));
+    directory = fs.mkdtempSync(path.join(os.tmpdir(), 'tiger-tx-'));
     const file = path.join(directory, 'test.sqlite');
     const seed = new Database(file);
     seed.exec('CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT)');

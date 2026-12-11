@@ -1,8 +1,8 @@
 {
   "$schema": "https://raw.githubusercontent.com/electron-userland/electron-builder/master/packages/app-builder-lib/scheme.json",
-  "appId": "com.tukaka.databasestudio",
-  "productName": "TUKAKA Database Studio",
-  "copyright": "Copyright © TUKAKA",
+  "appId": "com.tigerdatabasestudio.app",
+  "productName": "Tiger Database Studio",
+  "copyright": "Copyright © Tiger Database Studio",
   "directories": {
     "app": "build/app",
     "output": "release",

@@ -21,7 +21,7 @@ import type {
   SchemaSnapshotTable,
   TableDetailsResponse,
   TableRelationsResponse,
-} from '@tukaka/contracts';
+} from '@tiger-database-studio/contracts';
 
 import type { ConnectionProfile } from '../connections/connections.service';
 import { QueryHistoryService } from '../queries/query-history.service';

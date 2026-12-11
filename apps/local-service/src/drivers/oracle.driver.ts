@@ -5,7 +5,7 @@ import type { Connection, Pool } from 'oracledb';
 import { randomBytes } from 'node:crypto';
 
 import { ConnectionProfile } from '../connections/connections.service';
-import type { ActivityAction, ActivitySnapshot } from '@tukaka/contracts';
+import type { ActivityAction, ActivitySnapshot } from '@tiger-database-studio/contracts';
 import { type ActivityRow, ORACLE_ACTIVITY_SQL, oracleActivity, oracleSessionId } from './activity';
 import { ACQUIRE_TIMEOUT_MS, EDIT_STATEMENT_TIMEOUT_MS, POOL_SIZE } from './connection-limits';
 import {
@@ -31,7 +31,7 @@ import {
 import { buildIndexDdl, buildSequenceDdl, buildTableDdl } from './ddl-builders';
 import { formatDdl } from './ddl-format';
 import { describeOraclePasswordError, PasswordChangeError } from './password-change';
-import type { ResultSet } from '@tukaka/contracts';
+import type { ResultSet } from '@tiger-database-studio/contracts';
 import { readSet, withResultSets, writeSet } from './result-sets';
 import { PoolRegistry } from './pool-registry';
 import { oracleDialect } from './sql-dialects';
@@ -941,7 +941,7 @@ export class OracleDriver implements DatabaseDriver {
     }
 
     // The id is generated on the server and can be inlined (not user input).
-    const statementId = `tukaka_${randomBytes(6).toString('hex')}`;
+    const statementId = `tiger_${randomBytes(6).toString('hex')}`;
 
     return this.withConnection(connection, password, async (conn) => {
       conn.callTimeout = 30_000;

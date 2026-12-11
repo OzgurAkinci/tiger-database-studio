@@ -1,4 +1,4 @@
-import type { DatabaseForeignKey, TableFilter } from '@tukaka/contracts';
+import type { DatabaseForeignKey, TableFilter } from '@tiger-database-studio/contracts';
 
 type Row = Record<string, unknown>;
 

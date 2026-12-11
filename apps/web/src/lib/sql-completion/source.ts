@@ -4,7 +4,7 @@ import type {
   CompletionResult,
   CompletionSource,
 } from '@codemirror/autocomplete';
-import type { DatabaseColumn, DatabaseTable, DatabaseType } from '@tukaka/contracts';
+import type { DatabaseColumn, DatabaseTable, DatabaseType } from '@tiger-database-studio/contracts';
 
 import { analyzeSql, sameName, type NamePart, type SqlCompletionContext, type TableSource } from './analyzer.ts';
 import { formatIdentifier, identifierRules, quoteIdentifier, type IdentifierRules } from './identifiers.ts';

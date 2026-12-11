@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import type { DatabaseColumn } from '@tukaka/contracts';
+import type { DatabaseColumn } from '@tiger-database-studio/contracts';
 
 import { mapEditableResult, parseSelectList, parseTableName } from './resultEditing.ts';
 

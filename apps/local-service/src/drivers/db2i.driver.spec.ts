@@ -1,4 +1,4 @@
-import type { DatabaseColumn } from '@tukaka/contracts';
+import type { DatabaseColumn } from '@tiger-database-studio/contracts';
 
 import { alignAliasKeys, Db2iDriver, db2iJdbcConfig } from './db2i.driver';
 import { explainBridgeError, type JdbcBridge } from './jdbc/jdbc-bridge';

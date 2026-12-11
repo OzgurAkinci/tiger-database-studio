@@ -1,4 +1,4 @@
-import type { DatabaseType } from '@tukaka/contracts';
+import type { DatabaseType } from '@tiger-database-studio/contracts';
 
 import { toInsertStatements, toMarkdown } from './resultFormats';
 import { toXlsx } from './xlsx';

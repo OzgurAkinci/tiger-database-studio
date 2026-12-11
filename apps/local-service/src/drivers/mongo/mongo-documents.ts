@@ -1,5 +1,5 @@
 import { Decimal128, Double, Int32, Long, ObjectId, UUID, type Document } from 'mongodb';
-import type { TableFilter } from '@tukaka/contracts';
+import type { TableFilter } from '@tiger-database-studio/contracts';
 
 import { parseMongoValue } from './mongo-shell';
 import { bsonTypeName, PATH_SEPARATOR } from './mongo-values';

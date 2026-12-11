@@ -21,7 +21,7 @@ import type {
   JdbcDriverFile,
   MavenArtifact,
   MavenVersionsResponse,
-} from '@tukaka/contracts';
+} from '@tiger-database-studio/contracts';
 
 import { DatabaseService } from '../database/database.service';
 import { JdbcBridge } from '../drivers/jdbc/jdbc-bridge';

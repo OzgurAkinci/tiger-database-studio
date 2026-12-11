@@ -20,7 +20,7 @@ import type {
   DatabaseRoutine,
   DatabaseSchemaObject,
   SavedQuery,
-} from '@tukaka/contracts';
+} from '@tiger-database-studio/contracts';
 
 import { errorMessage } from './api/client';
 import { connectionsApi } from './api/connections';
@@ -793,7 +793,7 @@ function App() {
       {
         label: 'Help',
         items: [
-          { label: 'About TUKAKA Database Studio', onSelect: () => setAboutOpen(true) },
+          { label: 'About Tiger Database Studio', onSelect: () => setAboutOpen(true) },
         ],
       },
   ];
@@ -827,7 +827,7 @@ function App() {
           <AppMenuBar menus={menus} />
         ) : (
           <span className="px-1 text-[12.5px] font-semibold tracking-wide text-white">
-            TUKAKA Database Studio
+            Tiger Database Studio
           </span>
         )}
 
@@ -846,7 +846,7 @@ function App() {
         <div className="flex-1 min-w-0 flex items-center justify-center gap-2 px-4 pointer-events-none">
           {showMenuBar && (
             <span className="truncate text-xs text-gray-400">
-              {activeTab ? `${activeTabTitle} — ` : ''}TUKAKA Database Studio
+              {activeTab ? `${activeTabTitle} — ` : ''}Tiger Database Studio
             </span>
           )}
           {import.meta.env.DEV && (
@@ -1181,7 +1181,7 @@ function App() {
             <Circle size={8} className="text-emerald-500 fill-emerald-500" />
             Application Ready
           </span>
-          <span>TUKAKA Database Studio v{__APP_VERSION__}</span>
+          <span>Tiger Database Studio v{__APP_VERSION__}</span>
           {activeConnection && (
             <span>
               {activeConnection.name} · {activeConnection.type}
@@ -1255,7 +1255,7 @@ function App() {
 
       {aboutOpen && (
         <Modal
-          title="TUKAKA Database Studio"
+          title="Tiger Database Studio"
           subtitle={`Version ${__APP_VERSION__}`}
           icon={<Info size={18} />}
           onClose={() => setAboutOpen(false)}

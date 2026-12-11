@@ -4,12 +4,12 @@
  * shape; drivers run them on their own monitoring connection (a separate
  * single-connection pool, so it works even when the main pool is full).
  */
-import type { ActivitySession, ActivitySnapshot } from '@tukaka/contracts';
+import type { ActivitySession, ActivitySnapshot } from '@tiger-database-studio/contracts';
 
 export type ActivityRow = Record<string, unknown>;
 
 /** Name the app gives its connections (PostgreSQL application_name, SQL Server appName). */
-export const APP_NAME = 'TUKAKA Database Studio';
+export const APP_NAME = 'Tiger Database Studio';
 
 /** Converts a numeric or text value returned by a driver to text. */
 const scalar = (value: unknown): string =>
@@ -45,7 +45,7 @@ function sorted(sessions: ActivitySession[]): ActivitySession[] {
 // PostgreSQL
 // ---------------------------------------------------------------------------
 
-export const POSTGRES_ACTIVITY_SQL = `/* tukaka-activity */
+export const POSTGRES_ACTIVITY_SQL = `/* tiger-activity */
 SELECT pid,
        usename AS user_name,
        datname AS database_name,
@@ -117,7 +117,7 @@ export function postgresActivity(rows: ActivityRow[]): ActivitySnapshot {
 // MySQL / MariaDB
 // ---------------------------------------------------------------------------
 
-export const MYSQL_ACTIVITY_SQL = `/* tukaka-activity */
+export const MYSQL_ACTIVITY_SQL = `/* tiger-activity */
 SELECT p.ID AS id, p.USER AS user_name, p.HOST AS host, p.DB AS db, p.COMMAND AS command,
        p.TIME AS time, p.STATE AS state, p.INFO AS info,
        TIMESTAMPDIFF(MICROSECOND, t.trx_started, NOW(6)) DIV 1000 AS transaction_ms
@@ -126,7 +126,7 @@ SELECT p.ID AS id, p.USER AS user_name, p.HOST AS host, p.DB AS db, p.COMMAND AS
  WHERE p.ID <> CONNECTION_ID() AND p.COMMAND <> 'Daemon'`;
 
 /** INNODB_TRX requires the PROCESS privilege; without it, no transaction details. */
-export const MYSQL_ACTIVITY_FALLBACK_SQL = `/* tukaka-activity */
+export const MYSQL_ACTIVITY_FALLBACK_SQL = `/* tiger-activity */
 SELECT p.ID AS id, p.USER AS user_name, p.HOST AS host, p.DB AS db, p.COMMAND AS command,
        p.TIME AS time, p.STATE AS state, p.INFO AS info, NULL AS transaction_ms
   FROM information_schema.PROCESSLIST p
@@ -134,8 +134,8 @@ SELECT p.ID AS id, p.USER AS user_name, p.HOST AS host, p.DB AS db, p.COMMAND AS
 
 /** Row lock waits: MySQL 8 (sys schema), then MySQL 5.7 / MariaDB. */
 export const MYSQL_LOCK_WAIT_SQL = [
-  `/* tukaka-activity */ SELECT waiting_pid AS waiting, blocking_pid AS blocking FROM sys.innodb_lock_waits`,
-  `/* tukaka-activity */
+  `/* tiger-activity */ SELECT waiting_pid AS waiting, blocking_pid AS blocking FROM sys.innodb_lock_waits`,
+  `/* tiger-activity */
 SELECT r.trx_mysql_thread_id AS waiting, b.trx_mysql_thread_id AS blocking
   FROM information_schema.INNODB_LOCK_WAITS w
   JOIN information_schema.INNODB_TRX b ON b.trx_id = w.blocking_trx_id
@@ -207,7 +207,7 @@ export function mysqlActivity(
 // SQL Server
 // ---------------------------------------------------------------------------
 
-export const MSSQL_ACTIVITY_SQL = `/* tukaka-activity */
+export const MSSQL_ACTIVITY_SQL = `/* tiger-activity */
 SELECT s.session_id,
        s.login_name,
        DB_NAME(COALESCE(r.database_id, s.database_id)) AS database_name,
@@ -279,7 +279,7 @@ export function mssqlActivity(rows: ActivityRow[]): ActivitySnapshot {
 // Oracle
 // ---------------------------------------------------------------------------
 
-export const ORACLE_ACTIVITY_SQL = `/* tukaka-activity */
+export const ORACLE_ACTIVITY_SQL = `/* tiger-activity */
 SELECT s.sid AS "sid", s.serial# AS "serial", s.username AS "user_name", s.schemaname AS "schema_name",
        s.machine AS "machine", s.program AS "program", s.module AS "module", s.status AS "status",
        s.event AS "event", s.wait_class AS "wait_class", s.blocking_session AS "blocking_session",
@@ -335,7 +335,7 @@ export function oracleActivity(rows: ActivityRow[]): ActivitySnapshot {
 // ClickHouse
 // ---------------------------------------------------------------------------
 
-export const CLICKHOUSE_ACTIVITY_SQL = `/* tukaka-activity */
+export const CLICKHOUSE_ACTIVITY_SQL = `/* tiger-activity */
 SELECT query_id, user, toString(address) AS address, elapsed, query, client_name, http_user_agent,
        read_rows, memory_usage
   FROM system.processes`;
@@ -343,7 +343,7 @@ SELECT query_id, user, toString(address) AS address, elapsed, query, client_name
 export function clickhouseActivity(rows: ActivityRow[]): ActivitySnapshot {
   const sessions = rows
     // The monitor's own query.
-    .filter((row) => !scalar(row.query).includes('/* tukaka-activity */'))
+    .filter((row) => !scalar(row.query).includes('/* tiger-activity */'))
     .map((row): ActivitySession => {
       const application = text(row.client_name) ?? text(row.http_user_agent);
       const memory = number(row.memory_usage);

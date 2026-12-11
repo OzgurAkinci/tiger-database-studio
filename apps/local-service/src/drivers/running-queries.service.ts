@@ -1,6 +1,6 @@
 
 import { ConflictException, Injectable, Logger } from '@nestjs/common';
-import type { CancelQueryResponse } from '@tukaka/contracts';
+import type { CancelQueryResponse } from '@tiger-database-studio/contracts';
 
 interface RunningQuery {
   connectionId: string;

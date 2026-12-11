@@ -13,7 +13,7 @@ import {
   Search,
   X,
 } from '../icons';
-import type { DatabaseType, TableSort } from '@tukaka/contracts';
+import type { DatabaseType, TableSort } from '@tiger-database-studio/contracts';
 
 import { useAppSettings } from '../hooks/useSettings';
 import {

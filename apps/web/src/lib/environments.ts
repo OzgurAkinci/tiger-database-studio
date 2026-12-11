@@ -1,4 +1,4 @@
-import type { ConnectionEnvironment, ConnectionOptions, ConnectionProfile } from '@tukaka/contracts';
+import type { ConnectionEnvironment, ConnectionOptions, ConnectionProfile } from '@tiger-database-studio/contracts';
 
 /**
  * Connection environment labels: tabs and the status bar take this color to

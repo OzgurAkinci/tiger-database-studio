@@ -9,7 +9,7 @@ import { JdbcBridge, JdbcBridgeError, locateBridge } from './jdbc-bridge';
 
 const javaDir = path.resolve(__dirname, '../../../java');
 const sqliteJar = path.join(javaDir, 'lib/test/sqlite-jdbc.jar');
-const bridgeJar = path.join(javaDir, 'dist/tukaka-jdbc-bridge.jar');
+const bridgeJar = path.join(javaDir, 'dist/tiger-jdbc-bridge.jar');
 
 /** Integration tests are skipped when the bridge is not built (no JDK). */
 const available = existsSync(sqliteJar) && existsSync(bridgeJar);
@@ -17,17 +17,17 @@ const describeIfBridge = available ? describe : describe.skip;
 
 describe('locateBridge', () => {
   it('explains how to build the bridge when it is missing', () => {
-    expect(() => locateBridge({ TUKAKA_JAVA_DIR: os.tmpdir() })).toThrow(/build:java/);
+    expect(() => locateBridge({ TIGER_JAVA_DIR: os.tmpdir() })).toThrow(/build:java/);
   });
 
   it('prefers the bundled JRE and adds extra classpath entries', () => {
     if (!available) return;
 
     const location = locateBridge({
-      TUKAKA_JAVA_DIR: javaDir,
-      TUKAKA_JAVA_HOME: '/opt/jre',
+      TIGER_JAVA_DIR: javaDir,
+      TIGER_JAVA_HOME: '/opt/jre',
       JAVA_HOME: '/ignored',
-      TUKAKA_JDBC_CLASSPATH: '/extra/driver.jar',
+      TIGER_JDBC_CLASSPATH: '/extra/driver.jar',
     });
 
     expect(location.java).toBe(path.join('/opt/jre', 'bin', process.platform === 'win32' ? 'java.exe' : 'java'));
@@ -49,12 +49,12 @@ describeIfBridge('JdbcBridge (with sqlite-jdbc)', () => {
   let handle: string;
 
   beforeAll(async () => {
-    directory = mkdtempSync(path.join(os.tmpdir(), 'tukaka-jdbc-'));
+    directory = mkdtempSync(path.join(os.tmpdir(), 'tiger-jdbc-'));
     bridge = new JdbcBridge(() =>
       locateBridge({
         ...process.env,
-        TUKAKA_JAVA_DIR: javaDir,
-        TUKAKA_JDBC_CLASSPATH: sqliteJar,
+        TIGER_JAVA_DIR: javaDir,
+        TIGER_JDBC_CLASSPATH: sqliteJar,
       }),
     );
 

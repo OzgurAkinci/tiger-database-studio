@@ -1,4 +1,4 @@
-import type { DatabaseType } from '@tukaka/contracts';
+import type { DatabaseType } from '@tiger-database-studio/contracts';
 
 /**
  * Identifier quoting rules per database. A completed name is written to the

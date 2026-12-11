@@ -6,7 +6,7 @@
  * the wrong column.
  */
 
-import type { DatabaseColumn } from '@tukaka/contracts';
+import type { DatabaseColumn } from '@tiger-database-studio/contracts';
 
 const IDENT = String.raw`(?:"(?:[^"]|"")+"|\x60(?:[^\x60]|\x60\x60)+\x60|\[(?:[^\]]|\]\])+\]|[\p{L}_#@$][\p{L}\p{N}_#@$]*)`;
 

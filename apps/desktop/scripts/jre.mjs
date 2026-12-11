@@ -154,10 +154,10 @@ export function pruneJreTools(destination, targetPlatform) {
 
 /** Records which lock entry an extracted JRE came from. */
 export function writeMarker(destination, entry) {
-  writeFileSync(path.join(destination, '.tukaka-jre'), `${entry.sha256}\n`);
+  writeFileSync(path.join(destination, '.tiger-jre'), `${entry.sha256}\n`);
 }
 
 export function markerMatches(destination, entry) {
-  const marker = path.join(destination, '.tukaka-jre');
+  const marker = path.join(destination, '.tiger-jre');
   return existsSync(marker) && readFileSync(marker, 'utf8').trim() === entry.sha256;
 }

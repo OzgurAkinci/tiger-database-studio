@@ -1,4 +1,4 @@
-import type { DatabaseTable } from '@tukaka/contracts';
+import type { DatabaseTable } from '@tiger-database-studio/contracts';
 
 /**
  * A table name in the editor: `CUSTOMERS`, `RU920B.CUSTOMERS`,

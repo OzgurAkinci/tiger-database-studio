@@ -1,4 +1,4 @@
-package com.tukaka.bridge;
+package com.tigerdatabasestudio.bridge;
 
 import java.io.BufferedReader;
 import java.io.File;
@@ -119,7 +119,7 @@ final class Drivers {
         @Override
         protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
             // JDK classes and the bridge's own classes are always shared.
-            if (name.startsWith("java.") || name.startsWith("javax.") || name.startsWith("com.tukaka.bridge.")) {
+            if (name.startsWith("java.") || name.startsWith("javax.") || name.startsWith("com.tigerdatabasestudio.bridge.")) {
                 return super.loadClass(name, resolve);
             }
 

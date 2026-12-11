@@ -11,7 +11,7 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
-import type { ImportValue } from '@tukaka/contracts';
+import type { ImportValue } from '@tiger-database-studio/contracts';
 
 /** Maximum rows per import request (the client splits into chunks of this size). */
 export const MAX_IMPORT_ROWS = 5000;

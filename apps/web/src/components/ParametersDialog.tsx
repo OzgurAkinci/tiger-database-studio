@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { DatabaseType } from '@tukaka/contracts';
+import type { DatabaseType } from '@tiger-database-studio/contracts';
 import { Terminal } from '../icons';
 
 import {
@@ -11,7 +11,7 @@ import {
 import { readStorage, writeStorage } from '../lib/storage';
 import Modal, { inputClass, primaryButtonClass, secondaryButtonClass } from './Modal';
 
-const STORAGE_KEY = 'tukaka.queryParameters';
+const STORAGE_KEY = 'tiger.queryParameters';
 const MAX_REMEMBERED = 200;
 
 const TYPES: Array<[ParameterType, string]> = [

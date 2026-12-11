@@ -1,4 +1,4 @@
-import type { DatabaseType } from '@tukaka/contracts';
+import type { DatabaseType } from '@tiger-database-studio/contracts';
 
 /**
  * Lightweight SQL tokenizer for autocompletion. Not a full parser; it handles

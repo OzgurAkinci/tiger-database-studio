@@ -67,11 +67,11 @@ describe('SshTunnelService', () => {
   let echoPort: number;
   let ssh: Server;
   let sshPort: number;
-  const originalDataDir = process.env.TUKAKA_DATA_DIR;
+  const originalDataDir = process.env.TIGER_DATA_DIR;
 
   beforeEach(async () => {
-    directory = fs.mkdtempSync(path.join(os.tmpdir(), 'tukaka-ssh-'));
-    process.env.TUKAKA_DATA_DIR = directory;
+    directory = fs.mkdtempSync(path.join(os.tmpdir(), 'tiger-ssh-'));
+    process.env.TIGER_DATA_DIR = directory;
 
     database = new DatabaseService();
     database.onModuleInit();
@@ -91,7 +91,7 @@ describe('SshTunnelService', () => {
     await new Promise((resolve) => ssh.close(resolve));
     await new Promise((resolve) => echo.close(resolve));
     database.onModuleDestroy();
-    process.env.TUKAKA_DATA_DIR = originalDataDir;
+    process.env.TIGER_DATA_DIR = originalDataDir;
     fs.rmSync(directory, { recursive: true, force: true });
   });
 

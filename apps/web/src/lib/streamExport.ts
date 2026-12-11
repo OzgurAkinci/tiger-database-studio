@@ -4,7 +4,7 @@
  * Only streamable formats: CSV, JSON, SQL INSERT.
  */
 
-import type { DatabaseType } from '@tukaka/contracts';
+import type { DatabaseType } from '@tiger-database-studio/contracts';
 
 import { plainText, toInsertStatements } from './resultFormats.ts';
 

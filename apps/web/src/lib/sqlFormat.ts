@@ -1,5 +1,5 @@
 import { format, type SqlLanguage } from 'sql-formatter';
-import type { DatabaseType } from '@tukaka/contracts';
+import type { DatabaseType } from '@tiger-database-studio/contracts';
 
 import { formatMongo } from './mongoFormat.ts';
 import { DEFAULT_SETTINGS, type FormatSettings } from './settings.ts';

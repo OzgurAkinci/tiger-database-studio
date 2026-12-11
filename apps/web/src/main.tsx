@@ -1,3 +1,5 @@
+// Must run before any module reads localStorage.
+import './lib/legacyStorage'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'

@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 
-import type { DatabaseType, ExportPageRequest } from '@tukaka/contracts';
+import type { DatabaseType, ExportPageRequest } from '@tiger-database-studio/contracts';
 
 import { errorMessage } from '../api/client';
 import { connectionsApi } from '../api/connections';

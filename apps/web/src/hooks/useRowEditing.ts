@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import type { RowChange } from '@tukaka/contracts';
+import type { RowChange } from '@tiger-database-studio/contracts';
 
 import type { RowState } from '../components/ResultGrid';
 import { PATH_SEPARATOR } from '../lib/documentTree';

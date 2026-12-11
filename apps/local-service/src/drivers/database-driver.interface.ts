@@ -16,7 +16,7 @@ import type {
   RowChange,
   TableFilter,
   TableSort,
-} from '@tukaka/contracts';
+} from '@tiger-database-studio/contracts';
 
 export type {
   DatabaseColumn,
@@ -29,7 +29,7 @@ export type {
   ErTable,
   ExplainPlanNode,
   QueryResult,
-} from '@tukaka/contracts';
+} from '@tiger-database-studio/contracts';
 
 /** Parameterized statement to run inside a transaction. */
 export interface ParameterizedStatement {

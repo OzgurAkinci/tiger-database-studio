@@ -1,4 +1,4 @@
-import type { OpenConnectionsResponse, ServiceMemory } from '@tukaka/contracts';
+import type { OpenConnectionsResponse, ServiceMemory } from '@tiger-database-studio/contracts';
 
 import { request } from './client';
 

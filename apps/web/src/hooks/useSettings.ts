@@ -7,7 +7,7 @@ import { readStorage, writeStorage } from '../lib/storage';
 export type { AppSettings } from '../lib/settings';
 export { DEFAULT_SETTINGS } from '../lib/settings';
 
-const STORAGE_KEY = 'tukaka.settings';
+const STORAGE_KEY = 'tiger.settings';
 
 export function useSettings() {
   const [settings, setSettings] = useState<AppSettings>(() =>

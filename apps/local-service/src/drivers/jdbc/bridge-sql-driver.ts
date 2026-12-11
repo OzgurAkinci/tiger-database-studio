@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import type { ResultSet } from '@tukaka/contracts';
+import type { ResultSet } from '@tiger-database-studio/contracts';
 import type { ConnectionProfile } from '../../connections/connections.service';
 import type {
   DriverSession,

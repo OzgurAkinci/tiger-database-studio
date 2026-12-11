@@ -6,7 +6,7 @@ import {
   Injectable,
   Logger,
 } from '@nestjs/common';
-import type { ApiMessage, PasswordChangeErrorBody } from '@tukaka/contracts';
+import type { ApiMessage, PasswordChangeErrorBody } from '@tiger-database-studio/contracts';
 
 import { CredentialService } from '../credentials/credential.service';
 import { ConnectionContextService } from './connection-context.service';

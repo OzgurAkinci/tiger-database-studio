@@ -6,7 +6,7 @@ import type {
   ExplainResponse,
   SavedQuery,
   TableFilter,
-} from '@tukaka/contracts';
+} from '@tiger-database-studio/contracts';
 
 import { ApiError, errorMessage } from '../api/client';
 import { connectionsApi } from '../api/connections';
@@ -119,7 +119,7 @@ export interface ActivityTab {
 
 export type WorkspaceTab = QueryTab | TableTab | ErTab | CompareTab | ActivityTab;
 
-const STORAGE_KEY = 'tukaka.workspace';
+const STORAGE_KEY = 'tiger.workspace';
 
 type PersistedTab =
   | Pick<

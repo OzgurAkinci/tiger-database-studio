@@ -15,13 +15,13 @@ describe('Query history and saved queries', () => {
   let database: DatabaseService;
   let history: QueryHistoryService;
   let saved: SavedQueriesService;
-  const originalDataDir = process.env.TUKAKA_DATA_DIR;
+  const originalDataDir = process.env.TIGER_DATA_DIR;
 
   const CONNECTION_ID = '22222222-2222-4222-8222-222222222222';
 
   beforeEach(() => {
-    directory = fs.mkdtempSync(path.join(os.tmpdir(), 'tukaka-history-'));
-    process.env.TUKAKA_DATA_DIR = directory;
+    directory = fs.mkdtempSync(path.join(os.tmpdir(), 'tiger-history-'));
+    process.env.TIGER_DATA_DIR = directory;
 
     database = new DatabaseService();
     database.onModuleInit();
@@ -38,7 +38,7 @@ describe('Query history and saved queries', () => {
 
   afterEach(() => {
     database.onModuleDestroy();
-    process.env.TUKAKA_DATA_DIR = originalDataDir;
+    process.env.TIGER_DATA_DIR = originalDataDir;
     fs.rmSync(directory, { recursive: true, force: true });
   });
 

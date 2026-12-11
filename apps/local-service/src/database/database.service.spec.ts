@@ -3,20 +3,20 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
-import { DatabaseService } from './database.service';
+import { DatabaseService, migrateLegacyDirectory } from './database.service';
 import { migrations } from './migrations';
 
 describe('DatabaseService migrations', () => {
   let directory: string;
-  const originalDataDir = process.env.TUKAKA_DATA_DIR;
+  const originalDataDir = process.env.TIGER_DATA_DIR;
 
   beforeEach(() => {
-    directory = fs.mkdtempSync(path.join(os.tmpdir(), 'tukaka-db-'));
-    process.env.TUKAKA_DATA_DIR = directory;
+    directory = fs.mkdtempSync(path.join(os.tmpdir(), 'tiger-db-'));
+    process.env.TIGER_DATA_DIR = directory;
   });
 
   afterEach(() => {
-    process.env.TUKAKA_DATA_DIR = originalDataDir;
+    process.env.TIGER_DATA_DIR = originalDataDir;
     fs.rmSync(directory, { recursive: true, force: true });
   });
 
@@ -73,15 +73,15 @@ describe('DatabaseService migrations', () => {
 
 describe('Migration 3 (connection type constraint)', () => {
   let directory: string;
-  const originalDataDir = process.env.TUKAKA_DATA_DIR;
+  const originalDataDir = process.env.TIGER_DATA_DIR;
 
   beforeEach(() => {
-    directory = fs.mkdtempSync(path.join(os.tmpdir(), 'tukaka-db3-'));
-    process.env.TUKAKA_DATA_DIR = directory;
+    directory = fs.mkdtempSync(path.join(os.tmpdir(), 'tiger-db3-'));
+    process.env.TIGER_DATA_DIR = directory;
   });
 
   afterEach(() => {
-    process.env.TUKAKA_DATA_DIR = originalDataDir;
+    process.env.TIGER_DATA_DIR = originalDataDir;
     fs.rmSync(directory, { recursive: true, force: true });
   });
 
@@ -129,5 +129,34 @@ describe('Migration 3 (connection type constraint)', () => {
     });
 
     service.onModuleDestroy();
+  });
+});
+
+describe('migrateLegacyDirectory', () => {
+  const root = () => fs.mkdtempSync(path.join(os.tmpdir(), 'tiger-legacy-'));
+
+  it('moves the folder of the old app name once', () => {
+    const dir = root();
+    const legacy = path.join(dir, 'TUKAKA Database Studio');
+    const current = path.join(dir, 'Tiger Database Studio');
+    fs.mkdirSync(legacy);
+    fs.writeFileSync(path.join(legacy, 'studio.sqlite'), 'data');
+
+    expect(migrateLegacyDirectory(legacy, current)).toBe(current);
+    expect(fs.readFileSync(path.join(current, 'studio.sqlite'), 'utf8')).toBe('data');
+    expect(fs.existsSync(legacy)).toBe(false);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('keeps an existing new folder and ignores a missing old one', () => {
+    const dir = root();
+    const legacy = path.join(dir, 'old');
+    const current = path.join(dir, 'new');
+    expect(migrateLegacyDirectory(legacy, current)).toBe(current);
+    fs.mkdirSync(legacy);
+    fs.mkdirSync(current);
+    expect(migrateLegacyDirectory(legacy, current)).toBe(current);
+    expect(fs.existsSync(legacy)).toBe(true);
+    fs.rmSync(dir, { recursive: true, force: true });
   });
 });

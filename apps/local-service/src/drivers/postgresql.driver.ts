@@ -9,7 +9,7 @@ import type {
 } from 'pg';
 
 import { ConnectionProfile } from '../connections/connections.service';
-import type { ActivityAction, ActivitySnapshot } from '@tukaka/contracts';
+import type { ActivityAction, ActivitySnapshot } from '@tiger-database-studio/contracts';
 import { APP_NAME, integerId, POSTGRES_ACTIVITY_SQL, postgresActivity } from './activity';
 import { EDIT_LOCK_TIMEOUT_MS, EDIT_STATEMENT_TIMEOUT_MS, POOL_SIZE } from './connection-limits';
 import {
@@ -219,7 +219,7 @@ export class PostgreSqlDriver implements DatabaseDriver {
         max: POOL_SIZE,
         idleTimeoutMillis: 60_000,
         connectionTimeoutMillis: 10_000,
-        application_name: 'TUKAKA Database Studio',
+        application_name: 'Tiger Database Studio',
         types: TEXT_DATE_TYPES,
       };
       const pool = new Pool(config);
@@ -425,14 +425,14 @@ export class PostgreSqlDriver implements DatabaseDriver {
 
     return {
       execute: async (sql, parameters, options) => {
-        await client.query('SAVEPOINT tukaka_run').catch(() => undefined);
+        await client.query('SAVEPOINT tiger_run').catch(() => undefined);
         try {
           const result = await this.runOn(pool, client, sql, parameters, options, true);
-          await client.query('RELEASE SAVEPOINT tukaka_run').catch(() => undefined);
+          await client.query('RELEASE SAVEPOINT tiger_run').catch(() => undefined);
           return result;
         } catch (error) {
           await client
-            .query('ROLLBACK TO SAVEPOINT tukaka_run; RELEASE SAVEPOINT tukaka_run')
+            .query('ROLLBACK TO SAVEPOINT tiger_run; RELEASE SAVEPOINT tiger_run')
             .catch(() => undefined);
           throw error;
         } finally {
@@ -451,12 +451,12 @@ export class PostgreSqlDriver implements DatabaseDriver {
         let clean = false;
         try {
           const results = (await client.query(
-            "SAVEPOINT tukaka_probe; SELECT txid_current_if_assigned() IS NULL AND current_setting('transaction_isolation') = 'read committed' AS clean; RELEASE SAVEPOINT tukaka_probe",
+            "SAVEPOINT tiger_probe; SELECT txid_current_if_assigned() IS NULL AND current_setting('transaction_isolation') = 'read committed' AS clean; RELEASE SAVEPOINT tiger_probe",
           )) as unknown as PgQueryResult[];
           clean = (results[1]?.rows[0] as { clean?: boolean } | undefined)?.clean === true;
         } catch {
           await client
-            .query('ROLLBACK TO SAVEPOINT tukaka_probe; RELEASE SAVEPOINT tukaka_probe')
+            .query('ROLLBACK TO SAVEPOINT tiger_probe; RELEASE SAVEPOINT tiger_probe')
             .catch(() => undefined);
           return;
         }

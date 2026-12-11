@@ -1,5 +1,5 @@
 import type { Document } from 'mongodb';
-import type { ExplainPlanNode } from '@tukaka/contracts';
+import type { ExplainPlanNode } from '@tiger-database-studio/contracts';
 
 import type { MongoCommand } from './mongo-shell';
 import { toPlain } from './mongo-values';

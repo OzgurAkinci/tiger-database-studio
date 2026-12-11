@@ -1,4 +1,4 @@
-import type { DatabaseType } from '@tukaka/contracts';
+import type { DatabaseType } from '@tiger-database-studio/contracts';
 
 import { isSerializedBuffer } from './format.ts';
 

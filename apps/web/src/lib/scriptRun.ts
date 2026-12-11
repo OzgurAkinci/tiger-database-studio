@@ -4,7 +4,7 @@ import type {
   QueryResult,
   ResultSet,
   ScriptEvent,
-} from '@tukaka/contracts';
+} from '@tiger-database-studio/contracts';
 
 import { locateError, type TextRange } from './errorLocation.ts';
 import type { StatementRange } from './sqlStatements.ts';

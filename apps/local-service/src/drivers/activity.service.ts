@@ -4,7 +4,7 @@ import {
   Injectable,
   Logger,
 } from '@nestjs/common';
-import type { ActivityAction, ActivitySnapshot } from '@tukaka/contracts';
+import type { ActivityAction, ActivitySnapshot } from '@tiger-database-studio/contracts';
 
 import { ConnectionContextService } from './connection-context.service';
 import { isReadOnlyConnection } from './read-only';

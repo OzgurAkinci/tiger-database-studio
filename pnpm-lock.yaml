@@ -244,7 +244,7 @@ importers:
       '@nestjs/platform-express':
         specifier: ^12.0.1
         version: 12.5.0(@nestjs/common@12.5.0(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@10.2.2))(@nestjs/core@12.5.0)(rxjs@7.8.2)(supports-color@10.2.2)
-      '@tukaka/contracts':
+      '@tiger-database-studio/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
       better-sqlite3:
@@ -383,7 +383,7 @@ importers:
       '@lezer/highlight':
         specifier: ^1.2.5
         version: 1.2.5
-      '@tukaka/contracts':
+      '@tiger-database-studio/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
       codemirror:

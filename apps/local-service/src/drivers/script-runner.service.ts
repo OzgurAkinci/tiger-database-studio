@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
-import type { QueryResult, ResultSet, ScriptEvent } from '@tukaka/contracts';
+import type { QueryResult, ResultSet, ScriptEvent } from '@tiger-database-studio/contracts';
 
 import { QueryHistoryService } from '../queries/query-history.service';
 import {
@@ -39,7 +39,7 @@ const COMMIT_EVERY_STATEMENTS = 1000;
 const COMMIT_EVERY_MS = 1000;
 /** Consecutive write results are sent as one event at most this often. */
 const RESULT_FLUSH_MS = 100;
-const SAVEPOINT = 'tukaka_script';
+const SAVEPOINT = 'tiger_script';
 /**
  * Synchronous drivers (better-sqlite3) block the event loop, so control is
  * yielded at this interval to let cancel and other requests through.

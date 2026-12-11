@@ -1,5 +1,5 @@
 /**
- * TUKAKA Database Studio — shared API contracts.
+ * Tiger Database Studio — shared API contracts.
  *
  * This file contains types only; both sides use it via `import type`.
  */
@@ -788,7 +788,7 @@ export interface ActivitySession {
   wait: string | null;
   /** Ids of the sessions blocking this session. */
   blockedBy: string[];
-  /** Connection opened by this app (TUKAKA); null if unknown. */
+  /** Connection opened by this app (Tiger Database Studio); null if unknown. */
   ownApp: boolean | null;
 }
 

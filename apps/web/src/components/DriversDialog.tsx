@@ -12,7 +12,7 @@ import {
   Trash2,
   Upload,
 } from '../icons';
-import type { JdbcDatabaseType, JdbcDriver, JdbcDriverPreset } from '@tukaka/contracts';
+import type { JdbcDatabaseType, JdbcDriver, JdbcDriverPreset } from '@tiger-database-studio/contracts';
 
 import { errorMessage } from '../api/client';
 import { driversApi } from '../api/drivers';

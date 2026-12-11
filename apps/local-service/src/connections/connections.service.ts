@@ -16,7 +16,7 @@ import { CollectionsService } from './collections.service';
 import { JdbcDriversService } from '../jdbc-drivers/jdbc-drivers.service';
 
 
-import type { ConnectionOptions, ConnectionProfile } from '@tukaka/contracts';
+import type { ConnectionOptions, ConnectionProfile } from '@tiger-database-studio/contracts';
 
 export type { ConnectionProfile };
 

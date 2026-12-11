@@ -13,14 +13,14 @@ function readArgument(name) {
 contextBridge.exposeInMainWorld('desktopAPI', {
   isDesktop: true,
   platform: process.platform,
-  sessionToken: readArgument('tukaka-session-token'),
-  serviceUrl: readArgument('tukaka-service-url'),
+  sessionToken: readArgument('tiger-session-token'),
+  serviceUrl: readArgument('tiger-service-url'),
   /** kind: 'sqlite' | 'sqlite-new' | 'ssh-key'; returns null if cancelled. */
-  selectFile: (kind) => ipcRenderer.invoke('tukaka:select-file', kind),
+  selectFile: (kind) => ipcRenderer.invoke('tiger:select-file', kind),
   /** Window command from the menu (copy, reload, zoomIn, minimize, quit …). */
-  windowCommand: (command) => ipcRenderer.invoke('tukaka:window-command', command),
+  windowCommand: (command) => ipcRenderer.invoke('tiger:window-command', command),
   /** Matches the title bar button colors to the theme. */
-  setTheme: (theme) => ipcRenderer.send('tukaka:set-theme', theme),
+  setTheme: (theme) => ipcRenderer.send('tiger:set-theme', theme),
   /** Memory usage of the Electron processes. */
-  memory: () => ipcRenderer.invoke('tukaka:memory'),
+  memory: () => ipcRenderer.invoke('tiger:memory'),
 });

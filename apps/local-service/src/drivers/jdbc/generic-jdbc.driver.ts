@@ -20,7 +20,7 @@ import {
   SchemaColumnRow,
   SqlDialect,
 } from '../database-driver.interface';
-import type { JdbcDatabaseType, ResultSet } from '@tukaka/contracts';
+import type { JdbcDatabaseType, ResultSet } from '@tiger-database-studio/contracts';
 import { buildTableDdl } from '../ddl-builders';
 import { withResultSets, writeSet } from '../result-sets';
 import { PoolRegistry } from '../pool-registry';

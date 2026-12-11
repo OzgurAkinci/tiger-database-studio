@@ -7,7 +7,7 @@ import {
   Matches,
   MaxLength,
 } from 'class-validator';
-import type { JdbcDatabaseType } from '@tukaka/contracts';
+import type { JdbcDatabaseType } from '@tiger-database-studio/contracts';
 
 import { JDBC_CONNECTION_TYPES } from '../../connections/dto/create-connection.dto';
 

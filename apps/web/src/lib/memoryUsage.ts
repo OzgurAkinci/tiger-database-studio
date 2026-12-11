@@ -1,4 +1,4 @@
-import type { ServiceMemory } from '@tukaka/contracts';
+import type { ServiceMemory } from '@tiger-database-studio/contracts';
 
 /** A row in the indicator (bytes). */
 export interface MemoryPart {

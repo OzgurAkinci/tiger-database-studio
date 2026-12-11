@@ -3,7 +3,7 @@ import type {
   ConnectionTestResponse,
   DisconnectResponse,
   OpenConnectionsResponse,
-} from '@tukaka/contracts';
+} from '@tiger-database-studio/contracts';
 
 import { ConnectionsService } from '../connections/connections.service';
 import { ConnectionTestService } from './connection-test.service';

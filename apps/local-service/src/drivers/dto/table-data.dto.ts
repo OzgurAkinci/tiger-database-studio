@@ -16,7 +16,7 @@ import {
 import type {
   FilterOperator,
   SortDirection,
-} from '@tukaka/contracts';
+} from '@tiger-database-studio/contracts';
 
 export const FILTER_OPERATORS: FilterOperator[] = [
   'eq',

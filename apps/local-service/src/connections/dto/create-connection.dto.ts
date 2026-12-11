@@ -13,7 +13,7 @@ import {
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
-import type { DatabaseType, JdbcDatabaseType } from '@tukaka/contracts';
+import type { DatabaseType, JdbcDatabaseType } from '@tiger-database-studio/contracts';
 
 import { ConnectionOptionsDto } from './connection-options.dto';
 

@@ -1,4 +1,4 @@
-import type { ActivitySession, ActivitySnapshot } from '@tukaka/contracts';
+import type { ActivitySession, ActivitySnapshot } from '@tiger-database-studio/contracts';
 
 import { APP_NAME } from '../activity';
 import { toPlain } from './mongo-values';

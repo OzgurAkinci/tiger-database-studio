@@ -1,4 +1,4 @@
-import type { DatabaseColumn, DatabaseTable } from '@tukaka/contracts';
+import type { DatabaseColumn, DatabaseTable } from '@tiger-database-studio/contracts';
 
 /**
  * Per-connection schema/table/column cache. Data is requested only when needed

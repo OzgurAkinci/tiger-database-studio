@@ -1,4 +1,4 @@
-import type { JdbcDatabaseType, JdbcDriverPreset } from '@tukaka/contracts';
+import type { JdbcDatabaseType, JdbcDriverPreset } from '@tiger-database-studio/contracts';
 
 export interface DriverPresetDefinition extends JdbcDriverPreset {
   /** Versions shown in the Maven version list (e.g. jre11 for SQL Server). */

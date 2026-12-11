@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ActivitySession, ActivitySnapshot, ConnectionProfile } from '@tukaka/contracts';
+import type { ActivitySession, ActivitySnapshot, ConnectionProfile } from '@tiger-database-studio/contracts';
 
 import { errorMessage } from '../api/client';
 import { connectionsApi } from '../api/connections';
@@ -130,7 +130,7 @@ export default function ActivityMonitorView({
 
   const act = async (session: ActivitySession, action: 'cancel' | 'terminate') => {
     const production = safety.environment === 'production' ? '\n\nThis is a PRODUCTION connection.' : '';
-    const own = session.ownApp ? '\n\nThis connection belongs to TUKAKA Database Studio itself.' : '';
+    const own = session.ownApp ? '\n\nThis connection belongs to Tiger Database Studio itself.' : '';
     const question =
       action === 'cancel'
         ? `Cancel the running query of session ${session.id}${session.user ? ` (${session.user})` : ''}?\n\nThe session stays connected; its statement fails with a cancellation error.`
@@ -268,7 +268,7 @@ export default function ActivityMonitorView({
                     <td className={`${cell} tabular-nums`}>
                       {session.id}
                       {session.ownApp && (
-                        <span className="ml-1.5 rounded bg-sky-500/15 px-1 text-[9px] text-sky-300" title="Opened by TUKAKA Database Studio">
+                        <span className="ml-1.5 rounded bg-sky-500/15 px-1 text-[9px] text-sky-300" title="Opened by Tiger Database Studio">
                           this app
                         </span>
                       )}

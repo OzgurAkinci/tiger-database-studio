@@ -108,7 +108,7 @@ describe('mongoActivity', () => {
           op: 'query',
           ns: 'shop.orders',
           client: '10.0.0.5:50000',
-          appName: 'TUKAKA Database Studio',
+          appName: 'Tiger Database Studio',
           effectiveUsers: [{ user: 'ann', db: 'admin' }],
           microsecs_running: 2_500_000,
           waitingForLock: true,

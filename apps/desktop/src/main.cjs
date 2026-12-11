@@ -17,24 +17,53 @@ const netSocket = require('net');
 const path = require('path');
 const { pathToFileURL } = require('url');
 
-app.setName('TUKAKA Database Studio');
+app.setName('Tiger Database Studio');
+
+/** Name of the app before it became Tiger Database Studio; its data is moved once. */
+const LEGACY_NAME = 'TUKAKA Database Studio';
+
+/**
+ * Moves a data folder of the old app name to the new one, once. If it cannot be
+ * moved (e.g. an old version still runs), the old folder keeps being used.
+ */
+function migrateLegacyFolder(legacy, current) {
+  if (fs.existsSync(current) || !fs.existsSync(legacy)) return current;
+  try {
+    fs.renameSync(legacy, current);
+    return current;
+  } catch (error) {
+    console.warn(`Could not move ${legacy} to ${current}: ${error.message}`);
+    return legacy;
+  }
+}
 
 // Windows portable build (single exe): data is kept in a folder next to the exe
 // so it travels with the application (e.g. on a USB drive).
 // PORTABLE_EXECUTABLE_DIR is set by electron-builder's portable launcher.
-if (process.env.PORTABLE_EXECUTABLE_DIR && !process.env.TUKAKA_USER_DATA_DIR) {
-  process.env.TUKAKA_USER_DATA_DIR = path.join(
-    process.env.PORTABLE_EXECUTABLE_DIR,
-    'TUKAKA Database Studio Data',
+if (process.env.PORTABLE_EXECUTABLE_DIR && !process.env.TIGER_USER_DATA_DIR) {
+  process.env.TIGER_USER_DATA_DIR = migrateLegacyFolder(
+    path.join(process.env.PORTABLE_EXECUTABLE_DIR, `${LEGACY_NAME} Data`),
+    path.join(process.env.PORTABLE_EXECUTABLE_DIR, 'Tiger Database Studio Data'),
   );
 }
 
 // For tests and portable installs: redirects the app data (Chromium profile and
 // studio.sqlite) to a separate folder.
-if (process.env.TUKAKA_USER_DATA_DIR) {
-  const dataDir = path.resolve(process.env.TUKAKA_USER_DATA_DIR);
+if (process.env.TIGER_USER_DATA_DIR) {
+  const dataDir = path.resolve(process.env.TIGER_USER_DATA_DIR);
   app.setPath('userData', dataDir);
-  process.env.TUKAKA_DATA_DIR ??= dataDir;
+  process.env.TIGER_DATA_DIR ??= dataDir;
+} else {
+  // The Chromium profile (settings, open tabs) and, on Windows and macOS, the
+  // service's studio.sqlite live in this folder.
+  const dataDir = migrateLegacyFolder(
+    path.join(app.getPath('appData'), LEGACY_NAME),
+    app.getPath('userData'),
+  );
+  if (dataDir !== app.getPath('userData')) {
+    app.setPath('userData', dataDir);
+    process.env.TIGER_DATA_DIR ??= dataDir;
+  }
 }
 
 /**
@@ -47,13 +76,15 @@ const RENDERER_DIR = path.join(__dirname, 'renderer');
 const isProduction = fs.existsSync(BUNDLED_SERVICE);
 
 const projectRoot = path.resolve(__dirname, '../../..');
-// Development service port; override with TUKAKA_DEV_SERVICE_PORT to run a
+// Development service port; override with TIGER_DEV_SERVICE_PORT to run a
 // second development instance at the same time.
-const DEV_SERVICE_PORT = Number(process.env.TUKAKA_DEV_SERVICE_PORT) || 4317;
+const DEV_SERVICE_PORT = Number(process.env.TIGER_DEV_SERVICE_PORT) || 4317;
 const DEV_WEB_URL = 'http://127.0.0.1:5173';
 
 /** In production the UI is loaded from this custom protocol (instead of file://). */
 const APP_SCHEME = 'app';
+// Kept from the app's former name: localStorage (settings, open tabs) belongs
+// to this origin, so changing it would reset them.
 const APP_HOST = 'tukaka';
 const APP_ORIGIN = `${APP_SCHEME}://${APP_HOST}`;
 
@@ -73,10 +104,10 @@ const instanceId = crypto.randomUUID();
 
 /** Environment shared with the service: identity and parent watchdog. */
 const serviceIdentityEnv = {
-  TUKAKA_SESSION_TOKEN: sessionToken,
-  TUKAKA_INSTANCE_ID: instanceId,
+  TIGER_SESSION_TOKEN: sessionToken,
+  TIGER_INSTANCE_ID: instanceId,
   // The service shuts itself down when this process exits (including crashes and kills).
-  TUKAKA_PARENT_PID: String(process.pid),
+  TIGER_PARENT_PID: String(process.pid),
 };
 
 let mainWindow = null;
@@ -111,8 +142,8 @@ function javaEnvironment() {
   const javaDir = path.join(process.resourcesPath, 'java');
   const jreDir = path.join(process.resourcesPath, 'jre');
 
-  if (fs.existsSync(javaDir)) env.TUKAKA_JAVA_DIR = javaDir;
-  if (fs.existsSync(jreDir)) env.TUKAKA_JAVA_HOME = jreDir;
+  if (fs.existsSync(javaDir)) env.TIGER_JAVA_DIR = javaDir;
+  if (fs.existsSync(jreDir)) env.TIGER_JAVA_HOME = jreDir;
 
   return env;
 }
@@ -124,14 +155,14 @@ function javaEnvironment() {
 function startBundledService() {
   return new Promise((resolve, reject) => {
     const child = utilityProcess.fork(BUNDLED_SERVICE, [], {
-      serviceName: 'TUKAKA Local Service',
+      serviceName: 'Tiger Local Service',
       stdio: 'pipe',
       env: {
         ...process.env,
         NODE_ENV: 'production',
         LOCAL_SERVICE_PORT: '0',
         ...serviceIdentityEnv,
-        TUKAKA_ALLOWED_ORIGINS: APP_ORIGIN,
+        TIGER_ALLOWED_ORIGINS: APP_ORIGIN,
         ...javaEnvironment(),
       },
     });
@@ -139,7 +170,7 @@ function startBundledService() {
     serviceProcess = child;
 
     const timer = setTimeout(() => {
-      reject(new Error('TUKAKA Local Service did not start in time.'));
+      reject(new Error('Tiger Local Service did not start in time.'));
     }, SERVICE_START_TIMEOUT_MS);
 
     child.stdout?.on('data', (data) => process.stdout.write(`[Local Service] ${data}`));
@@ -158,7 +189,7 @@ function startBundledService() {
     child.on('exit', (code) => {
       clearTimeout(timer);
       if (serviceProcess === child) serviceProcess = null;
-      reject(new Error(`TUKAKA Local Service exited with code ${code}.`));
+      reject(new Error(`Tiger Local Service exited with code ${code}.`));
       handleServiceExit(code);
     });
   });
@@ -211,7 +242,7 @@ async function waitForFreePort(port) {
       const health = await readHealth(`http://127.0.0.1:${port}`);
       const owner =
         health?.service === 'local-service'
-          ? `another TUKAKA Local Service (process ${health.pid ?? 'unknown'}) is still running there — close the other TUKAKA window or end that process`
+          ? `another Tiger Local Service (process ${health.pid ?? 'unknown'}) is still running there — close the other Tiger Database Studio window or end that process`
           : 'another program is using it';
 
       throw new Error(`Port ${port} is already in use: ${owner}.`);
@@ -229,7 +260,7 @@ async function waitForFreePort(port) {
 async function startDevService() {
   await waitForFreePort(DEV_SERVICE_PORT);
 
-  console.log('Starting TUKAKA Local Service (development)...');
+  console.log('Starting Tiger Local Service (development)...');
 
   // No shell or pnpm: the launcher manages the nest watcher and also stops it
   // if Electron is killed (scripts/dev-service.mjs).
@@ -265,13 +296,13 @@ async function startDevService() {
     if (health?.instance === instanceId) return url;
 
     if (!serviceProcess) {
-      throw new Error('TUKAKA Local Service exited during startup. See the terminal output.');
+      throw new Error('Tiger Local Service exited during startup. See the terminal output.');
     }
 
     await sleep(500);
   }
 
-  throw new Error('TUKAKA Local Service could not be started within 60 seconds.');
+  throw new Error('Tiger Local Service could not be started within 60 seconds.');
 }
 
 function handleServiceExit(code) {
@@ -282,7 +313,7 @@ function handleServiceExit(code) {
   // Warn the user if the service exits unexpectedly while the app is running.
   if (serviceUrl) {
     dialog.showErrorBox(
-      'TUKAKA Local Service stopped',
+      'Tiger Local Service stopped',
       'The local database service stopped unexpectedly. The application will now close.',
     );
     app.quit();
@@ -318,7 +349,7 @@ async function stopLocalService() {
   if (!child) return;
 
   serviceProcess = null;
-  console.log('Stopping TUKAKA Local Service...');
+  console.log('Stopping Tiger Local Service...');
 
   if (isProduction) {
     // utilityProcess: send the shutdown message, then wait for exit.
@@ -331,7 +362,7 @@ async function stopLocalService() {
     ]);
 
     if (!stopped) child.kill();
-    console.log('TUKAKA Local Service stopped.');
+    console.log('Tiger Local Service stopped.');
     return;
   }
 
@@ -356,7 +387,7 @@ async function stopLocalService() {
   // nest --watch keeps watching after the service exits; the launcher, the
   // watcher and anything left over are killed.
   killProcessTree(child);
-  console.log('TUKAKA Local Service stopped.');
+  console.log('Tiger Local Service stopped.');
 }
 
 // ---------------------------------------------------------------------------
@@ -447,7 +478,7 @@ const FILE_DIALOGS = {
   },
 };
 
-ipcMain.handle('tukaka:select-file', async (event, kind) => {
+ipcMain.handle('tiger:select-file', async (event, kind) => {
   // Only the app's own page may open a file dialog.
   if (!event.senderFrame || !isAllowedNavigation(event.senderFrame.url)) {
     throw new Error('File dialogs are not allowed from this page.');
@@ -521,7 +552,7 @@ function senderWindow(event) {
   return BrowserWindow.fromWebContents(event.sender);
 }
 
-ipcMain.handle('tukaka:window-command', (event, command) => {
+ipcMain.handle('tiger:window-command', (event, command) => {
   const window = senderWindow(event);
   const run = WINDOW_COMMANDS[command];
 
@@ -578,7 +609,7 @@ function readPrivateMemory() {
  * holds alone and matches Task Manager. On Windows, non-Electron descendants
  * such as the Java bridge are listed with type "Child".
  */
-ipcMain.handle('tukaka:memory', async (event) => {
+ipcMain.handle('tiger:memory', async (event) => {
   if (!senderWindow(event)) return [];
 
   const metrics = app.getAppMetrics();
@@ -603,7 +634,7 @@ ipcMain.handle('tukaka:memory', async (event) => {
   return processes;
 });
 
-ipcMain.on('tukaka:set-theme', (event, theme) => {
+ipcMain.on('tiger:set-theme', (event, theme) => {
   const window = senderWindow(event);
   const colors = TITLE_BAR_THEMES[theme];
 
@@ -635,7 +666,7 @@ function createWindow() {
     minWidth: 1100,
     minHeight: 700,
     backgroundColor: '#111318',
-    title: 'TUKAKA Database Studio',
+    title: 'Tiger Database Studio',
     show: false,
     // The title bar is drawn by the UI (menu + app theme). On Windows/Linux the
     // window controls are native with theme colors; macOS keeps its traffic lights.
@@ -653,8 +684,8 @@ function createWindow() {
       // load dictionaries and check every keystroke.
       spellcheck: false,
       additionalArguments: [
-        `--tukaka-session-token=${sessionToken}`,
-        `--tukaka-service-url=${serviceUrl}`,
+        `--tiger-session-token=${sessionToken}`,
+        `--tiger-service-url=${serviceUrl}`,
       ],
     },
   });
@@ -749,7 +780,7 @@ if (!app.requestSingleInstanceLock()) {
       });
     } catch (error) {
       console.error(error);
-      dialog.showErrorBox('TUKAKA Startup Error', error.message);
+      dialog.showErrorBox('Tiger Database Studio Startup Error', error.message);
       app.quit();
     }
   });

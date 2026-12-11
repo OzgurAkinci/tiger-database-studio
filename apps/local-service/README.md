@@ -1,6 +1,6 @@
 # Local Service
 
-NestJS API used by the TUKAKA Database Studio UI. It owns the application database (`studio.sqlite`), database connections and query execution. In the packaged app it runs inside Electron; see the [root README](../../README.md) for the overall setup.
+NestJS API used by the Tiger Database Studio UI. It owns the application database (`studio.sqlite`), database connections and query execution. In the packaged app it runs inside Electron; see the [root README](../../README.md) for the overall setup.
 
 ## Commands
 

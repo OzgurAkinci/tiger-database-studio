@@ -6,7 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import type { ConnectionTestResponse } from '@tukaka/contracts';
+import type { ConnectionTestResponse } from '@tiger-database-studio/contracts';
 
 import type { ConnectionProfile } from '../connections/connections.service';
 import type { TestConnectionDto } from '../connections/dto/test-connection.dto';

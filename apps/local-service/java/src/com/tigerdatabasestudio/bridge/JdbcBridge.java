@@ -1,4 +1,4 @@
-package com.tukaka.bridge;
+package com.tigerdatabasestudio.bridge;
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
@@ -35,7 +35,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * TUKAKA Database Studio JDBC bridge.
+ * Tiger Database Studio JDBC bridge.
  *
  * The Node.js service starts this process and talks to it over stdin/stdout,
  * one JSON message per line:
@@ -69,7 +69,7 @@ public final class JdbcBridge {
         System.setOut(System.err);
 
         ExecutorService workers = Executors.newCachedThreadPool(runnable -> {
-            Thread thread = new Thread(runnable, "tukaka-jdbc");
+            Thread thread = new Thread(runnable, "tiger-jdbc");
             thread.setDaemon(true);
             return thread;
         });

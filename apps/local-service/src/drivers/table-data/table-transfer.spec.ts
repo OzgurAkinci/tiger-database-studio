@@ -1,4 +1,4 @@
-import type { DatabaseColumn } from '@tukaka/contracts';
+import type { DatabaseColumn } from '@tiger-database-studio/contracts';
 
 import type { ConnectionContextService } from '../connection-context.service';
 import { mssqlDialect, oracleDialect, postgresDialect } from '../sql-dialects';
@@ -125,7 +125,7 @@ describe('TableTransferService', () => {
     const page = await service.exportPage('c1', { sql: 'select n from t order by n;', limit: 2 });
     expect(page.next).toEqual({ offset: 2 });
     expect(driver.executeQuery.mock.calls[0][2]).toBe(
-      'SELECT * FROM (select n from t order by n) tukaka_export LIMIT 2 OFFSET 0',
+      'SELECT * FROM (select n from t order by n) tiger_export LIMIT 2 OFFSET 0',
     );
 
     await expect(service.exportPage('c1', { sql: 'delete from t', limit: 2 })).rejects.toThrow(/Only a SELECT/);

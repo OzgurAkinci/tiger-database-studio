@@ -12,7 +12,7 @@ describe('activity monitor mapping', () => {
   it('maps PostgreSQL sessions, lock waits and hidden queries', () => {
     const snapshot = postgresActivity([
       { pid: 10, user_name: 'app', state: 'idle', query: 'SELECT 1', duration_ms: '5000', transaction_ms: null, blocked_by: [], application_name: 'psql' },
-      { pid: 11, state: 'idle in transaction', query: 'UPDATE t SET a = 1', duration_ms: '60000', transaction_ms: '61000', blocked_by: [], application_name: 'TUKAKA Database Studio' },
+      { pid: 11, state: 'idle in transaction', query: 'UPDATE t SET a = 1', duration_ms: '60000', transaction_ms: '61000', blocked_by: [], application_name: 'Tiger Database Studio' },
       { pid: 12, state: 'active', query: 'ALTER TABLE t ADD b int', wait_event_type: 'Lock', wait_event: 'relation', duration_ms: '3000', blocked_by: [11] },
       { pid: 13, state: 'active', query: '<insufficient privilege>', duration_ms: '10', blocked_by: [] },
     ]);
@@ -51,7 +51,7 @@ describe('activity monitor mapping', () => {
   it('maps SQL Server sessions', () => {
     const snapshot = mssqlActivity([
       { session_id: 51, request_status: 'suspended', wait_type: 'LCK_M_X', blocking_session_id: 52, duration_ms: 9000, query: 'UPDATE t SET a = 1' },
-      { session_id: 52, request_status: null, session_status: 'sleeping', transaction_ms: 20000, program_name: 'TUKAKA Database Studio' },
+      { session_id: 52, request_status: null, session_status: 'sleeping', transaction_ms: 20000, program_name: 'Tiger Database Studio' },
     ]);
     expect(snapshot.sessions.map((s) => [s.id, s.status, s.blockedBy])).toEqual([
       ['51', 'waiting', ['52']],
@@ -75,7 +75,7 @@ describe('activity monitor mapping', () => {
   it('lists ClickHouse queries without its own', () => {
     const snapshot = clickhouseActivity([
       { query_id: 'q1', user: 'default', elapsed: 1.5, query: 'SELECT count() FROM hits', read_rows: '1000', memory_usage: '1048576' },
-      { query_id: 'q2', elapsed: 0, query: '/* tukaka-activity */ SELECT …' },
+      { query_id: 'q2', elapsed: 0, query: '/* tiger-activity */ SELECT …' },
     ]);
     expect(snapshot.sessions).toHaveLength(1);
     expect(snapshot.sessions[0]).toMatchObject({ id: 'q1', durationMs: 1500, state: '1,000 rows read · 1 MB' });

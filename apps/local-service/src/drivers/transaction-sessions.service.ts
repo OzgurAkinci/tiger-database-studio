@@ -5,7 +5,7 @@ import {
   Logger,
   OnModuleDestroy,
 } from '@nestjs/common';
-import type { QueryResult, TransactionState } from '@tukaka/contracts';
+import type { QueryResult, TransactionState } from '@tiger-database-studio/contracts';
 import type { Subscription } from 'rxjs';
 
 import { ConnectionEventsService } from '../connections/connection-events.service';

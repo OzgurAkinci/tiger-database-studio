@@ -98,7 +98,7 @@ export function db2iJdbcConfig(connection: ConnectionProfile): Db2iJdbcConfig {
       // Make setQueryTimeout use real cancellation instead of an estimated time limit.
       'query timeout mechanism': 'cancel',
       'secure': secure ? 'true' : 'false',
-      'application name': 'TUKAKA Database Studio',
+      'application name': 'Tiger Database Studio',
     },
   };
 }

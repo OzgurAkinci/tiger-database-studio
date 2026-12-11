@@ -11,7 +11,7 @@ import {
   Query,
   Res,
 } from '@nestjs/common';
-import type { ActivityAction, ScriptEvent } from '@tukaka/contracts';
+import type { ActivityAction, ScriptEvent } from '@tiger-database-studio/contracts';
 import type { Response } from 'express';
 
 import { ActivityService } from './activity.service';

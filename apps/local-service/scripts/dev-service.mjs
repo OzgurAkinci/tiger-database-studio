@@ -7,7 +7,7 @@
  * its children would be orphaned. This script:
  *
  * - starts the nest watcher directly, without a shell or pnpm,
- * - when TUKAKA_PARENT_PID (Electron) exits, gives the service a moment to
+ * - when TIGER_PARENT_PID (Electron) exits, gives the service a moment to
  *   shut down gracefully, then kills the watcher's process tree and exits,
  * - does the same on SIGINT/SIGTERM.
  *
@@ -77,7 +77,7 @@ for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
 }
 
 // Parent (Electron) watchdog.
-const parentPid = Number(process.env.TUKAKA_PARENT_PID);
+const parentPid = Number(process.env.TIGER_PARENT_PID);
 
 if (Number.isInteger(parentPid) && parentPid > 0) {
   const timer = setInterval(() => {

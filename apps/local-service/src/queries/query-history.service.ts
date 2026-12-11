@@ -1,6 +1,6 @@
 
 import { Injectable, NotFoundException } from '@nestjs/common';
-import type { QueryHistoryEntry } from '@tukaka/contracts';
+import type { QueryHistoryEntry } from '@tiger-database-studio/contracts';
 
 import { DatabaseService } from '../database/database.service';
 

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import type { MavenArtifact } from '@tukaka/contracts';
+import type { MavenArtifact } from '@tiger-database-studio/contracts';
 
 import { PRERELEASE } from './driver-presets';
 

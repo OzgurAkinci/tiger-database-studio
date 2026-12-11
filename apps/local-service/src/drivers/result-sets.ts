@@ -1,4 +1,4 @@
-import type { QueryResult, ResultSet } from '@tukaka/contracts';
+import type { QueryResult, ResultSet } from '@tiger-database-studio/contracts';
 
 type Row = Record<string, unknown>;
 

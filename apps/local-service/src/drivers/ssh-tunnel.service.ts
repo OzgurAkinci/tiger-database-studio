@@ -1,6 +1,6 @@
 
 import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
-import type { ConnectionProfile, SshTunnelConfig } from '@tukaka/contracts';
+import type { ConnectionProfile, SshTunnelConfig } from '@tiger-database-studio/contracts';
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as net from 'node:net';

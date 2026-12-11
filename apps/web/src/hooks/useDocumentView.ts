@@ -2,7 +2,7 @@ import { useState } from 'react';
 
 export type DocumentView = 'table' | 'tree';
 
-const STORAGE_KEY = 'tukaka.documentView';
+const STORAGE_KEY = 'tiger.documentView';
 
 function storedView(): DocumentView {
   try {

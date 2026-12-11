@@ -4,7 +4,7 @@ import type {
   ConnectionProfile,
   CreateCollectionPayload,
   UpdateCollectionPayload,
-} from '@tukaka/contracts';
+} from '@tiger-database-studio/contracts';
 
 import { errorMessage } from '../api/client';
 import { collectionsApi } from '../api/collections';

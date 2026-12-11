@@ -1,4 +1,4 @@
-import type { DatabaseColumn } from '@tukaka/contracts';
+import type { DatabaseColumn } from '@tiger-database-studio/contracts';
 
 import { oracleConnectString, planRowsToNodes } from './oracle.driver';
 import { oracleDialect, renderStatement } from './sql-dialects';

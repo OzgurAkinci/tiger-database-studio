@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import type { SchemaSnapshotTable } from '@tukaka/contracts';
+import type { SchemaSnapshotTable } from '@tiger-database-studio/contracts';
 
 import { diffSchemas, normalizeType, syncScript } from './schemaDiff.ts';
 

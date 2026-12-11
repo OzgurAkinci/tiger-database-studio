@@ -16,9 +16,9 @@ describe('Local service (e2e)', () => {
   const originalEnv = { ...process.env };
 
   beforeEach(async () => {
-    dataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'tukaka-e2e-'));
-    process.env.TUKAKA_DATA_DIR = dataDirectory;
-    process.env.TUKAKA_SESSION_TOKEN = TOKEN;
+    dataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'tiger-e2e-'));
+    process.env.TIGER_DATA_DIR = dataDirectory;
+    process.env.TIGER_SESSION_TOKEN = TOKEN;
 
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],

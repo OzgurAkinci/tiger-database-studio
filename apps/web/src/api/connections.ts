@@ -38,7 +38,7 @@ import type {
   TablesResponse,
   TransactionState,
   UpdateConnectionPayload,
-} from '@tukaka/contracts';
+} from '@tiger-database-studio/contracts';
 
 import { jsonBody, request, requestStream } from './client';
 

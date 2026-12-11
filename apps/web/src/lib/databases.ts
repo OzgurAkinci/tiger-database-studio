@@ -1,4 +1,4 @@
-import type { DatabaseType, JdbcDatabaseType } from '@tukaka/contracts';
+import type { DatabaseType, JdbcDatabaseType } from '@tiger-database-studio/contracts';
 
 export type DatabaseGroup = 'server' | 'analytics' | 'document' | 'file';
 

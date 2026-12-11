@@ -7,7 +7,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import type { TableDataResponse } from '@tukaka/contracts';
+import type { TableDataResponse } from '@tiger-database-studio/contracts';
 
 import { assertSqlDriver, ConnectionContextService } from '../connection-context.service';
 import { DEFAULT_QUERY_OPTIONS } from '../database-driver.interface';

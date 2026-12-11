@@ -1,4 +1,4 @@
-import type { ActivitySession, DatabaseType } from '@tukaka/contracts';
+import type { ActivitySession, DatabaseType } from '@tiger-database-studio/contracts';
 
 /** Databases supported by the Activity Monitor. */
 const ACTIVITY_TYPES: ReadonlySet<DatabaseType> = new Set([
