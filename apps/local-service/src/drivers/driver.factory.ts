@@ -15,6 +15,7 @@ import { MssqlDriver } from './mssql.driver';
 import { ClickHouseDriver } from './clickhouse.driver';
 import { OracleDriver } from './oracle.driver';
 import { Db2iDriver } from './db2i.driver';
+import { Db2Driver, DB2_DRIVER_MISSING } from './db2.driver';
 import { GenericJdbcDriver } from './jdbc/generic-jdbc.driver';
 import { MongoDbDriver } from './mongo/mongodb.driver';
 
@@ -31,7 +32,8 @@ interface CustomDriverEntry {
 export class DriverFactory implements OnModuleDestroy {
   private readonly logger = new Logger(DriverFactory.name);
 
-  private readonly drivers: Record<ConnectionProfile['type'], DatabaseDriver> =
+  /** Built-in drivers; Db2 for LUW always runs on a driver from Drivers (the IBM driver is not bundled). */
+  private readonly drivers: Record<Exclude<ConnectionProfile['type'], 'db2'>, DatabaseDriver> =
     (() => {
     const mysql = new MySqlDriver();
 
@@ -91,11 +93,15 @@ export class DriverFactory implements OnModuleDestroy {
     if (existing) this.dropCustom(driverId);
 
     const bridge = this.jdbcDrivers.getBridge();
+    const jars = { jars: runtime.jars, driverClass: runtime.driverClass };
     const driver =
       runtime.dbType === 'db2i'
         ? // IBM i: built-in catalog queries with the user's jt400 version.
-          new Db2iDriver(bridge, { jars: runtime.jars, driverClass: runtime.driverClass }, false)
-        : new GenericJdbcDriver(bridge, runtime);
+          new Db2iDriver(bridge, jars, false)
+        : runtime.dbType === 'db2'
+          ? // Db2 for LUW: built-in catalog queries with the user's IBM JCC driver.
+            new Db2Driver(bridge, jars, false)
+          : new GenericJdbcDriver(bridge, runtime);
 
     this.custom.set(driverId, { version: runtime.version, driver });
     return driver;
@@ -104,6 +110,13 @@ export class DriverFactory implements OnModuleDestroy {
   getDriver(connection: ConnectionProfile): DatabaseDriver {
     if (connection.driver_id) {
       return this.getCustomDriver(connection, connection.driver_id);
+    }
+
+    if (connection.type === 'db2') {
+      // Without a chosen driver, the Db2 driver added most recently in Drivers is used.
+      const driverId = this.jdbcDrivers.defaultDriverId('db2');
+      if (!driverId) throw new BadRequestException(DB2_DRIVER_MISSING);
+      return this.getCustomDriver(connection, driverId);
     }
 
     const driver = this.drivers[connection.type];

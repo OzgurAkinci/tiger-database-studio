@@ -69,6 +69,18 @@ export const DRIVER_PRESETS: Record<JdbcDatabaseType, DriverPresetDefinition> = 
       'IBM i connections keep using the built-in catalog queries; only the jt400 version changes. ' +
       'The URL and connection properties are built by the app.',
   },
+  db2: {
+    dbType: 'db2',
+    driverClass: 'com.ibm.db2.jcc.DB2Driver',
+    urlTemplate: 'jdbc:db2://{host}:{port}/{database}',
+    maven: { group: 'com.ibm.db2', artifact: 'jcc' },
+    // IBM also publishes one-off fix builds such as 12.1.5.0_special_89304.
+    versionFilter: /^\d+(\.\d+)+$/,
+    homepage: 'https://www.ibm.com/support/pages/db2-jdbc-driver-versions-and-downloads',
+    notes:
+      'IBM Data Server Driver for JDBC (db2jcc4). Db2 connections keep using the built-in catalog queries; ' +
+      'the URL and connection properties are built by the app. The driver is licensed by IBM.',
+  },
   sqlite: {
     dbType: 'sqlite',
     driverClass: 'org.sqlite.JDBC',

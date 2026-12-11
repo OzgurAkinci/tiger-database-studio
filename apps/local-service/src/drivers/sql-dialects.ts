@@ -123,6 +123,14 @@ export const db2iDialect: SqlDialect = {
   paginate: (limit, offset) => ` OFFSET ${offset} ROWS FETCH FIRST ${limit} ROWS ONLY`,
 };
 
+/**
+ * Db2 for Linux, UNIX and Windows (11.1+). Same rules as Db2 for i: an untyped
+ * `?` cannot be a function argument (SQL0418), so it is cast first.
+ */
+export const db2Dialect: SqlDialect = {
+  ...db2iDialect,
+};
+
 export const clickhouseDialect: SqlDialect = {
   quoteIdentifier: (name) => '`' + name.replace(/\\/g, '\\\\').replace(/`/g, '\\`') + '`',
   placeholder: (index) => `{p${index}:String}`,

@@ -27,6 +27,7 @@ import { describeClickHousePasswordError, PasswordChangeError } from './password
 import { readSet, withResultSets, writeSet } from './result-sets';
 import { PoolRegistry } from './pool-registry';
 import { clickhouseDialect } from './sql-dialects';
+import { formatDdl } from './ddl-format';
 import { isBlankSql, splitSqlSegments, stripTrailingSemicolons } from './sql-splitter';
 
 type Row = Record<string, unknown>;
@@ -445,7 +446,7 @@ export class ClickHouseDriver implements DatabaseDriver {
       { db: schema, table },
     );
 
-    return row?.create_table_query ?? null;
+    return row?.create_table_query ? formatDdl(row.create_table_query, { backslashEscapes: true }) : null;
   }
 
   async getRoutines(): Promise<DatabaseRoutine[]> {

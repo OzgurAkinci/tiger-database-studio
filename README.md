@@ -1,6 +1,6 @@
 # TUKAKA Database Studio
 
-A desktop database client for macOS and Windows that supports PostgreSQL, MySQL, MariaDB, SQLite, SQL Server, Oracle, IBM i (AS400), ClickHouse and MongoDB.
+A desktop database client for macOS and Windows that supports PostgreSQL, MySQL, MariaDB, SQLite, SQL Server, Oracle, IBM i (AS400), Db2 for LUW, ClickHouse and MongoDB.
 
 ## Repository layout
 
@@ -15,7 +15,7 @@ A desktop database client for macOS and Windows that supports PostgreSQL, MySQL,
 
 ## Features
 
-- **Connections:** SSL, SSH tunnels (password or private key), passwords stored in the OS keychain, environment labels (Development / Test / Staging / Production) and read-only connections enforced by the service.
+- **Connections:** connection test before saving, SSL, SSH tunnels (password or private key), passwords stored in the OS keychain, environment labels (Development / Test / Staging / Production) and read-only connections enforced by the service.
 - **SQL editor:** context-aware autocompletion, formatting, snippets, parameterized queries (`:name`, `?`), statement-by-statement script execution, error locations, configurable shortcuts, and opening or saving `.sql` files.
 - **Safety:** confirmation for risky statements and a row-count preview before UPDATE/DELETE (always on production connections). Optional manual transaction mode with Commit and Rollback.
 - **Results:** cell range selection with summary statistics, in-result search, a value viewer for JSON, XML and binary data, copying in several formats, multiple result sets, configurable date formats, and export to CSV, Excel, JSON, SQL and Markdown.
@@ -25,25 +25,27 @@ A desktop database client for macOS and Windows that supports PostgreSQL, MySQL,
 
 ### Database support
 
-| Feature | PostgreSQL | MySQL / MariaDB | SQLite | SQL Server | Oracle | IBM i | ClickHouse |
-|---|---|---|---|---|---|---|---|
-| Row editing | ✓ | ✓ | ✓ | ✓ | ✓ | ✓¹ | — |
-| Query cancel / timeout | ✓ | ✓ | — | ✓ | ✓ | ✓ | ✓ |
-| Functions / procedures | ✓ | ✓ | — | ✓ | ✓ | ✓ | — |
-| EXPLAIN | ✓ | ✓ | ✓ | ✓ | ✓ | — | ✓ |
-| SSL | ✓ | ✓ | — | ✓ | ✓ (TCPS) | ✓ | ✓ (HTTPS) |
-| SSH tunnel | ✓ | ✓ | — | ✓ | ✓ | ✓ | ✓ |
-| Default port | 5432 | 3306 | — | 1433 | 1521 | 8471 | 8123 |
+| Feature | PostgreSQL | MySQL / MariaDB | SQLite | SQL Server | Oracle | IBM i | Db2 for LUW | ClickHouse |
+|---|---|---|---|---|---|---|---|---|
+| Row editing | ✓ | ✓ | ✓ | ✓ | ✓ | ✓¹ | ✓ | — |
+| Query cancel / timeout | ✓ | ✓ | — | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Functions / procedures | ✓ | ✓ | — | ✓ | ✓ | ✓ | ✓ | — |
+| EXPLAIN | ✓ | ✓ | ✓ | ✓ | ✓ | — | — | ✓ |
+| SSL | ✓ | ✓ | — | ✓ | ✓ (TCPS) | ✓ | ✓ | ✓ (HTTPS) |
+| SSH tunnel | ✓ | ✓ | — | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Default port | 5432 | 3306 | — | 1433 | 1521 | 8471 | 50000 | 8123 |
 
 ¹ Uses commitment control; tables must be journaled.
 
-PostgreSQL, MySQL and SQLite are tested against real servers. The SQL Server, Oracle, IBM i and ClickHouse drivers are covered by unit tests only.
+PostgreSQL, MySQL and SQLite are tested against real servers. The SQL Server, Oracle, IBM i, Db2 for LUW and ClickHouse drivers are covered by unit tests only.
 
 ### Notes
 
 - **JDBC drivers:** additional drivers can be added under **Drivers**, either downloaded from Maven Central with checksum verification or added from local `.jar` files. Each driver is loaded in its own class loader.
 - **Default schema:** each query tab has a schema selector that resolves unqualified table names (`search_path`, `USE`, `CURRENT_SCHEMA` or JDBC `setSchema`, depending on the database).
 - **IBM i:** uses JTOpen (jt400). SQL PL blocks end with a line containing only `/`. EXPLAIN is not supported.
+- **Db2 for LUW:** uses the IBM Data Server Driver for JDBC (`com.ibm.db2:jcc`), which is licensed by IBM and not bundled. Add it under **Drivers** (download from Maven Central or add `db2jcc4.jar`); a Db2 connection without a selected driver uses the most recently changed Db2 driver. The explorer reads the SYSCAT catalog views, and table DDL is built from the catalog. SQL PL blocks end with a line containing only `/`. EXPLAIN is not supported yet.
+- **DDL:** DDL from database generators (Oracle `DBMS_METADATA`, IBM i `GENERATE_SQL`, ClickHouse, SQLite) is re-indented: one column or constraint per line. Views, triggers and routines keep their source text.
 - **Oracle:** uses the `oracledb` Thin driver, so Oracle Instant Client is not required (Oracle 12.1 or later). PL/SQL blocks end with a line containing only `/`.
 - **MongoDB:** the query editor accepts mongosh syntax, for example `db.users.find({ age: { $gt: 30 } }).sort({ name: 1 }).limit(20)`, `db.orders.aggregate([...])`, `db.runCommand({ dbStats: 1 })` and `show collections`. Commands are parsed, not evaluated, so variables and JavaScript expressions are not supported. Arguments may use BSON helpers such as `ObjectId()`, `ISODate()` and `NumberLong()`. Databases appear as schemas and collections as tables; the structure view infers fields from sample documents. The Data Viewer pages, sorts and filters documents and edits them by `_id`: edited values keep the type the field already has (ObjectId, date, number…), a mongosh literal such as `NumberLong(5)` is taken as written, and changes run in one transaction on replica sets. The editor completes collections, methods, field names (from sample documents), `$` operators and `$field` paths. Format lays out commands with Prettier-style line breaks (objects, pipelines and long cursor chains). Explain shows the query planner's winning plan for find, aggregate, count, distinct, update and delete commands without running them. Running queries can be cancelled, and the Activity Monitor lists running operations and stops them with `killOp` (users without the `inprog` privilege see only their own). Read-only connections allow only read commands. Documents in the Data Viewer and in query results can be shown as a table or as a read-only tree (Key, Value, BSON type) with expand/collapse and copy. The result of a single `find()` / `findOne()` can also be edited in place when it returns `_id` and uses no projection beyond plain field inclusion or exclusion. Import, full-table export, ER diagram and schema comparison are not available for MongoDB yet. Atlas clusters connect through the DNS seed list (`mongodb+srv`) option.
 - **Java:** end users do not need Java. The application bundles an Eclipse Temurin 21 JRE.

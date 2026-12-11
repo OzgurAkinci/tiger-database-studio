@@ -29,6 +29,7 @@ import {
   SchemaColumnRow,
 } from './database-driver.interface';
 import { buildIndexDdl, buildSequenceDdl, buildTableDdl } from './ddl-builders';
+import { formatDdl } from './ddl-format';
 import { describeOraclePasswordError, PasswordChangeError } from './password-change';
 import type { ResultSet } from '@tukaka/contracts';
 import { readSet, withResultSets, writeSet } from './result-sets';
@@ -755,7 +756,7 @@ export class OracleDriver implements DatabaseDriver {
       { type, name, owner },
       { outFormat: oracledb.OUT_FORMAT_OBJECT },
     );
-    return result.rows?.[0]?.ddl?.trim() ?? '';
+    return formatDdl(result.rows?.[0]?.ddl);
   }
 
   /** DDL of the table's dependent objects of a type; empty when there are none. */
@@ -766,7 +767,7 @@ export class OracleDriver implements DatabaseDriver {
         { type, name: table, owner },
         { outFormat: oracledb.OUT_FORMAT_OBJECT },
       );
-      return result.rows?.[0]?.ddl?.trim() ?? '';
+      return formatDdl(result.rows?.[0]?.ddl);
     } catch {
       // ORA-31608: the table has no objects of this type.
       return '';

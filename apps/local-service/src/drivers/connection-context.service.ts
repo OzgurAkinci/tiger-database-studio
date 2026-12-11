@@ -48,17 +48,49 @@ export class ConnectionContextService {
    */
   async resolve(connectionId: string, typedPassword?: string): Promise<ConnectionContext> {
     const profile = this.connectionsService.findOne(connectionId);
-    const driver = this.driverFactory.getDriver(profile);
 
-    const password =
-      profile.type === 'sqlite'
-        ? null
-        : (typedPassword ?? this.credentialService.getPassword(connectionId));
+    return this.prepare(
+      profile,
+      typedPassword ?? this.credentialService.getPassword(connectionId),
+      () => this.credentialService.getSshSecret(connectionId),
+      'No saved password found for this connection.',
+    );
+  }
+
+  /**
+   * Context for settings that are not saved (testing the connection dialog).
+   * Empty secrets fall back to those saved for `savedId` (an edited connection).
+   * The caller must call `releaseDraft` with the profile id afterwards.
+   */
+  async resolveDraft(
+    profile: ConnectionProfile,
+    secrets: { password?: string; sshSecret?: string; savedId?: string },
+  ): Promise<ConnectionContext> {
+    const { savedId } = secrets;
+    return this.prepare(
+      profile,
+      secrets.password || (savedId ? this.credentialService.getPassword(savedId) : null),
+      () => secrets.sshSecret || (savedId ? this.credentialService.getSshSecret(savedId) : null),
+      'Enter the password to test the connection.',
+    );
+  }
+
+  /** Closes the pools and SSH tunnel opened for a draft profile. */
+  async releaseDraft(profileId: string): Promise<void> {
+    await Promise.all([this.driverFactory.release(profileId), this.tunnels.close(profileId)]);
+  }
+
+  private async prepare(
+    profile: ConnectionProfile,
+    savedPassword: string | null,
+    sshSecret: () => string | null,
+    missingPassword: string,
+  ): Promise<ConnectionContext> {
+    const driver = this.driverFactory.getDriver(profile);
+    const password = profile.type === 'sqlite' ? null : savedPassword;
 
     if (!PASSWORD_OPTIONAL.includes(profile.type) && !password) {
-      throw new ServiceUnavailableException(
-        'No saved password found for this connection.',
-      );
+      throw new ServiceUnavailableException(missingPassword);
     }
 
     const ssh = parseOptions(profile.options_json).ssh;
@@ -66,11 +98,7 @@ export class ConnectionContextService {
 
     if (ssh?.enabled) {
       try {
-        connection = await this.tunnels.apply(
-          profile,
-          ssh,
-          this.credentialService.getSshSecret(connectionId),
-        );
+        connection = await this.tunnels.apply(profile, ssh, sshSecret());
       } catch (error) {
         throw new BadGatewayException(
           `SSH tunnel failed: ${String((error as { message?: unknown })?.message ?? error)}`,

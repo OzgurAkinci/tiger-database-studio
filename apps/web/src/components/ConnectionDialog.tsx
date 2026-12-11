@@ -1,5 +1,17 @@
-import { useState } from 'react';
-import { ChevronDown, ChevronRight, Cpu, Database, FilePlus2, FolderOpen, X } from '../icons';
+import { useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Cpu,
+  Database,
+  FilePlus2,
+  FolderOpen,
+  Loader2,
+  X,
+  Zap,
+} from '../icons';
 
 import type {
   ConnectionCollection,
@@ -15,6 +27,7 @@ import type {
 
 import { errorMessage } from '../api/client';
 import { connectionsApi } from '../api/connections';
+import { serverFields } from '../hooks/useConnections';
 import { databaseGroups, databases, databaseTypes, type DatabaseGroup } from '../lib/databases';
 import { ENVIRONMENT_ORDER, ENVIRONMENTS } from '../lib/environments';
 
@@ -69,6 +82,8 @@ interface ConnectionDialogProps {
   /** Opens the Drivers section (with the new driver form for the given type). */
   onManageDrivers?: (type: JdbcDatabaseType) => void;
   initialConfig?: {
+    /** Id of the edited connection; its saved secrets are used when testing with empty fields. */
+    id?: string;
     collection_id?: string | null;
     driver_id?: string | null;
     name: string;
@@ -149,6 +164,10 @@ export default function ConnectionDialog({
   );
   const [sshSecret, setSshSecret] = useState('');
   const [hostKeyMessage, setHostKeyMessage] = useState<string | null>(null);
+  const [testResult, setTestResult] = useState<
+    { state: 'running' } | { state: 'done'; success: boolean; message: string } | null
+  >(null);
+  const formRef = useRef<HTMLFormElement>(null);
 
   const forgetHostKey = async () => {
     if (
@@ -172,8 +191,11 @@ export default function ConnectionDialog({
 
   const typeDrivers = drivers.filter((driver) => driver.db_type === type);
   const selectedDriver = drivers.find((driver) => driver.id === driverId) ?? null;
-  // With a generic JDBC driver, SSL settings are part of the URL template (except IBM i).
-  const sslFromTemplate = Boolean(selectedDriver) && type !== 'db2i';
+  // With a generic JDBC driver, SSL settings are part of the URL template (except IBM i and Db2,
+  // whose built-in catalog queries also build the URL).
+  const sslFromTemplate = Boolean(selectedDriver) && type !== 'db2i' && type !== 'db2';
+  // Db2 for LUW has no bundled driver: it always uses one from Drivers.
+  const needsDriver = type === 'db2';
 
   const handleTypeChange = (newType: DatabaseType) => {
     const next = databases[newType];
@@ -184,6 +206,7 @@ export default function ConnectionDialog({
     setSslMode('prefer');
     setName(`Local ${next.label}`);
     setDriverId(null);
+    setTestResult(null);
   };
 
   const updateSsh = (patch: Partial<SshTunnelConfig>) =>
@@ -197,28 +220,54 @@ export default function ConnectionDialog({
     else setDatabase(path);
   };
 
+  const buildConfig = (): ConnectionConfig => ({
+    name,
+    type,
+    database,
+    collectionId,
+    driverId,
+    environment,
+    readOnly,
+    ...(info.server && {
+      host,
+      port: Number(port),
+      username,
+      ...(password && { password }),
+      sslMode,
+      ssh: { ...ssh, enabled: ssh.enabled && Boolean(ssh.host && ssh.username) },
+      ...(sshSecret && { sshSecret }),
+    }),
+    ...(type === 'mongodb' && { mongo: { authSource: authSource.trim(), srv } }),
+  });
+
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    onSave(buildConfig());
+  };
 
-    onSave({
-      name,
-      type,
-      database,
-      collectionId,
-      driverId,
-      environment,
-      readOnly,
-      ...(info.server && {
-        host,
-        port: Number(port),
-        username,
-        ...(password && { password }),
-        sslMode,
-        ssh: { ...ssh, enabled: ssh.enabled && Boolean(ssh.host && ssh.username) },
-        ...(sshSecret && { sshSecret }),
-      }),
-      ...(type === 'mongodb' && { mongo: { authSource: authSource.trim(), srv } }),
-    });
+  /** Tests the settings as entered, without saving them. */
+  const testConnection = async () => {
+    // Same required-field checks as saving.
+    if (formRef.current && !formRef.current.reportValidity()) return;
+
+    const config = buildConfig();
+    setTestResult({ state: 'running' });
+
+    try {
+      const result = await connectionsApi.testDraft({
+        name: config.name || 'Connection test',
+        type: config.type,
+        database: config.database,
+        driverId: config.driverId ?? null,
+        ...serverFields(config),
+        ...(config.password && { password: config.password }),
+        ...(config.sshSecret && { sshSecret: config.sshSecret }),
+        ...(initialConfig?.id && { connectionId: initialConfig.id }),
+      });
+      setTestResult({ state: 'done', success: result.success, message: result.message });
+    } catch (error) {
+      setTestResult({ state: 'done', success: false, message: errorMessage(error, 'The connection test failed.') });
+    }
   };
 
   return (
@@ -249,7 +298,7 @@ export default function ConnectionDialog({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+        <form ref={formRef} onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
             <div>
               <label className={labelClass} htmlFor="connection-type">Database Type</label>
@@ -302,7 +351,9 @@ export default function ConnectionDialog({
                 onChange={(event) => setDriverId(event.target.value || null)}
                 className={inputClass}
               >
-                <option value="">Built-in driver</option>
+                <option value="">
+                  {needsDriver ? `Most recent ${info.label} driver in Drivers` : 'Built-in driver'}
+                </option>
                 {typeDrivers.map((driver) => (
                   <option key={driver.id} value={driver.id}>
                     {driver.name}
@@ -314,8 +365,10 @@ export default function ConnectionDialog({
                   <option value={driverId}>Unknown driver</option>
                 )}
               </select>
-              <p className={hintClass}>
-                {selectedDriver
+              <p className={needsDriver && typeDrivers.length === 0 ? `${hintClass} text-amber-400` : hintClass}>
+                {needsDriver && typeDrivers.length === 0
+                  ? 'The IBM Data Server Driver for JDBC is not bundled. Use "Manage drivers…" to download it from Maven Central (com.ibm.db2:jcc) or to add db2jcc4.jar from a Db2 client.'
+                  : selectedDriver
                   ? `JDBC · ${selectedDriver.maven_coordinates ?? (selectedDriver.files.map((file) => file.name).join(', ') || 'no files')} · ${selectedDriver.url_template}`
                   : typeDrivers.length > 0
                     ? `Or choose one of your ${info.label} drivers.`
@@ -736,7 +789,43 @@ export default function ConnectionDialog({
             )}
           </div>
 
+          {testResult?.state === 'done' && (
+            <div
+              role="status"
+              className={`flex max-h-28 shrink-0 items-start gap-2 overflow-y-auto border-t px-5 py-2.5 text-xs select-text ${
+                testResult.success
+                  ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                  : 'border-red-500/30 bg-red-500/10 text-red-300'
+              }`}
+            >
+              {testResult.success ? (
+                <CheckCircle2 size={14} className="mt-px shrink-0" />
+              ) : (
+                <AlertTriangle size={14} className="mt-px shrink-0" />
+              )}
+              <span className="min-w-0 whitespace-pre-wrap break-words">{testResult.message}</span>
+            </div>
+          )}
+
           <div className="flex shrink-0 items-center justify-end gap-2 border-t border-(--c-2b303b) bg-(--c-171b24) px-5 py-4">
+            <button
+              type="button"
+              onClick={() => void testConnection()}
+              disabled={testResult?.state === 'running'}
+              title={
+                isEditMode
+                  ? 'Connect with these settings without saving them. Empty password fields use the saved password.'
+                  : 'Connect with these settings without saving them'
+              }
+              className="mr-auto flex items-center gap-1.5 rounded-md border border-(--c-343a46) px-3 py-2 text-sm text-(--c-aab1bd) hover:bg-(--c-252b36) disabled:opacity-60"
+            >
+              {testResult?.state === 'running' ? (
+                <Loader2 size={14} className="animate-spin" />
+              ) : (
+                <Zap size={14} />
+              )}
+              {testResult?.state === 'running' ? 'Testing…' : 'Test Connection'}
+            </button>
             <button
               type="button"
               onClick={onClose}

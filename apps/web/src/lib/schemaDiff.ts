@@ -234,6 +234,7 @@ function alterColumn(target: SyncTarget, table: string, change: ColumnChange): s
         statements.push(`ALTER TABLE ${t} ALTER COLUMN ${c} ${nullable ? 'DROP' : 'SET'} NOT NULL;`);
       break;
     case 'db2i':
+    case 'db2':
       if (change.typeChanged) statements.push(`ALTER TABLE ${t} ALTER COLUMN ${c} SET DATA TYPE ${dataType};`);
       if (change.nullableChanged)
         statements.push(`ALTER TABLE ${t} ALTER COLUMN ${c} ${nullable ? 'DROP' : 'SET'} NOT NULL;`);

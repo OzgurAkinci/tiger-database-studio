@@ -25,6 +25,7 @@ import type {
   CompletionMetadata,
   ConnectionProfile,
   ConnectionTestResponse,
+  TestConnectionPayload,
   CreateConnectionPayload,
   DisconnectResponse,
   ExecuteQueryPayload,
@@ -78,6 +79,13 @@ export const connectionsApi = {
 
   deleteCredential: (id: string) =>
     request<ApiMessage>(`/connections/${id}/credential`, { method: 'DELETE' }),
+
+  /** Tests settings from the connection dialog without saving them. */
+  testDraft: (payload: TestConnectionPayload) =>
+    request<ConnectionTestResponse>('/connections/test', {
+      method: 'POST',
+      ...jsonBody(payload),
+    }),
 
   testConnection: (id: string) =>
     request<ConnectionTestResponse>(`/connections/${id}/test`, {

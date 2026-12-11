@@ -631,8 +631,8 @@ export default function DriversDialog({
               className={`${inputClass} font-mono`}
             />
             <p className={hintClass}>
-              {form.dbType === 'db2i'
-                ? 'IBM i connections build the URL and properties themselves; this template is not used.'
+              {form.dbType === 'db2i' || form.dbType === 'db2'
+                ? 'IBM i and Db2 connections build the URL and properties themselves; this template is not used.'
                 : 'Placeholders {host}, {port}, {database} and {user} are filled from the connection. Add driver options such as SSL settings here.'}
             </p>
           </div>
@@ -927,7 +927,13 @@ export default function DriversDialog({
           <p className="text-[11px] leading-relaxed text-(--c-737d8d)">
             JDBC drivers run in the bundled Java runtime. With a custom driver, browsing uses standard
             JDBC metadata: EXPLAIN, table DDL and routine definitions are only available with the
-            built-in driver{form.dbType === 'db2i' ? ' (IBM i keeps all of its features)' : ''}.
+            built-in driver
+            {form.dbType === 'db2i'
+              ? ' (IBM i keeps all of its features)'
+              : form.dbType === 'db2'
+                ? ' (Db2 for LUW always uses a driver from here and keeps all of its features)'
+                : ''}
+            .
           </p>
         </div>
       </div>

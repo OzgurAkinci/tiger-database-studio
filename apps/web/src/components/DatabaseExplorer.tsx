@@ -121,6 +121,7 @@ const SCHEMA_FOLDERS: Partial<Record<DatabaseType, SchemaFolder[]>> = {
   mssql: ['tables', 'views', 'indexes', 'functions', 'procedures', 'sequences', 'triggers', 'synonyms'],
   oracle: ['tables', 'views', 'indexes', 'functions', 'procedures', 'sequences', 'triggers', 'synonyms'],
   db2i: ['tables', 'views', 'indexes', 'functions', 'procedures', 'sequences', 'triggers', 'synonyms'],
+  db2: ['tables', 'views', 'indexes', 'functions', 'procedures', 'sequences', 'triggers', 'synonyms'],
   sqlite: ['tables', 'views', 'indexes', 'triggers'],
   clickhouse: ['tables', 'views'],
 };
@@ -136,9 +137,9 @@ const FOLDER_LABELS: Record<SchemaFolder, string> = {
   triggers: 'Triggers',
   synonyms: 'Synonyms',
 };
-/** IBM i calls synonyms aliases. */
+/** Db2 (IBM i and LUW) calls synonyms aliases. */
 const folderLabel = (folder: SchemaFolder, type: DatabaseType) =>
-  folder === 'synonyms' && type === 'db2i' ? 'Aliases' : FOLDER_LABELS[folder];
+  folder === 'synonyms' && (type === 'db2i' || type === 'db2') ? 'Aliases' : FOLDER_LABELS[folder];
 
 const iconButton =
   'p-1.5 rounded text-gray-600 opacity-0 group-hover:opacity-100 focus:opacity-100 transition';

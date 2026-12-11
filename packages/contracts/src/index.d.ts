@@ -18,6 +18,8 @@ export type DatabaseType =
   | 'oracle'
   /** IBM i (AS400) — Db2 for i, via the jt400 JDBC bridge. */
   | 'db2i'
+  /** Db2 for Linux, UNIX and Windows, via the IBM Data Server Driver for JDBC (Drivers). */
+  | 'db2'
   /** MongoDB: queries use mongosh syntax instead of SQL. */
   | 'mongodb';
 
@@ -115,6 +117,17 @@ export interface CreateConnectionPayload {
   options?: ConnectionOptions;
   /** JDBC driver (defined in Drivers); null means the built-in driver. */
   driverId?: string | null;
+}
+
+/**
+ * `POST /connections/test`: settings from the connection dialog, tested
+ * without saving them. Empty secrets use those saved for `connectionId`.
+ */
+export interface TestConnectionPayload extends CreateConnectionPayload {
+  password?: string;
+  sshSecret?: string;
+  /** The connection being edited. */
+  connectionId?: string;
 }
 
 export interface SetCredentialPayload {

@@ -24,6 +24,7 @@ import {
 } from './database-driver.interface';
 import type { ResultSet } from '@tukaka/contracts';
 import { withResultSets, writeSet } from './result-sets';
+import { formatDdl } from './ddl-format';
 import { sqliteDialect } from './sql-dialects';
 import { qualifyTableNames } from './sql-qualify';
 import { PoolRegistry } from './pool-registry';
@@ -658,7 +659,7 @@ export class SqliteDriver implements DatabaseDriver {
       )
       .all(table) as Array<{ type: string; sql: string }>;
 
-    return rows.length > 0 ? rows.map((row) => `${row.sql};`).join('\n\n') : null;
+    return rows.length > 0 ? rows.map((row) => formatDdl(`${row.sql};`)).join('\n\n') : null;
   }
 
   async getRoutines(): Promise<DatabaseRoutine[]> {

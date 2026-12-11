@@ -14,6 +14,7 @@ const languages: Record<Exclude<DatabaseType, 'mongodb'>, SqlLanguage> = {
   clickhouse: 'clickhouse',
   oracle: 'plsql',
   db2i: 'db2i',
+  db2: 'db2',
 };
 
 /**

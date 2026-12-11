@@ -381,8 +381,9 @@ const dialects: Record<Exclude<DatabaseType, 'mongodb'>, typeof StandardSQL> = {
   mssql: MSSQL,
   clickhouse: StandardSQL,
   oracle: PLSQL,
-  // There is no dedicated CodeMirror dialect for Db2 for i.
+  // There is no dedicated CodeMirror dialect for Db2.
   db2i: StandardSQL,
+  db2: StandardSQL,
 };
 
 /**

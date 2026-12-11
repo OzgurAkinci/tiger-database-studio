@@ -1,9 +1,6 @@
 
-import { randomUUID } from 'node:crypto';
-
 import { ConnectionProfile } from '../connections/connections.service';
 import {
-  DriverSession,
   CompletionData,
   DatabaseColumn,
   DatabaseDriver,
@@ -15,19 +12,18 @@ import {
   DatabaseTable,
   ExplainResult,
   groupCompletionRows,
-  ParameterizedStatement,
-  QueryOptions,
-  QueryResult,
   SchemaColumnRow,
 } from './database-driver.interface';
-import type { ResultSet } from '@tukaka/contracts';
 import { buildIndexDdl, buildSequenceDdl, buildTableDdl } from './ddl-builders';
+import { formatDdl } from './ddl-format';
 import { describeIbmiPasswordError, PasswordChangeError } from './password-change';
-import { withResultSets, writeSet } from './result-sets';
-import { JdbcBridge, type JdbcQueryResult } from './jdbc/jdbc-bridge';
-import { PoolRegistry } from './pool-registry';
+import { JdbcBridge } from './jdbc/jdbc-bridge';
+import {
+  BridgeSqlDriver,
+  type BridgeConnectionConfig,
+  type BridgeDriverJars,
+} from './jdbc/bridge-sql-driver';
 import { db2iDialect } from './sql-dialects';
-import { splitOracleScript, stripTrailingSemicolons } from './sql-splitter';
 
 type Row = Record<string, unknown>;
 
@@ -141,10 +137,8 @@ export function alignAliasKeys<T extends Row>(sql: string, rows: Row[]): T[] {
 const EXPLAIN_UNSUPPORTED =
   'EXPLAIN is not available for IBM i over JDBC. Use Visual Explain in IBM i Access Client Solutions.';
 
-export class Db2iDriver implements DatabaseDriver {
+export class Db2iDriver extends BridgeSqlDriver implements DatabaseDriver {
   readonly dialect = db2iDialect;
-
-  readonly supportsCancel = true;
 
   /**
    * Source physical files (QDDSSRC, QRPGLESRC…) and other multi-member files are
@@ -155,47 +149,24 @@ export class Db2iDriver implements DatabaseDriver {
     return isMissingMemberError(error);
   }
 
-  private readonly pools: PoolRegistry<string>;
-
   /**
    * @param custom User-defined jt400 version (Drivers); the bundled one if absent.
    * @param ownsBridge If the bridge belongs to this driver, releaseAll stops it too.
    */
   constructor(
-    private readonly bridge: JdbcBridge = new JdbcBridge(),
-    private readonly custom: { jars: string[]; driverClass: string | null } | null = null,
-    private readonly ownsBridge = true,
+    bridge: JdbcBridge = new JdbcBridge(),
+    custom: BridgeDriverJars | null = null,
+    ownsBridge = true,
   ) {
-    this.pools = new PoolRegistry<string>((handle) =>
-      this.bridge.close(handle).then(() => undefined),
-    );
+    super(bridge, custom, ownsBridge);
   }
 
-  private getHandle(connection: ConnectionProfile, password: string | null) {
-    return this.pools.get(connection, password, async () => {
-      const { url, properties } = db2iJdbcConfig(connection);
-      const { handle } = await this.bridge.open({
-        url,
-        user: connection.username,
-        password,
-        properties,
-        driverClass: this.custom?.driverClass || 'com.ibm.as400.access.AS400JDBCDriver',
-        ...(this.custom && { jars: this.custom.jars }),
-      });
-      return handle;
-    });
+  protected connectionConfig(connection: ConnectionProfile): BridgeConnectionConfig {
+    return { ...db2iJdbcConfig(connection), driverClass: 'com.ibm.as400.access.AS400JDBCDriver' };
   }
 
-  private async rows<T extends Row>(
-    connection: ConnectionProfile,
-    password: string | null,
-    sql: string,
-    params: unknown[] = [],
-    maxRows = 100_000,
-  ): Promise<T[]> {
-    const handle = await this.getHandle(connection, password);
-    const result = await this.bridge.query({ handle, sql, params, maxRows, timeoutSeconds: 60 });
-    return alignAliasKeys<T>(sql, result.rows);
+  protected mapRows<T extends Row>(sql: string, rows: Row[]): T[] {
+    return alignAliasKeys<T>(sql, rows);
   }
 
   /**
@@ -221,126 +192,6 @@ export class Db2iDriver implements DatabaseDriver {
 
   async testConnection(connection: ConnectionProfile, password: string | null): Promise<void> {
     await this.rows(connection, password, 'SELECT 1 AS "ok" FROM SYSIBM.SYSDUMMY1');
-  }
-
-  executeQuery(
-    connection: ConnectionProfile,
-    password: string | null,
-    sql: string,
-    parameters: unknown[],
-    options: QueryOptions,
-  ): Promise<QueryResult> {
-    return this.run(connection, password, sql, parameters, options, null);
-  }
-
-  /**
-   * Manual transaction session: a dedicated JDBC connection with auto-commit off
-   * in the bridge. Closing it rolls back uncommitted changes.
-   */
-  async openSession(connection: ConnectionProfile, password: string | null): Promise<DriverSession> {
-    const handle = await this.getHandle(connection, password);
-    const { session } = await this.bridge.begin(handle);
-
-    return {
-      execute: (sql, parameters, options) =>
-        this.run(connection, password, sql, parameters, options, session),
-      commit: async () => {
-        await this.bridge.commit(session);
-      },
-      rollback: async () => {
-        await this.bridge.rollback(session);
-      },
-      close: async () => {
-        await this.bridge.end(session);
-      },
-    };
-  }
-
-  private async run(
-    connection: ConnectionProfile,
-    password: string | null,
-    sql: string,
-    parameters: unknown[],
-    options: QueryOptions,
-    session: string | null,
-  ): Promise<QueryResult> {
-    // SQL PL blocks (BEGIN…END, CREATE PROCEDURE…) end with a "/" line;
-    // Db2 for i does not accept a trailing ";".
-    const statements = splitOracleScript(sql).map(stripTrailingSemicolons);
-
-    if (statements.length === 0) {
-      throw new Error('SQL query cannot be empty.');
-    }
-
-    if (parameters.length > 0 && statements.length > 1) {
-      throw new Error('Parameters can only be used with a single statement.');
-    }
-
-    const handle = await this.getHandle(connection, password);
-    let currentQueryId: string | null = null;
-    let cancelled = false;
-
-    options.onCancelAvailable?.(async () => {
-      cancelled = true;
-      if (currentQueryId) await this.bridge.cancel(currentQueryId);
-    });
-
-    const startedAt = performance.now();
-    let last: JdbcQueryResult | null = null;
-    let affected = 0;
-    const sets: ResultSet[] = [];
-
-    for (const statement of statements) {
-      if (cancelled) break;
-
-      currentQueryId = randomUUID();
-
-      const result = await this.bridge.query({
-        handle,
-        sql: statement,
-        params: parameters,
-        maxRows: options.maxRows,
-        timeoutSeconds: Math.max(1, Math.ceil(options.timeoutMs / 1000)),
-        queryId: currentQueryId,
-        schema: options.schema,
-        ...(session && { session }),
-      });
-
-      affected += result.affected;
-      sets.push(
-        result.columns.length > 0
-          ? {
-              columns: result.columns,
-              rows: result.rows,
-              rowCount: result.rows.length,
-              truncated: result.truncated,
-            }
-          : writeSet(result.affected),
-      );
-
-      // Keep the read result if there is one.
-      if (result.columns.length > 0 || !last || last.columns.length === 0) {
-        last = result;
-      }
-    }
-
-    if (cancelled) {
-      throw new Error('Query was cancelled.');
-    }
-
-    const isRead = last!.columns.length > 0;
-
-    return withResultSets(
-      {
-        columns: last!.columns,
-        rows: last!.rows,
-        rowCount: isRead ? last!.rows.length : affected,
-        durationMs: Math.round(performance.now() - startedAt),
-        truncated: last!.truncated,
-        statementCount: statements.length,
-      },
-      sets,
-    );
   }
 
   async getSchemas(connection: ConnectionProfile, password: string | null): Promise<DatabaseSchema[]> {
@@ -688,7 +539,7 @@ export class Db2iDriver implements DatabaseDriver {
         .join('\n')
         .trim();
 
-      return text || null;
+      return text ? formatDdl(text) : null;
     } catch {
       return null;
     }
@@ -845,39 +696,5 @@ export class Db2iDriver implements DatabaseDriver {
 
   async explain(): Promise<ExplainResult> {
     throw new Error(EXPLAIN_UNSUPPORTED);
-  }
-
-  async executeInTransaction(
-    connection: ConnectionProfile,
-    password: string | null,
-    statements: ParameterizedStatement[],
-  ): Promise<number[]> {
-    const handle = await this.getHandle(connection, password);
-
-    // Requires commitment control: tables must be journaled.
-    const { affected } = await this.bridge.batch({
-      handle,
-      statements: statements.map((statement) => ({
-        sql: statement.sql,
-        params: statement.parameters,
-        expectedRows: statement.expectedRows,
-      })),
-    });
-
-    return affected;
-  }
-
-  /** Connections with an open pool / handle. */
-  openConnections(): string[] {
-    return this.pools.openKeys();
-  }
-
-  release(connectionId: string): Promise<void> {
-    return this.pools.release(connectionId);
-  }
-
-  async releaseAll(): Promise<void> {
-    await this.pools.releaseAll();
-    if (this.ownsBridge) this.bridge.stop();
   }
 }

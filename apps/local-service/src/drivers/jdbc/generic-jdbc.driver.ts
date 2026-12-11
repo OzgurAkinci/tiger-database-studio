@@ -26,6 +26,7 @@ import { withResultSets, writeSet } from '../result-sets';
 import { PoolRegistry } from '../pool-registry';
 import {
   clickhouseDialect,
+  db2Dialect,
   db2iDialect,
   mssqlDialect,
   mysqlDialect,
@@ -50,6 +51,7 @@ const DIALECTS: Record<JdbcDatabaseType, SqlDialect> = {
   clickhouse: clickhouseDialect,
   oracle: oracleDialect,
   db2i: db2iDialect,
+  db2: db2Dialect,
 };
 
 /** System schemas hidden in the explorer. */
@@ -145,6 +147,7 @@ export class GenericJdbcDriver implements DatabaseDriver {
     switch (this.runtime.dbType) {
       case 'oracle':
       case 'db2i':
+      case 'db2':
         return splitOracleScript(sql).map(stripTrailingSemicolons);
       case 'postgresql':
       case 'mssql':

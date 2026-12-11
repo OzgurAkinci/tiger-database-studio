@@ -13,7 +13,7 @@ import type { ConnectionConfig } from '../components/ConnectionDialog';
 import { databases } from '../lib/databases';
 
 /** Builds the API fields from the connection settings. */
-function serverFields(config: ConnectionConfig) {
+export function serverFields(config: ConnectionConfig) {
   const options = {
     environment: config.environment ?? null,
     readOnly: config.readOnly ?? false,

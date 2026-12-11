@@ -17,6 +17,7 @@ import type { Response } from 'express';
 import { ActivityService } from './activity.service';
 import { ConnectionLifecycleService } from './connection-lifecycle.service';
 import { ConnectionTestService } from './connection-test.service';
+import { TestConnectionDto } from '../connections/dto/test-connection.dto';
 import { ExecuteQueryDto } from './dto/execute-query.dto';
 import { ExecuteScriptDto } from './dto/execute-script.dto';
 import { ConnectionQueryService } from './connection-query.service';
@@ -100,6 +101,12 @@ export class ConnectionTestController {
     @Param('sessionId', ParseUUIDPipe) sessionId: string,
   ) {
     return this.sessions.end(sessionId, id);
+  }
+
+  /** Tests settings from the connection dialog before they are saved. */
+  @Post('test')
+  testDraft(@Body() dto: TestConnectionDto) {
+    return this.connectionTestService.testDraft(dto);
   }
 
   @Post(':id/test')

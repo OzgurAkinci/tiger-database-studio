@@ -47,7 +47,7 @@ export function sqlLiteral(value: unknown, type: DatabaseType | null): string {
   if (typeof value === 'bigint') return value.toString();
   if (typeof value === 'boolean') {
     // SQL Server, Oracle and IBM i commonly use 1/0 instead of a boolean type.
-    return type === 'mssql' || type === 'oracle' || type === 'db2i'
+    return type === 'mssql' || type === 'oracle' || type === 'db2i' || type === 'db2'
       ? value ? '1' : '0'
       : value ? 'TRUE' : 'FALSE';
   }

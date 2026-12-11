@@ -154,6 +154,22 @@ export const databases: Record<DatabaseType, DatabaseInfo> = {
     // Row editing requires commitment control: tables must be journaled.
     supports: { rowEditing: true, routines: true, cancel: true, ssl: true, explain: false, transactions: true },
   },
+  db2: {
+    label: 'Db2 for LUW',
+    sslNoNegotiation: true,
+    description:
+      'IBM Db2 11.1+ on Linux, UNIX and Windows. Uses the IBM Data Server Driver for JDBC, added under Drivers.',
+    group: 'server',
+    databaseLabel: 'Database',
+    databasePlaceholder: 'SAMPLE',
+    portHint: 'Db2 instance port (50000 by default; TLS is often 50001).',
+    defaultPort: 50000,
+    defaultDatabase: 'SAMPLE',
+    defaultUsername: 'db2inst1',
+    color: 'text-emerald-400',
+    server: true,
+    supports: { rowEditing: true, routines: true, cancel: true, ssl: true, explain: false, transactions: true },
+  },
   mongodb: {
     label: 'MongoDB',
     sslNoNegotiation: true,

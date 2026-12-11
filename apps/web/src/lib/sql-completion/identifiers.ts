@@ -25,6 +25,7 @@ export function identifierRules(type: DatabaseType | null | undefined): Identifi
       return { open: '"', close: '"', fold: 'lower' };
     case 'oracle':
     case 'db2i':
+    case 'db2':
       return { open: '"', close: '"', fold: 'upper' };
     default:
       return { open: '"', close: '"', fold: 'none' };

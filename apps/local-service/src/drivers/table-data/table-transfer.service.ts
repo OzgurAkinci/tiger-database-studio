@@ -28,6 +28,7 @@ const INSERT_LIMITS: Partial<Record<DatabaseType, BulkInsertLimits>> = {
   // The UNION ALL form parses slowly for long statements.
   oracle: { maxParameters: 1000, maxRows: 100 },
   db2i: { maxParameters: 2000, maxRows: 500 },
+  db2: { maxParameters: 2000, maxRows: 500 },
   sqlite: { maxParameters: 10000, maxRows: 1000 },
 };
 const DEFAULT_LIMITS: BulkInsertLimits = { maxParameters: 30000, maxRows: 1000 };

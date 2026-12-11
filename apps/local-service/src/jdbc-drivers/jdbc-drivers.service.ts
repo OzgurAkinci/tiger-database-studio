@@ -149,6 +149,18 @@ export class JdbcDriversService implements OnModuleDestroy {
     }
   }
 
+  /**
+   * Driver used by connections of a type that has no bundled driver (Db2 for
+   * LUW) when none is chosen: the most recently changed one with files.
+   */
+  defaultDriverId(type: JdbcDatabaseType): string | null {
+    const rows = this.db
+      .prepare('SELECT id FROM jdbc_drivers WHERE db_type = ? ORDER BY updated_at DESC, name COLLATE NOCASE')
+      .all(type) as Array<{ id: string }>;
+
+    return rows.find((row) => this.listFiles(row.id).length > 0)?.id ?? null;
+  }
+
   create(dto: CreateJdbcDriverDto): JdbcDriver {
     const id = randomUUID();
 

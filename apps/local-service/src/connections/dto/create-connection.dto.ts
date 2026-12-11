@@ -28,6 +28,7 @@ export const CONNECTION_TYPES: ConnectionType[] = [
   'clickhouse',
   'oracle',
   'db2i',
+  'db2',
   'mongodb',
 ];
 

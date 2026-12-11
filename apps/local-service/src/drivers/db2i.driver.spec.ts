@@ -131,8 +131,10 @@ describe('IBM i (Db2 for i) support', () => {
     expect(await driver.getTableDdl(profile(), 'secret', 'APPLIB', 'ORDERS')).toBe(
       [
         'CREATE OR REPLACE TABLE APPLIB.ORDERS (',
-        '  ID INTEGER NOT NULL ) ;',
-        'CREATE INDEX APPLIB.ORDERS_IX ON APPLIB.ORDERS ( ID ASC ) ;',
+        '  ID INTEGER NOT NULL',
+        ');',
+        '',
+        'CREATE INDEX APPLIB.ORDERS_IX ON APPLIB.ORDERS (ID ASC);',
       ].join('\n'),
     );
     const queries = calls.filter((call) => call.op === 'query');
