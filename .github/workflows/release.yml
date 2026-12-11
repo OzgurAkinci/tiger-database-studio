@@ -13,6 +13,8 @@
 # That is harmless: unsigned macOS builds only notify about updates and read the
 # newest release from the GitHub API instead.
 name: Release
+# Run title in the Actions list (default: the commit message).
+run-name: Release ${{ github.ref_name }}
 
 on:
   push:
