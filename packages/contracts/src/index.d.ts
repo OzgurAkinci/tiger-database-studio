@@ -873,3 +873,17 @@ export interface PasswordChangeErrorBody {
   serverMessage: string | null;
   errorNumber: number | null;
 }
+
+/**
+ * Error body sent (HTTP 503) when a saved connection has no password in the OS
+ * credential store, e.g. because the entry was removed there. The UI asks for
+ * the password, saves it and retries the request.
+ */
+export interface PasswordRequiredErrorBody {
+  statusCode: 503;
+  error: 'Service Unavailable';
+  code: 'PASSWORD_REQUIRED';
+  message: string;
+  connectionId: string;
+  connectionName: string;
+}

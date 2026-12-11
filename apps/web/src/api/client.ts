@@ -1,3 +1,5 @@
+import type { PasswordRequiredErrorBody } from '@tiger-database-studio/contracts';
+
 /**
  * In the packaged desktop app the service runs on a free port whose address
  * comes from the preload script; development uses a fixed address.
@@ -50,10 +52,61 @@ function getSessionToken(): string | undefined {
   );
 }
 
-export async function request<T>(
-  endpoint: string,
-  options: RequestInit = {},
-): Promise<T> {
+/** Asks the user for a connection's password; resolves null when cancelled. */
+export type PasswordPrompt = (request: {
+  connectionId: string;
+  connectionName: string;
+}) => Promise<string | null>;
+
+let passwordPrompt: PasswordPrompt | null = null;
+
+/** One prompt per connection, shared by the requests that failed meanwhile. */
+const pendingPrompts = new Map<string, Promise<boolean>>();
+
+/** Registered by the app shell, which shows the password dialog. */
+export function setPasswordPrompt(prompt: PasswordPrompt | null): void {
+  passwordPrompt = prompt;
+}
+
+function passwordRequired(error: ApiError): PasswordRequiredErrorBody | null {
+  const details = error.details as Partial<PasswordRequiredErrorBody>;
+  return details.code === 'PASSWORD_REQUIRED' && typeof details.connectionId === 'string'
+    ? (details as PasswordRequiredErrorBody)
+    : null;
+}
+
+/**
+ * Asks for the missing password and saves it in the OS credential store.
+ * Resolves true when the failed request can be retried.
+ */
+function recoverPassword(body: PasswordRequiredErrorBody): Promise<boolean> {
+  const prompt = passwordPrompt;
+  if (!prompt) return Promise.resolve(false);
+
+  let pending = pendingPrompts.get(body.connectionId);
+  if (!pending) {
+    pending = (async () => {
+      const password = await prompt({
+        connectionId: body.connectionId,
+        connectionName: body.connectionName,
+      });
+      if (!password) return false;
+      await send(`/connections/${body.connectionId}/credential`, {
+        method: 'POST',
+        ...jsonBody({ password }),
+      });
+      return true;
+    })().finally(() => pendingPrompts.delete(body.connectionId));
+    pendingPrompts.set(body.connectionId, pending);
+  }
+  return pending;
+}
+
+/**
+ * Sends a request to the local service. A request that fails because the
+ * connection's password is missing is retried once after the user enters it.
+ */
+async function send(endpoint: string, options: RequestInit, retry = true): Promise<Response> {
   const sessionToken = getSessionToken();
 
   const response = await fetch(`${API_BASE_URL}${endpoint}`, {
@@ -67,9 +120,21 @@ export async function request<T>(
     },
   });
 
-  if (!response.ok) {
-    throw await readError(response);
+  if (response.ok) return response;
+
+  const error = await readError(response);
+  const missing = retry ? passwordRequired(error) : null;
+  if (missing && (await recoverPassword(missing))) {
+    return send(endpoint, options, false);
   }
+  throw error;
+}
+
+export async function request<T>(
+  endpoint: string,
+  options: RequestInit = {},
+): Promise<T> {
+  const response = await send(endpoint, options);
 
   if (response.status === 204) {
     return undefined as T;
@@ -87,22 +152,7 @@ export async function requestStream<T>(
   options: RequestInit,
   onEvent: (event: T) => void,
 ): Promise<void> {
-  const sessionToken = getSessionToken();
-
-  const response = await fetch(`${API_BASE_URL}${endpoint}`, {
-    ...options,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(sessionToken && {
-        Authorization: `Bearer ${sessionToken}`,
-      }),
-      ...options.headers,
-    },
-  });
-
-  if (!response.ok) {
-    throw await readError(response);
-  }
+  const response = await send(endpoint, options);
   if (!response.body) return;
 
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();

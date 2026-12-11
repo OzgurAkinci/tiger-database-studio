@@ -6,6 +6,8 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 
+import type { PasswordRequiredErrorBody } from '@tiger-database-studio/contracts';
+
 import {
   ConnectionProfile,
   ConnectionsService,
@@ -53,7 +55,17 @@ export class ConnectionContextService {
       profile,
       typedPassword ?? this.credentialService.getPassword(connectionId),
       () => this.credentialService.getSshSecret(connectionId),
-      'No saved password found for this connection.',
+      () => {
+        const body: PasswordRequiredErrorBody = {
+          statusCode: 503,
+          error: 'Service Unavailable',
+          code: 'PASSWORD_REQUIRED',
+          message: 'No saved password found for this connection.',
+          connectionId: profile.id,
+          connectionName: profile.name,
+        };
+        return new ServiceUnavailableException(body);
+      },
     );
   }
 
@@ -71,7 +83,7 @@ export class ConnectionContextService {
       profile,
       secrets.password || (savedId ? this.credentialService.getPassword(savedId) : null),
       () => secrets.sshSecret || (savedId ? this.credentialService.getSshSecret(savedId) : null),
-      'Enter the password to test the connection.',
+      () => new ServiceUnavailableException('Enter the password to test the connection.'),
     );
   }
 
@@ -84,13 +96,13 @@ export class ConnectionContextService {
     profile: ConnectionProfile,
     savedPassword: string | null,
     sshSecret: () => string | null,
-    missingPassword: string,
+    missingPassword: () => Error,
   ): Promise<ConnectionContext> {
     const driver = this.driverFactory.getDriver(profile);
     const password = profile.type === 'sqlite' ? null : savedPassword;
 
     if (!PASSWORD_OPTIONAL.includes(profile.type) && !password) {
-      throw new ServiceUnavailableException(missingPassword);
+      throw missingPassword();
     }
 
     const ssh = parseOptions(profile.options_json).ssh;

@@ -18,12 +18,12 @@ export class CredentialService {
     const account =
       kind === 'password' ? `connection-${connectionId}` : `connection-${connectionId}-ssh`;
 
-    // On Windows the target is the name shown in Credential Manager; without it
-    // the entry would be listed as "connection-<id>.tiger-database-studio".
-    // Other platforms use the target to pick a keychain/collection, so it is
-    // left at its default there.
+    // Windows names the entry "<username>.<service>" in Credential Manager. The
+    // two are swapped there so entries are listed as
+    // "tiger-database-studio.connection-<id>". Entry.withTarget is not used: in
+    // @napi-rs/keyring 2.1.2 it stores an empty secret on Windows.
     if (process.platform === 'win32') {
-      return Entry.withTarget(`${this.serviceName}:${account}`, this.serviceName, account);
+      return new Entry(account, this.serviceName);
     }
 
     return new Entry(this.serviceName, account);

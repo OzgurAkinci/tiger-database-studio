@@ -22,11 +22,12 @@ import type {
   SavedQuery,
 } from '@tiger-database-studio/contracts';
 
-import { errorMessage } from './api/client';
+import { errorMessage, setPasswordPrompt } from './api/client';
 import { connectionsApi } from './api/connections';
 import { queriesApi } from './api/queries';
 import AppMenuBar from './components/AppMenuBar';
 import ChangePasswordDialog from './components/ChangePasswordDialog';
+import PasswordPromptDialog from './components/PasswordPromptDialog';
 import CollectionDialog from './components/CollectionDialog';
 import ConnectionTree from './components/ConnectionTree';
 import Modal, { secondaryButtonClass } from './components/Modal';
@@ -240,6 +241,26 @@ function App() {
   const [aboutOpen, setAboutOpen] = useState(false);
   const [saveDialogTabId, setSaveDialogTabId] = useState<string | null>(null);
   const [passwordConnection, setPasswordConnection] = useState<ConnectionProfile | null>(null);
+
+  /** Connections waiting for a password missing from the OS credential store. */
+  const [passwordPrompts, setPasswordPrompts] = useState<
+    Array<{ connectionId: string; connectionName: string; resolve: (password: string | null) => void }>
+  >([]);
+
+  useEffect(() => {
+    setPasswordPrompt(
+      (request) =>
+        new Promise((resolve) => setPasswordPrompts((queue) => [...queue, { ...request, resolve }])),
+    );
+    return () => setPasswordPrompt(null);
+  }, []);
+
+  const answerPasswordPrompt = (password: string | null) => {
+    const [current] = passwordPrompts;
+    if (!current) return;
+    setPasswordPrompts((queue) => queue.slice(1));
+    current.resolve(password);
+  };
   const [tableDesigner, setTableDesigner] = useState<{
     connectionId: string;
     schema: string;
@@ -1300,6 +1321,15 @@ function App() {
             updateSettings(next);
             setSettingsOpen(false);
           }}
+        />
+      )}
+
+      {passwordPrompts.length > 0 && (
+        <PasswordPromptDialog
+          key={passwordPrompts[0].connectionId}
+          connectionName={passwordPrompts[0].connectionName}
+          onSubmit={(password) => answerPasswordPrompt(password)}
+          onCancel={() => answerPasswordPrompt(null)}
         />
       )}
 
