@@ -30,7 +30,8 @@ import {
   StateEffect,
   StateField,
 } from '@codemirror/state';
-import { indentUnit, syntaxTree } from '@codemirror/language';
+import { defaultHighlightStyle, HighlightStyle, indentUnit, syntaxHighlighting, syntaxTree } from '@codemirror/language';
+import { tags } from '@lezer/highlight';
 import { indentLess, indentMore, toggleComment } from '@codemirror/commands';
 import {
   MariaSQL,
@@ -745,7 +746,21 @@ function optionsExtension(options: EditorSettings) {
   ];
 }
 
-/** oneDark syntax colors in the dark theme, CodeMirror defaults in the light theme. */
+/**
+ * Light syntax colors: CodeMirror's defaults plus the names they leave black
+ * (properties, called functions, object keys), so mongosh commands such as
+ * `db.users.find({ age: { $gt: 30 } })` are colored like SQL is.
+ */
+const lightHighlightStyle = HighlightStyle.define([
+  ...defaultHighlightStyle.specs,
+  { tag: tags.propertyName, color: '#0b5394' },
+  { tag: [tags.function(tags.propertyName), tags.function(tags.variableName)], color: '#795e26' },
+  { tag: tags.definition(tags.propertyName), color: '#0451a5' },
+  { tag: tags.variableName, color: '#1d4ed8' },
+  { tag: [tags.null, tags.self], color: '#708' },
+]);
+
+/** oneDark syntax colors in the dark theme, CodeMirror defaults (extended) in the light theme. */
 function themeExtension(theme: ResolvedTheme) {
   const dark = theme === 'dark';
   const base = EditorView.theme(
@@ -756,7 +771,7 @@ function themeExtension(theme: ResolvedTheme) {
     },
     { dark },
   );
-  return dark ? [oneDark, base] : [base];
+  return dark ? [oneDark, base] : [base, syntaxHighlighting(lightHighlightStyle)];
 }
 
 /** Context menu; built in the event from the selection at the time it opens. */

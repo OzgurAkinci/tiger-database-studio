@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
-import { ChevronDown, ChevronRight, Copy } from '../icons';
+import { ChevronDown, ChevronRight, Copy, Pencil } from '../icons';
 import {
   childEntries,
   copyText,
   documentLabel,
+  editText,
+  fieldKey,
   isContainer,
+  isEditableField,
   PATH_SEPARATOR,
   shellText,
   typeLabel,
+  valueAt,
   valuePreview,
   valueType,
 } from '../lib/documentTree';
@@ -23,6 +27,17 @@ interface DocumentTreeProps {
   startIndex?: number;
   /** Shown when there are no rows. */
   children?: ReactNode;
+  /**
+   * Pending changes of the documents: row index → field key (top-level name,
+   * or a nested path joined with PATH_SEPARATOR) → typed text (null for null).
+   */
+  edits?: Record<number, Record<string, unknown>>;
+  /** Makes values editable: records the typed text of a field. */
+  onEdit?: (row: number, key: string, value: string | null) => void;
+  /** Drops the pending change of a field. */
+  onRevert?: (row: number, key: string) => void;
+  /** Why the documents cannot be edited here; shown in the header. */
+  readOnlyReason?: string | null;
 }
 
 /** Children listed before a "show more" line. */
@@ -39,6 +54,8 @@ interface Line {
   value: unknown;
   type: string;
   expandable: boolean;
+  /** Pending (unsaved) value of the field, if it was edited. */
+  pending?: { value: unknown };
   /** "Show more" line of a long array or document. */
   more?: { parent: string; hidden: number };
 }
@@ -47,13 +64,24 @@ const idOf = (row: number, path: string[]) => [String(row), ...path].join(PATH_S
 
 /**
  * Tree view of MongoDB documents: each document expands into its fields
- * (Key, Value, Type). Read-only; values are edited in the table view.
+ * (Key, Value, Type). With `onEdit`, values (also nested ones) are edited in
+ * place: double-click or F2. The changes stay pending until they are saved.
  */
-export default function DocumentTree({ rows, valueTypes, startIndex = 1, children }: DocumentTreeProps) {
+export default function DocumentTree({
+  rows,
+  valueTypes,
+  startIndex = 1,
+  children,
+  edits,
+  onEdit,
+  onRevert,
+  readOnlyReason,
+}: DocumentTreeProps) {
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [shownChildren, setShownChildren] = useState<Map<string, number>>(() => new Map());
   const [selected, setSelected] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
   // A new result starts collapsed.
@@ -63,6 +91,7 @@ export default function DocumentTree({ rows, valueTypes, startIndex = 1, childre
     setExpanded(new Set());
     setShownChildren(new Map());
     setSelected(null);
+    setEditingId(null);
   }
 
   const lines = useMemo(() => {
@@ -70,9 +99,12 @@ export default function DocumentTree({ rows, valueTypes, startIndex = 1, childre
     const visit = (row: number, path: string[], key: string, value: unknown, depth: number) => {
       const types = valueTypes?.[row];
       const type = depth === 0 ? 'object' : valueType(value, path, types);
-      const expandable = isContainer(type, value) && childEntries(value).length > 0;
+      const rowEdits = edits?.[row];
+      const pending = depth > 0 && rowEdits && fieldKey(path) in rowEdits ? { value: rowEdits[fieldKey(path)] } : undefined;
+      // An edited document or array shows its new text; its old children are hidden.
+      const expandable = !pending && isContainer(type, value) && childEntries(value).length > 0;
       const id = idOf(row, path);
-      result.push({ id, row, path, depth, key, value, type, expandable });
+      result.push({ id, row, path, depth, key, value, type, expandable, pending });
       if (!expandable || !expanded.has(id)) return;
       const entries = childEntries(value);
       const limit = shownChildren.get(id) ?? CHILD_PAGE;
@@ -98,7 +130,39 @@ export default function DocumentTree({ rows, valueTypes, startIndex = 1, childre
       visit(index, [], `(${startIndex + index})${label ? ` ${label}` : ''}`, row, 0);
     });
     return result;
-  }, [rows, valueTypes, expanded, shownChildren, startIndex]);
+  }, [rows, valueTypes, expanded, shownChildren, startIndex, edits]);
+
+  const canEdit = (line: Line) => Boolean(onEdit) && line.depth > 0 && !line.more && isEditableField(line.path, line.type);
+
+  const startEdit = (line: Line) => {
+    if (!canEdit(line)) return;
+    setSelected(line.id);
+    setEditingId(line.id);
+  };
+
+  /** Records the typed text; the original text (or null) reverts the field instead. */
+  const commitEdit = (line: Line, text: string | null) => {
+    setEditingId(null);
+    containerRef.current?.focus();
+    const key = fieldKey(line.path);
+    const original = valueAt(rows[line.row], line.path);
+    const types = valueTypes?.[line.row];
+    const unchanged =
+      text === null ? original === null || original === undefined : original !== null && original !== undefined && text === editText(original, line.path, types);
+
+    if (unchanged) onRevert?.(line.row, key);
+    else onEdit?.(line.row, key, text);
+
+    // A new value of a document or array replaces pending changes inside it.
+    for (const other of Object.keys(edits?.[line.row] ?? {})) {
+      if (other.startsWith(`${key}${PATH_SEPARATOR}`)) onRevert?.(line.row, other);
+    }
+  };
+
+  const cancelEdit = () => {
+    setEditingId(null);
+    containerRef.current?.focus();
+  };
 
   const toggle = useCallback((id: string, open?: boolean) => {
     setExpanded((current) => {
@@ -162,6 +226,11 @@ export default function DocumentTree({ rows, valueTypes, startIndex = 1, childre
     } else if ((event.key === 'c' || event.key === 'C') && (event.ctrlKey || event.metaKey) && !window.getSelection()?.toString()) {
       event.preventDefault();
       copy(line);
+    } else if (event.key === 'F2' || (event.key === 'Enter' && !line.expandable)) {
+      if (canEdit(line)) {
+        event.preventDefault();
+        startEdit(line);
+      }
     } else if (event.key === 'Enter' && line.expandable) {
       toggle(line.id);
     }
@@ -180,14 +249,22 @@ export default function DocumentTree({ rows, valueTypes, startIndex = 1, childre
         <button type="button" onClick={() => setExpanded(new Set())} className="hover:text-white">
           Collapse all
         </button>
-        <span className="text-gray-600">Read-only · switch to Table to edit · Ctrl+C copies the selected value</span>
+        <span className="text-gray-600">
+          {onEdit
+            ? 'Double-click a value or press F2 to edit · values keep their BSON type · Ctrl+C copies the selected value'
+            : `Read-only${readOnlyReason ? `: ${readOnlyReason}` : ''} · Ctrl+C copies the selected value`}
+        </span>
       </div>
 
       <div
         ref={containerRef}
         role="tree"
         tabIndex={0}
-        onKeyDown={onKeyDown}
+        onKeyDown={(event) => {
+          // Keys typed in the editor are not tree navigation.
+          if (event.target !== event.currentTarget) return;
+          onKeyDown(event);
+        }}
         className="min-h-0 flex-1 overflow-auto font-mono outline-none"
       >
         <div className={`${gridColumns} sticky top-0 z-10 border-b border-(--c-292d36) bg-(--c-1a1e27) font-sans text-[11px] text-gray-500`}>
@@ -227,7 +304,7 @@ export default function DocumentTree({ rows, valueTypes, startIndex = 1, childre
               aria-expanded={line.expandable ? open : undefined}
               aria-selected={isSelected}
               onClick={() => setSelected(line.id)}
-              onDoubleClick={() => line.expandable && toggle(line.id)}
+              onDoubleClick={() => (line.expandable ? toggle(line.id) : startEdit(line))}
               // A double click toggles the node; it should not also select text.
               onMouseDown={(event) => event.detail > 1 && event.preventDefault()}
               className={`group ${gridColumns} border-b border-(--c-202530) ${
@@ -254,10 +331,48 @@ export default function DocumentTree({ rows, valueTypes, startIndex = 1, childre
                   {line.key}
                 </span>
               </div>
+              {editingId === line.id ? (
+                <TreeValueEditor
+                  initial={
+                    line.pending
+                      ? line.pending.value === null
+                        ? null
+                        : String(line.pending.value)
+                      : line.value === null || line.value === undefined
+                        ? null
+                        : editText(line.value, line.path, valueTypes?.[line.row])
+                  }
+                  multiline={isContainer(line.type, line.value)}
+                  onCommit={(text) => commitEdit(line, text)}
+                  onCancel={cancelEdit}
+                />
+              ) : (
               <div className="flex min-w-0 items-center gap-2 px-3 py-1">
+                {line.pending ? (
+                  <span
+                    className="truncate italic text-amber-400"
+                    title={`Unsaved: ${line.pending.value === null ? 'null' : String(line.pending.value)}`}
+                  >
+                    {line.pending.value === null ? 'null' : String(line.pending.value).replace(/\s+/g, ' ')}
+                  </span>
+                ) : (
                 <span className={`truncate ${valueColor(line.type)}`} title={valuePreview(line.value, line.type, 2000)}>
                   {line.depth === 0 ? valuePreview(line.value, 'object') : valuePreview(line.value, line.type)}
                 </span>
+                )}
+                {canEdit(line) && (
+                  <button
+                    type="button"
+                    title="Edit value (F2)"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      startEdit(line);
+                    }}
+                    className="ml-auto shrink-0 text-gray-500 opacity-0 hover:text-white group-hover:opacity-100"
+                  >
+                    <Pencil size={11} />
+                  </button>
+                )}
                 <button
                   type="button"
                   title={line.depth === 0 ? 'Copy document' : 'Copy value'}
@@ -265,11 +380,12 @@ export default function DocumentTree({ rows, valueTypes, startIndex = 1, childre
                     event.stopPropagation();
                     copy(line);
                   }}
-                  className="ml-auto shrink-0 text-gray-500 opacity-0 hover:text-white group-hover:opacity-100"
+                  className={`${canEdit(line) ? '' : 'ml-auto '}shrink-0 text-gray-500 opacity-0 hover:text-white group-hover:opacity-100`}
                 >
                   {copied === line.id ? <span className="font-sans text-[10px] text-green-400">Copied</span> : <Copy size={12} />}
                 </button>
               </div>
+              )}
               <div className="truncate px-3 py-1 font-sans text-[11px] text-gray-500">
                 {line.depth === 0 ? 'Document' : typeLabel(line.type)}
               </div>
@@ -277,6 +393,87 @@ export default function DocumentTree({ rows, valueTypes, startIndex = 1, childre
           );
         })}
       </div>
+    </div>
+  );
+}
+
+interface TreeValueEditorProps {
+  /** Text to edit; null for a null value. */
+  initial: string | null;
+  /** Documents and arrays are edited in mongosh syntax over several lines. */
+  multiline: boolean;
+  onCommit: (text: string | null) => void;
+  onCancel: () => void;
+}
+
+/**
+ * Inline editor of a tree value. Enter saves (Ctrl+Enter for documents and
+ * arrays), Esc cancels, the null button sets the value to null.
+ */
+function TreeValueEditor({ initial, multiline, onCommit, onCancel }: TreeValueEditorProps) {
+  const [text, setText] = useState(initial ?? '');
+  const [isNull, setIsNull] = useState(initial === null);
+  const inputRef = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
+  const done = useRef(false);
+
+  useEffect(() => {
+    inputRef.current?.focus();
+    inputRef.current?.select();
+  }, []);
+
+  const finish = (value: string | null | undefined) => {
+    if (done.current) return;
+    done.current = true;
+    if (value === undefined) onCancel();
+    else onCommit(value);
+  };
+
+  const common = {
+    ref: inputRef,
+    'aria-label': 'Field value',
+    value: isNull ? '' : text,
+    placeholder: isNull ? 'null' : '',
+    spellCheck: false,
+    onChange: (event: { target: { value: string } }) => {
+      setIsNull(false);
+      setText(event.target.value);
+    },
+    onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        finish(undefined);
+      } else if (event.key === 'Enter' && (!multiline || event.ctrlKey || event.metaKey)) {
+        event.preventDefault();
+        finish(isNull ? null : text);
+      }
+    },
+    onBlur: () => finish(isNull ? null : text),
+    onClick: (event: { stopPropagation: () => void }) => event.stopPropagation(),
+    onDoubleClick: (event: { stopPropagation: () => void }) => event.stopPropagation(),
+    className:
+      'min-w-0 flex-1 resize-y bg-transparent px-3 py-1 font-mono text-xs text-white outline-none placeholder:italic placeholder:text-gray-600',
+  };
+
+  return (
+    <div className="col-span-2 flex items-start bg-(--c-0d0f13) ring-1 ring-inset ring-blue-500">
+      {multiline ? (
+        <textarea {...common} rows={Math.min(12, Math.max(3, text.split('\n').length))} />
+      ) : (
+        <input {...common} />
+      )}
+      <button
+        type="button"
+        title="Set to null"
+        // Keeps the editor focused, so blur does not save the old text first.
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={(event) => {
+          event.stopPropagation();
+          finish(null);
+        }}
+        className="shrink-0 px-2 py-1 font-sans text-[10px] text-gray-500 hover:text-white"
+      >
+        null
+      </button>
     </div>
   );
 }

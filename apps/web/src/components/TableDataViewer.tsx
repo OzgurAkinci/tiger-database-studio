@@ -163,6 +163,7 @@ export default function TableDataViewer({
   // MongoDB: import and full-table export are built on SQL and not offered yet.
   const mongo = databaseType === 'mongodb';
   const [documentView, setDocumentView] = useDocumentView();
+  const treeView = mongo && documentView === 'tree';
   const primaryKey = columns.filter((column) => column.isPrimaryKey).map((column) => column.name);
   const canUpdate = canEdit && primaryKey.length > 0;
 
@@ -365,8 +366,9 @@ export default function TableDataViewer({
           </div>
         </div>
 
-        {canEdit && !(mongo && documentView === 'tree') && (
+        {canEdit && (
           <div className="flex h-9 items-center gap-3 border-t border-(--c-292d36) px-4 text-[11px]">
+            {!treeView && (
             <button
               type="button"
               onClick={editing.addRow}
@@ -375,6 +377,7 @@ export default function TableDataViewer({
               <Plus size={12} />
               Add row
             </button>
+            )}
 
             {!mongo && (
             <button
@@ -393,7 +396,7 @@ export default function TableDataViewer({
             </button>
             )}
 
-            {canUpdate && (
+            {canUpdate && !treeView && (
               <button
                 type="button"
                 disabled={editing.selectedCount === 0}
@@ -408,7 +411,11 @@ export default function TableDataViewer({
 
             <span className="flex items-center gap-1 text-gray-600">
               <Pencil size={11} />
-              {canUpdate
+              {treeView
+                ? canUpdate
+                  ? 'Double-click a value or press F2 to edit, also inside documents and arrays'
+                  : 'Documents without _id cannot be edited'
+                : canUpdate
                 ? 'Double-click a cell to edit · click row numbers to select'
                 : 'No primary key: rows can be added but not edited or deleted'}
             </span>
@@ -550,7 +557,16 @@ export default function TableDataViewer({
             </button>
           </div>
         ) : data && mongo && documentView === 'tree' ? (
-          <DocumentTree rows={rows} valueTypes={data.valueTypes ?? null} startIndex={offset + 1}>
+          <DocumentTree
+            rows={rows}
+            valueTypes={data.valueTypes ?? null}
+            startIndex={offset + 1}
+            {...(canUpdate && {
+              edits: editing.pendingEdits,
+              onEdit: editing.setCellValue,
+              onRevert: editing.clearCellValue,
+            })}
+          >
             <div className="py-10 text-center text-xs text-gray-500">
               {filters.length > 0 ? 'No documents match the filters.' : 'Collection is empty.'}
             </div>

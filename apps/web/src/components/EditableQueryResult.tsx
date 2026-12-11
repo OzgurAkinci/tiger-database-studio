@@ -14,9 +14,11 @@ import { useAppSettings } from '../hooks/useSettings';
 import { useRowEditing } from '../hooks/useRowEditing';
 import { databases } from '../lib/databases';
 import { connectionSafety } from '../lib/environments';
+import { PATH_SEPARATOR, valueAt } from '../lib/documentTree';
 import { mongoEditableFind } from '../lib/mongo';
 import { mapEditableResult, parseSelectList, parseTableName, type EditCheck } from '../lib/resultEditing';
 import CellEditor from './CellEditor';
+import DocumentTree from './DocumentTree';
 import Modal, { primaryButtonClass, secondaryButtonClass } from './Modal';
 import ResultGrid, { type RowPanelControls } from './ResultGrid';
 import RowEditorPanel, { type RowField } from './RowEditorPanel';
@@ -41,6 +43,29 @@ interface EditableQueryResultProps {
   onRowsChange: (rows: Row[]) => void;
   /** Opens records linked by a foreign key in a filtered table tab. */
   onOpenRelated?: OpenRelated;
+  /** MongoDB: show the documents as a tree (edited in place like the grid). */
+  treeView?: boolean;
+  /** BSON types the JSON values hide (QueryResult.valueTypes), for the tree. */
+  valueTypes?: Array<Record<string, string>> | null;
+}
+
+/**
+ * Rows with the pending changes applied. A nested field changed in the tree is
+ * stored under its path key (`address␟city`); it is written into a copy of its
+ * top-level field instead of staying as an extra column.
+ */
+function applyNestedEdits(rows: Row[], edits: Record<number, Record<string, unknown>>): Row[] {
+  return rows.map((row, index) => {
+    const changed = Object.keys(edits[index] ?? {}).filter((key) => key.includes(PATH_SEPARATOR));
+    if (changed.length === 0) return row;
+    const next: Row = structuredClone(Object.fromEntries(Object.entries(row).filter(([key]) => !key.includes(PATH_SEPARATOR))));
+    for (const key of changed) {
+      const path = key.split(PATH_SEPARATOR);
+      const parent = valueAt(next, path.slice(0, -1));
+      if (parent && typeof parent === 'object') (parent as Row)[path[path.length - 1]] = edits[index][key];
+    }
+    return next;
+  });
 }
 
 /** Saved rows are re-read from the database up to this count. */
@@ -111,6 +136,8 @@ export default function EditableQueryResult({
   searchTarget,
   onRowsChange,
   onOpenRelated,
+  treeView = false,
+  valueTypes = null,
 }: EditableQueryResultProps) {
   const settings = useAppSettings();
   const safety = connectionSafety(connection);
@@ -239,7 +266,7 @@ export default function EditableQueryResult({
     setSaveError(null);
     setConfirming(false);
     const editedRows = editing.editedRows;
-    const updated = editing.displayRows.slice(0, rows.length);
+    const updated = applyNestedEdits(editing.displayRows.slice(0, rows.length), editing.pendingEdits);
     try {
       await connectionsApi.applyChanges(connectionId, target.schema, target.table, { changes });
 
@@ -342,6 +369,21 @@ export default function EditableQueryResult({
       )}
 
       <div className="min-h-0 flex-1">
+        {treeView ? (
+          <DocumentTree
+            rows={rows}
+            valueTypes={valueTypes}
+            readOnlyReason={canEdit ? null : readOnlyReason}
+            {...(canEdit && {
+              edits: editing.pendingEdits,
+              // Only fields the result shows as stored (not _id, not renamed) are written.
+              onEdit: (rowIndex: number, key: string, value: string | null) => {
+                if (isWritable(key.split(PATH_SEPARATOR)[0])) editing.setCellValue(rowIndex, key, value);
+              },
+              onRevert: editing.clearCellValue,
+            })}
+          />
+        ) : (
         <ResultGrid
           columns={columns}
           rows={canEdit ? editing.displayRows : rows}
@@ -396,6 +438,7 @@ export default function EditableQueryResult({
             ),
           })}
         />
+        )}
       </div>
 
       {confirming && (
@@ -433,15 +476,16 @@ export default function EditableQueryResult({
                   Row {index + 1} ·{' '}
                   {editable?.keyColumns.map((column) => `${column} = ${String(rows[index][column])}`).join(', ')}
                 </div>
-                {columns
-                  .filter((column) => editing.isCellChanged(index, column))
-                  .map((column) => (
-                    <div key={column} className="flex gap-2 font-mono text-[11px]">
-                      <span className="text-gray-400">{column}:</span>
-                      <span className="truncate text-gray-500 line-through">{display(rows[index][column])}</span>
-                      <span className="truncate text-amber-300">{display(editing.displayRows[index][column])}</span>
+                {Object.keys(editing.pendingEdits[index] ?? {}).map((key) => {
+                  const path = key.split(PATH_SEPARATOR);
+                  return (
+                    <div key={key} className="flex gap-2 font-mono text-[11px]">
+                      <span className="text-gray-400">{path.join('.')}:</span>
+                      <span className="truncate text-gray-500 line-through">{display(valueAt(rows[index], path))}</span>
+                      <span className="truncate text-amber-300">{display(editing.pendingEdits[index][key])}</span>
                     </div>
-                  ))}
+                  );
+                })}
               </div>
             ))}
             {editing.editedRows.length > 8 && (

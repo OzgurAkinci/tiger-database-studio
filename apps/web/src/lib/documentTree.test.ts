@@ -1,7 +1,19 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { copyText, documentLabel, PATH_SEPARATOR, shellText, typeLabel, valuePreview, valueType } from './documentTree.ts';
+import {
+  copyText,
+  documentLabel,
+  editText,
+  fieldKey,
+  isEditableField,
+  PATH_SEPARATOR,
+  shellText,
+  typeLabel,
+  valueAt,
+  valuePreview,
+  valueType,
+} from './documentTree.ts';
 
 const row = {
   _id: '65a1b2c3d4e5f6a7b8c9d0e1',
@@ -61,5 +73,38 @@ describe('documentTree', () => {
     assert.equal(copyText(row._id, ['_id'], types), '65a1b2c3d4e5f6a7b8c9d0e1');
     assert.equal(copyText(row.age, ['age'], types), '30');
     assert.equal(copyText(row.tags, ['tags'], types), '[\n  "a",\n  "b"\n]');
+  });
+});
+
+describe('tree editing helpers', () => {
+  const doc = {
+    _id: '65a1b2c3d4e5f6a7b8c9d0e1',
+    address: { city: 'Izmir', zip: null },
+    tags: ['a', { level: 2 }],
+    owner: '65a1b2c3d4e5f6a7b8c9d0e2',
+  };
+  const docTypes = { _id: 'objectId', ['owner']: 'objectId' };
+
+  it('builds field keys and finds nested values', () => {
+    assert.equal(fieldKey(['address']), 'address');
+    assert.equal(fieldKey(['address', 'city']), `address${PATH_SEPARATOR}city`);
+    assert.equal(valueAt(doc, ['tags', '1', 'level']), 2);
+    assert.equal(valueAt(doc, ['address', 'city', 'x']), undefined);
+  });
+
+  it('edits scalars as plain text and documents in mongosh syntax', () => {
+    assert.equal(editText('Izmir', ['address', 'city'], docTypes), 'Izmir');
+    assert.equal(editText(null, ['address', 'zip'], docTypes), '');
+    assert.equal(editText(2, ['tags', '1', 'level'], docTypes), '2');
+    assert.equal(
+      editText({ ref: doc.owner }, ['x'], { [`x${PATH_SEPARATOR}ref`]: 'objectId' }),
+      '{\n  ref: ObjectId("65a1b2c3d4e5f6a7b8c9d0e2")\n}',
+    );
+  });
+
+  it('does not offer _id or opaque BSON types for editing', () => {
+    assert.equal(isEditableField(['_id'], 'objectId'), false);
+    assert.equal(isEditableField(['address', 'city'], 'string'), true);
+    assert.equal(isEditableField(['blob'], 'binData'), false);
   });
 });

@@ -568,7 +568,8 @@ export default function QueryTabView({
                     ))}
                   </div>
                 )}
-                {documentTree && (
+                {/* A single result is shown as a tree by the editable pane below (edited in place). */}
+                {documentTree && resultSets && (
                   <div className="min-h-0 flex-1">
                     <DocumentTree
                       key={activeSet ?? 'single'}
@@ -578,7 +579,7 @@ export default function QueryTabView({
                   </div>
                 )}
                 {/* Kept mounted in tree view so pending edits survive the switch. */}
-                <div className={`min-h-0 flex-1 ${documentTree ? 'hidden' : ''}`}>
+                <div className={`min-h-0 flex-1 ${documentTree && resultSets ? 'hidden' : ''}`}>
                   {resultSets ? (
                     <ResultGridPane
                       key={activeSet ?? 'single'}
@@ -609,6 +610,8 @@ export default function QueryTabView({
                       searchTarget={searchSlot}
                       onRowsChange={(rows) => result && onChange({ result: { ...result, rows } })}
                       onOpenRelated={onOpenRelated}
+                      treeView={documentTree}
+                      valueTypes={shown.valueTypes ?? null}
                     />
                   )}
                 </div>

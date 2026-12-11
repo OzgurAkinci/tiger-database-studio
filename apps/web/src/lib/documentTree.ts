@@ -131,3 +131,36 @@ export function documentLabel(row: Record<string, unknown>, types: ValueTypes): 
   const id = row._id;
   return valuePreview(id, valueType(id, ['_id'], types), 80);
 }
+
+/** Types whose values can be typed in the tree editor (the service converts the text back). */
+const EDITABLE_TYPES = new Set([
+  'string', 'int', 'double', 'long', 'decimal', 'bool', 'date', 'objectId', 'uuid', 'null', 'object', 'array',
+]);
+
+/** Whether the field at `path` can be edited in the tree (not `_id`, not an opaque BSON type). */
+export const isEditableField = (path: string[], type: string) =>
+  path.length > 0 && path[0] !== '_id' && EDITABLE_TYPES.has(type);
+
+/**
+ * Text shown in the tree editor: scalars as plain text (as in the table),
+ * documents and arrays in mongosh syntax so their BSON types survive the edit.
+ */
+export function editText(value: unknown, path: string[], types: ValueTypes): string {
+  const type = valueType(value, path, types);
+  if (isContainer(type, value)) return shellText(value, path, types);
+  if (value === null || value === undefined) return '';
+  return typeof value === 'string' ? value : String(value);
+}
+
+/** Key of a field in pending changes: the top-level name, or the path joined with PATH_SEPARATOR. */
+export const fieldKey = (path: string[]) => path.join(PATH_SEPARATOR);
+
+/** Value at a path of a document; undefined if missing. */
+export function valueAt(row: unknown, path: string[]): unknown {
+  let current = row;
+  for (const segment of path) {
+    if (current === null || typeof current !== 'object') return undefined;
+    current = (current as Record<string, unknown>)[segment];
+  }
+  return current;
+}

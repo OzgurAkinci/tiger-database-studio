@@ -2,7 +2,7 @@ import { Decimal128, Double, Int32, Long, ObjectId, UUID, type Document } from '
 import type { TableFilter } from '@tukaka/contracts';
 
 import { parseMongoValue } from './mongo-shell';
-import { bsonTypeName } from './mongo-values';
+import { bsonTypeName, PATH_SEPARATOR } from './mongo-values';
 
 /**
  * Data Viewer support for MongoDB: the grid shows plain values (ObjectId as hex,
@@ -114,6 +114,44 @@ export function fromCellValue(value: unknown, types: string[], field: string): u
   throw new MongoValueError(
     `${field} expects ${types.map((type) => TYPE_LABELS[type] ?? type).join(' or ')}; got "${value.length > 40 ? `${value.slice(0, 40)}…` : value}".`,
   );
+}
+
+/**
+ * Path of a changed field. The tree view sends a nested field as its path
+ * segments joined with PATH_SEPARATOR (`address␟city`, `tags␟0`); the table
+ * sends a top-level field name. Segments become a dotted $set path, so they
+ * cannot contain "." or start with "$".
+ */
+export function changedFieldPath(field: string): string[] {
+  const path = field.split(PATH_SEPARATOR);
+  for (const segment of path) {
+    if (path.length > 1 && (segment === '' || segment.includes('.') || segment.startsWith('$'))) {
+      throw new MongoValueError(
+        `The field "${path.join('.')}" cannot be changed here because a name in its path contains "." or starts with "$". Use an update command instead.`,
+      );
+    }
+  }
+  return path;
+}
+
+/** Value at a path of a document (array elements by index); undefined if missing. */
+export function valueAtPath(document: unknown, path: string[]): unknown {
+  let current: unknown = document;
+  for (const segment of path) {
+    if (current === null || typeof current !== 'object') return undefined;
+    current = (current as Record<string, unknown>)[segment];
+  }
+  return current;
+}
+
+/** Rejects $set paths where one contains another (MongoDB refuses them as a conflict). */
+export function assertNoPathConflicts(paths: string[]): void {
+  for (const a of paths) {
+    const b = paths.find((other) => other !== a && other.startsWith(`${a}.`));
+    if (b) {
+      throw new MongoValueError(`"${a}" and "${b}" were both changed in one document. Save one of the changes first.`);
+    }
+  }
 }
 
 /**

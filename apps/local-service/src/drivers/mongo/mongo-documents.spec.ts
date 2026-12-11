@@ -1,13 +1,16 @@
 import { Decimal128, Double, Int32, Long, ObjectId, UUID } from 'mongodb';
 
 import {
+  assertNoPathConflicts,
   buildMongoFilter,
+  changedFieldPath,
   columnTypes,
   fromCellValue,
   idCandidates,
   MongoValueError,
   shellCollection,
   toShell,
+  valueAtPath,
 } from './mongo-documents';
 
 const HEX = '65a1b2c3d4e5f6a7b8c9d0e1';
@@ -118,5 +121,27 @@ describe('columnTypes', () => {
   it('splits inferred types and drops null', () => {
     expect(columnTypes('int | string | null')).toEqual(['int', 'string']);
     expect(columnTypes(undefined)).toEqual([]);
+  });
+});
+
+describe('nested field changes (tree view)', () => {
+  it('reads the path of a changed field and the value at it', () => {
+    expect(changedFieldPath('name')).toEqual(['name']);
+    expect(changedFieldPath('addresscity')).toEqual(['address', 'city']);
+
+    const document = { address: { city: 'Izmir' }, tags: ['a', { level: new Int32(2) }] };
+    expect(valueAtPath(document, ['address', 'city'])).toBe('Izmir');
+    expect(valueAtPath(document, ['tags', '1', 'level'])).toEqual(new Int32(2));
+    expect(valueAtPath(document, ['address', 'zip', 'code'])).toBeUndefined();
+  });
+
+  it('rejects paths that cannot be written as a dotted $set path', () => {
+    expect(() => changedFieldPath('metaa.b')).toThrow(MongoValueError);
+    expect(() => changedFieldPath('meta$x')).toThrow(MongoValueError);
+  });
+
+  it('rejects a field changed together with its parent', () => {
+    expect(() => assertNoPathConflicts(['address', 'address.city'])).toThrow(/address\.city/);
+    expect(() => assertNoPathConflicts(['address.city', 'addressLine'])).not.toThrow();
   });
 });

@@ -8,7 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "test": "node --test src/lib/settings.test.ts src/lib/cellValue.test.ts src/lib/queryParameters.test.ts src/lib/resultFormats.test.ts src/lib/sqlSafety.test.ts src/lib/schemaDiff.test.ts src/lib/sqlFile.test.ts src/lib/sqlStatements.test.ts src/lib/scriptRun.test.ts src/lib/memoryUsage.test.ts src/lib/activity.test.ts src/lib/foreignKeys.test.ts src/lib/treeFilter.test.ts src/lib/importExport.test.ts src/lib/dateFormat.test.ts src/lib/resultEditing.test.ts src/lib/sql-completion/analyzer.test.ts src/lib/sql-completion/source.test.ts src/lib/mongo.test.ts src/lib/mongoCompletion.test.ts src/lib/mongoFormat.test.ts src/lib/documentTree.test.ts"
+    "test": "node --test src/lib/settings.test.ts src/lib/cellValue.test.ts src/lib/queryParameters.test.ts src/lib/resultFormats.test.ts src/lib/sqlSafety.test.ts src/lib/schemaDiff.test.ts src/lib/sqlFile.test.ts src/lib/sqlStatements.test.ts src/lib/scriptRun.test.ts src/lib/memoryUsage.test.ts src/lib/activity.test.ts src/lib/foreignKeys.test.ts src/lib/treeFilter.test.ts src/lib/importExport.test.ts src/lib/dateFormat.test.ts src/lib/resultEditing.test.ts src/lib/sql-completion/analyzer.test.ts src/lib/sql-completion/source.test.ts src/lib/mongo.test.ts src/lib/mongoCompletion.test.ts src/lib/mongoFormat.test.ts src/lib/documentTree.test.ts src/lib/databases.test.ts"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",
@@ -19,6 +19,7 @@
     "@codemirror/state": "^6.7.6",
     "@codemirror/theme-one-dark": "^6.1.3",
     "@codemirror/view": "^6.43.15",
+    "@lezer/highlight": "^1.2.5",
     "@tukaka/contracts": "workspace:*",
     "codemirror": "^6.0.2",
     "react": "^19.3.1",

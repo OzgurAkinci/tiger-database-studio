@@ -2,12 +2,24 @@ import { useCallback, useState } from 'react';
 import type { RowChange } from '@tukaka/contracts';
 
 import type { RowState } from '../components/ResultGrid';
+import { PATH_SEPARATOR } from '../lib/documentTree';
 
 /** Converts a cell value to the text shown in the edit box. */
 export function toEditableText(value: unknown): string {
   if (value === null || value === undefined) return '';
   if (typeof value === 'object') return JSON.stringify(value);
   return String(value);
+}
+
+/** Original value of a column; a nested path key (`address␟city`) is followed into the row. */
+function originalValue(row: Record<string, unknown> | undefined, column: string): unknown {
+  if (!column.includes(PATH_SEPARATOR)) return row?.[column];
+  let current: unknown = row;
+  for (const segment of column.split(PATH_SEPARATOR)) {
+    if (current === null || typeof current !== 'object') return undefined;
+    current = (current as Record<string, unknown>)[segment];
+  }
+  return current;
 }
 
 function sameValue(original: unknown, next: unknown): boolean {
@@ -134,7 +146,7 @@ export function useRowEditing({
     } else {
       const rowEdits = { ...(current.edits[rowIndex] ?? {}) };
 
-      if (sameValue(rows[rowIndex]?.[column], value)) {
+      if (sameValue(originalValue(rows[rowIndex], column), value)) {
         delete rowEdits[column];
       } else {
         rowEdits[column] = value;
@@ -171,6 +183,18 @@ export function useRowEditing({
     if (!canEditCell(rowIndex)) return;
     update((current) => withValue(current, rowIndex, column, value));
   };
+
+  /** Removes the pending change of one cell of an existing row. */
+  const clearCellValue = (rowIndex: number, column: string) =>
+    update((current) => {
+      if (!(column in (current.edits[rowIndex] ?? {}))) return current;
+      const rowEdits = { ...current.edits[rowIndex] };
+      delete rowEdits[column];
+      const edits = { ...current.edits };
+      if (Object.keys(rowEdits).length > 0) edits[rowIndex] = rowEdits;
+      else delete edits[rowIndex];
+      return { ...current, edits };
+    });
 
   /** Reverts the pending edits of an existing row. */
   const revertRow = (rowIndex: number) =>
@@ -260,6 +284,9 @@ export function useRowEditing({
     cancelEdit,
     commitEdit,
     setCellValue,
+    clearCellValue,
+    /** Pending values of existing rows: row index → column (or nested path key) → value. */
+    pendingEdits: pending.edits,
     revertRow,
     canEditCell,
     toggleSelect,

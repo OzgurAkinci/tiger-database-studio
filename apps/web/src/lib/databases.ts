@@ -237,3 +237,26 @@ export function qualifiedName(
 ): string {
   return `${quoteIdentifier(type, schema)}.${quoteIdentifier(type, table)}`;
 }
+
+/**
+ * `SELECT *` of the first rows of a table in the database's own syntax:
+ * TOP for SQL Server, FETCH FIRST for Oracle (12c+) and Db2, LIMIT elsewhere.
+ */
+export function selectFirstRows(
+  type: DatabaseType | undefined,
+  schema: string,
+  table: string,
+  limit = 100,
+): string {
+  const name = qualifiedName(type, schema, table);
+  switch (type) {
+    case 'mssql':
+      return `SELECT TOP ${limit} *\nFROM ${name};`;
+    case 'oracle':
+    case 'db2i':
+    case 'db2':
+      return `SELECT *\nFROM ${name}\nFETCH FIRST ${limit} ROWS ONLY;`;
+    default:
+      return `SELECT *\nFROM ${name}\nLIMIT ${limit};`;
+  }
+}

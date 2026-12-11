@@ -10,7 +10,7 @@ import type {
 import { errorMessage } from '../api/client';
 import { connectionsApi } from '../api/connections';
 import type { TableTab } from '../hooks/useWorkspaceTabs';
-import { databases, isMongo, qualifiedName } from '../lib/databases';
+import { databases, isMongo, selectFirstRows } from '../lib/databases';
 import { mongoFindCommand } from '../lib/mongo';
 import { useAppSettings } from '../hooks/useSettings';
 import { dropColumnSql } from '../lib/ddl';
@@ -136,7 +136,7 @@ export default function TableTabView({
     onQueryTable(
       mongo
         ? mongoFindCommand(tab.table)
-        : `SELECT *\nFROM ${qualifiedName(type, tab.schema, tab.table)}\nLIMIT 100;`,
+        : selectFirstRows(type, tab.schema, tab.table),
     );
   };
 

@@ -39,8 +39,11 @@ import { explainableCommand, explainToNodes } from './mongo-explain';
 import { commandName, type MongoCommand, parseMongoCommands } from './mongo-shell';
 import {
   buildMongoFilter,
+  assertNoPathConflicts,
+  changedFieldPath,
   columnTypes,
   fromCellValue,
+  valueAtPath,
   idCandidates,
   MongoValueError,
   shellCollection,
@@ -622,16 +625,21 @@ export class MongoDbDriver implements DatabaseDriver {
 
       const set: Document = {};
       for (const [field, value] of Object.entries(change.values)) {
-        if (field === '_id') {
-          if (JSON.stringify(toPlain(original._id)) === JSON.stringify(value)) continue;
+        // A nested field (tree view) arrives as its path; it is set with a dotted path.
+        const path = changedFieldPath(field);
+        if (path[0] === '_id') {
+          if (path.length === 1 && JSON.stringify(toPlain(original._id)) === JSON.stringify(value)) continue;
           throw new MongoValueError('The _id field cannot be changed. Insert a new document instead.');
         }
+        const name = path.join('.');
         // The value keeps the type the field has in this document.
-        const current = original[field] as unknown;
-        const types = current === undefined || current === null ? typesOf(field) : [bsonTypeName(current)];
-        set[field] = fromCellValue(value, types, field);
+        const current = valueAtPath(original, path);
+        const types =
+          current === undefined || current === null ? (path.length === 1 ? typesOf(field) : []) : [bsonTypeName(current)];
+        set[name] = fromCellValue(value, types, name);
       }
       if (Object.keys(set).length === 0) continue;
+      assertNoPathConflicts(Object.keys(set));
 
       planned.push({
         statement: `${target}.updateOne(${toShell(filter)}, ${toShell({ $set: set })})`,
