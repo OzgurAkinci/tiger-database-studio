@@ -19,31 +19,13 @@ const { pathToFileURL } = require('url');
 
 app.setName('Tiger Database Studio');
 
-/** Name of the app before it became Tiger Database Studio; its data is moved once. */
-const LEGACY_NAME = 'TUKAKA Database Studio';
-
-/**
- * Moves a data folder of the old app name to the new one, once. If it cannot be
- * moved (e.g. an old version still runs), the old folder keeps being used.
- */
-function migrateLegacyFolder(legacy, current) {
-  if (fs.existsSync(current) || !fs.existsSync(legacy)) return current;
-  try {
-    fs.renameSync(legacy, current);
-    return current;
-  } catch (error) {
-    console.warn(`Could not move ${legacy} to ${current}: ${error.message}`);
-    return legacy;
-  }
-}
-
 // Windows portable build (single exe): data is kept in a folder next to the exe
 // so it travels with the application (e.g. on a USB drive).
 // PORTABLE_EXECUTABLE_DIR is set by electron-builder's portable launcher.
 if (process.env.PORTABLE_EXECUTABLE_DIR && !process.env.TIGER_USER_DATA_DIR) {
-  process.env.TIGER_USER_DATA_DIR = migrateLegacyFolder(
-    path.join(process.env.PORTABLE_EXECUTABLE_DIR, `${LEGACY_NAME} Data`),
-    path.join(process.env.PORTABLE_EXECUTABLE_DIR, 'Tiger Database Studio Data'),
+  process.env.TIGER_USER_DATA_DIR = path.join(
+    process.env.PORTABLE_EXECUTABLE_DIR,
+    'Tiger Database Studio Data',
   );
 }
 
@@ -53,17 +35,6 @@ if (process.env.TIGER_USER_DATA_DIR) {
   const dataDir = path.resolve(process.env.TIGER_USER_DATA_DIR);
   app.setPath('userData', dataDir);
   process.env.TIGER_DATA_DIR ??= dataDir;
-} else {
-  // The Chromium profile (settings, open tabs) and, on Windows and macOS, the
-  // service's studio.sqlite live in this folder.
-  const dataDir = migrateLegacyFolder(
-    path.join(app.getPath('appData'), LEGACY_NAME),
-    app.getPath('userData'),
-  );
-  if (dataDir !== app.getPath('userData')) {
-    app.setPath('userData', dataDir);
-    process.env.TIGER_DATA_DIR ??= dataDir;
-  }
 }
 
 /**
@@ -83,9 +54,7 @@ const DEV_WEB_URL = 'http://127.0.0.1:5173';
 
 /** In production the UI is loaded from this custom protocol (instead of file://). */
 const APP_SCHEME = 'app';
-// Kept from the app's former name: localStorage (settings, open tabs) belongs
-// to this origin, so changing it would reset them.
-const APP_HOST = 'tukaka';
+const APP_HOST = 'tiger-database-studio';
 const APP_ORIGIN = `${APP_SCHEME}://${APP_HOST}`;
 
 const SERVICE_START_TIMEOUT_MS = 60_000;
@@ -408,7 +377,7 @@ const CONTENT_SECURITY_POLICY = [
 ].join('; ');
 
 /**
- * Serves `app://tukaka/...` requests from the `renderer/` folder. Paths outside
+ * Serves `app://tiger-database-studio/...` requests from the `renderer/` folder. Paths outside
  * the folder are rejected; unknown paths fall back to index.html.
  */
 function registerAppProtocol() {

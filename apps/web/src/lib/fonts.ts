@@ -125,8 +125,7 @@ export interface CustomFontFile {
 export const FONT_EXTENSIONS = ['.ttf', '.otf', '.woff', '.woff2'];
 export const MAX_FONT_BYTES = 20 * 1024 * 1024;
 
-// Kept from the app's former name, so fonts added earlier stay available.
-const DB_NAME = 'tukaka-fonts';
+const DB_NAME = 'tiger-fonts';
 const STORE = 'files';
 const LIST_KEY = 'tiger.customFonts';
 

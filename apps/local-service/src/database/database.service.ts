@@ -15,24 +15,6 @@ import * as path from 'node:path';
 
 import { migrations } from './migrations';
 
-/** Data folder names used before the app became Tiger Database Studio. */
-const LEGACY_NAME = 'TUKAKA Database Studio';
-const LEGACY_SLUG = 'tukaka-database-studio';
-
-/**
- * Moves the data folder of the old app name to the new one, once. If it cannot
- * be moved (e.g. an old version still runs), the old folder keeps being used.
- */
-export function migrateLegacyDirectory(legacy: string, current: string): string {
-  if (fs.existsSync(current) || !fs.existsSync(legacy)) return current;
-  try {
-    fs.renameSync(legacy, current);
-    return current;
-  } catch {
-    return legacy;
-  }
-}
-
 @Injectable()
 export class DatabaseService
   implements OnModuleInit, OnModuleDestroy
@@ -85,29 +67,20 @@ export class DatabaseService
     const homeDirectory = os.homedir();
 
     switch (process.platform) {
-      case 'darwin': {
-        const parent = path.join(homeDirectory, 'Library', 'Application Support');
-        return migrateLegacyDirectory(
-          path.join(parent, LEGACY_NAME),
-          path.join(parent, 'Tiger Database Studio'),
-        );
-      }
+      case 'darwin':
+        return path.join(homeDirectory, 'Library', 'Application Support', 'Tiger Database Studio');
 
-      case 'win32': {
-        const parent = process.env.APPDATA || path.join(homeDirectory, 'AppData', 'Roaming');
-        return migrateLegacyDirectory(
-          path.join(parent, LEGACY_NAME),
-          path.join(parent, 'Tiger Database Studio'),
+      case 'win32':
+        return path.join(
+          process.env.APPDATA || path.join(homeDirectory, 'AppData', 'Roaming'),
+          'Tiger Database Studio',
         );
-      }
 
-      default: {
-        const parent = process.env.XDG_DATA_HOME || path.join(homeDirectory, '.local', 'share');
-        return migrateLegacyDirectory(
-          path.join(parent, LEGACY_SLUG),
-          path.join(parent, 'tiger-database-studio'),
+      default:
+        return path.join(
+          process.env.XDG_DATA_HOME || path.join(homeDirectory, '.local', 'share'),
+          'tiger-database-studio',
         );
-      }
     }
   }
 

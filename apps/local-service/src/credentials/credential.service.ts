@@ -14,15 +14,19 @@ export class CredentialService {
 
   private readonly serviceName = 'tiger-database-studio';
 
-  /** Credential store name used before the app became Tiger Database Studio. */
-  private readonly legacyServiceName = 'tukaka-database-studio';
-
-  private getEntry(connectionId: string, kind: SecretKind, serviceName = this.serviceName): Entry {
-    // The database password's account name stays the same for backward compatibility.
+  private getEntry(connectionId: string, kind: SecretKind): Entry {
     const account =
       kind === 'password' ? `connection-${connectionId}` : `connection-${connectionId}-ssh`;
 
-    return new Entry(serviceName, account);
+    // On Windows the target is the name shown in Credential Manager; without it
+    // the entry would be listed as "connection-<id>.tiger-database-studio".
+    // Other platforms use the target to pick a keychain/collection, so it is
+    // left at its default there.
+    if (process.platform === 'win32') {
+      return Entry.withTarget(`${this.serviceName}:${account}`, this.serviceName, account);
+    }
+
+    return new Entry(this.serviceName, account);
   }
 
   private save(connectionId: string, kind: SecretKind, secret: string): void {
@@ -35,27 +39,7 @@ export class CredentialService {
   }
 
   private get(connectionId: string, kind: SecretKind): string | null {
-    const secret = this.getEntry(connectionId, kind).getPassword();
-    if (secret !== null) return secret;
-    return this.migrateLegacy(connectionId, kind);
-  }
-
-  /** Moves a secret saved under the old app name to the current one. */
-  private migrateLegacy(connectionId: string, kind: SecretKind): string | null {
-    let secret: string | null;
-    try {
-      secret = this.getEntry(connectionId, kind, this.legacyServiceName).getPassword();
-    } catch {
-      return null;
-    }
-    if (!secret) return null;
-    try {
-      this.getEntry(connectionId, kind).setPassword(secret);
-      this.getEntry(connectionId, kind, this.legacyServiceName).deletePassword();
-    } catch (error) {
-      this.logger.warn(`Credential (${kind}) of connection ${connectionId} could not be moved: ${String(error)}`);
-    }
-    return secret;
+    return this.getEntry(connectionId, kind).getPassword();
   }
 
   private delete(connectionId: string, kind: SecretKind): void {
@@ -64,11 +48,6 @@ export class CredentialService {
       this.logger.log(`Credential (${kind}) deleted for connection ${connectionId}.`);
     } catch {
       this.logger.debug(`No ${kind} credential found for connection ${connectionId}.`);
-    }
-    try {
-      this.getEntry(connectionId, kind, this.legacyServiceName).deletePassword();
-    } catch {
-      // Nothing saved under the old app name.
     }
   }
 
