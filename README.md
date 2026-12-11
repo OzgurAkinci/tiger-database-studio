@@ -109,7 +109,7 @@ pnpm package:desktop:dir  # unpacked app, for quick testing
 
 Output goes to `apps/desktop/release/`. The version comes from the root `package.json`. Additional options for `apps/desktop/scripts/package.mjs` are `--mac`, `--win`, `--linux`, `--x64`, `--arm64`, `--dir`, `--skip-build`, `--clean`, `--offline` and `--no-jre`.
 
-Run `node apps/desktop/scripts/build-icons.mjs` to regenerate the app icons from `apps/desktop/build-resources/icon.svg`.
+The app icon is a database cylinder whose rings are tiger stripes. Its artwork is defined in `apps/desktop/scripts/icon-artwork.mjs`; run `node apps/desktop/scripts/build-icons.mjs` (Chrome or Edge required, any OS) to regenerate the SVG, PNG, ICNS and ICO icons and the UI favicon.
 
 The Windows portable build keeps its data in a `Tiger Database Studio Data` folder next to the executable. Passwords remain in the Windows Credential Manager of each machine, so they must be entered again on another computer.
 
