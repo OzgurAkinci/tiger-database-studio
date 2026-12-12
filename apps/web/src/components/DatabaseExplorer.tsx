@@ -45,7 +45,9 @@ import { connectionSafety } from '../lib/environments';
 import { CONNECTION_DRAG_TYPE } from '../lib/dragTypes';
 import type { MenuEntry } from '../lib/menu';
 import { nameMatcher } from '../lib/treeFilter';
+import { rebuildIndexSql, supportsIndexDdl, supportsSequenceDdl } from '../lib/objectDdl';
 import ContextMenu from './ContextMenu';
+import type { ObjectDdlRequest } from './ObjectDdlDialog';
 
 export interface ActiveTableRef {
   connectionId: string;
@@ -88,6 +90,8 @@ export interface DatabaseExplorerProps {
   onOpenRoutine: (connectionId: string, schema: string, routine: DatabaseRoutine) => void;
   /** Opens the definition of a sequence, trigger or synonym. */
   onOpenObject?: (connectionId: string, schema: string, object: DatabaseSchemaObject) => void;
+  /** Create / drop / rebuild / restart dialogs for indexes and sequences. */
+  onObjectAction?: (request: ObjectDdlRequest) => void;
   /** For "Move to Collection" in the context menu. */
   collections?: ConnectionCollection[];
   onMoveConnection?: (connectionId: string, collectionId: string | null) => void;
@@ -167,6 +171,7 @@ export default function DatabaseExplorer({
   onCreateTable,
   onOpenRoutine,
   onOpenObject,
+  onObjectAction,
   collections = [],
   onMoveConnection,
   onNewCollectionFor,
@@ -269,6 +274,52 @@ export default function DatabaseExplorer({
     ];
   };
 
+  /** Create entries for the Indexes / Sequences folders. */
+  const folderActions = (
+    connection: ConnectionProfile,
+    schema: string,
+    folder: SchemaFolder,
+  ): Array<{ label: string; onSelect: () => void }> => {
+    if (!onObjectAction) return [];
+    if (folder === 'indexes' && supportsIndexDdl(connection.type)) {
+      return [{ label: 'Create Index…', onSelect: () => onObjectAction({ kind: 'create-index', connectionId: connection.id, schema }) }];
+    }
+    if (folder === 'sequences' && supportsSequenceDdl(connection.type)) {
+      return [{ label: 'Create Sequence…', onSelect: () => onObjectAction({ kind: 'create-sequence', connectionId: connection.id, schema }) }];
+    }
+    return [];
+  };
+
+  /** Maintenance entries for an index or sequence. */
+  const objectActions = (connection: ConnectionProfile, schema: string, object: DatabaseSchemaObject): MenuEntry[] => {
+    if (!onObjectAction) return [];
+    const base = { connectionId: connection.id, schema, object };
+    if (object.type === 'index' && supportsIndexDdl(connection.type)) {
+      const canRebuild = rebuildIndexSql(connection.type, { schema, name: object.name, table: object.table }) !== null;
+      return [
+        { separator: true },
+        {
+          label: 'Create Index…',
+          onSelect: () => onObjectAction({ kind: 'create-index', connectionId: connection.id, schema, table: object.table }),
+        },
+        ...(canRebuild ? [{ label: 'Rebuild Index…', onSelect: () => onObjectAction({ ...base, kind: 'rebuild-index' }) }] : []),
+        { label: 'Drop Index…', onSelect: () => onObjectAction({ ...base, kind: 'drop-index' }) },
+      ];
+    }
+    if (object.type === 'sequence' && supportsSequenceDdl(connection.type)) {
+      return [
+        { separator: true },
+        {
+          label: 'Create Sequence…',
+          onSelect: () => onObjectAction({ kind: 'create-sequence', connectionId: connection.id, schema }),
+        },
+        { label: 'Restart Sequence…', onSelect: () => onObjectAction({ ...base, kind: 'restart-sequence' }) },
+        { label: 'Drop Sequence…', onSelect: () => onObjectAction({ ...base, kind: 'drop-sequence' }) },
+      ];
+    }
+    return [];
+  };
+
   const tableMenu = (
     connection: ConnectionProfile,
     schema: string,
@@ -296,6 +347,16 @@ export default function DatabaseExplorer({
         : []),
       { label: 'Show Structure', onSelect: () => open('structure') },
       { label: 'Show DDL', onSelect: () => open('ddl') },
+      ...(onObjectAction && table.type === 'table' && supportsIndexDdl(connection.type)
+        ? ([
+            { separator: true },
+            {
+              label: 'Create Index…',
+              onSelect: () =>
+                onObjectAction({ kind: 'create-index', connectionId: connection.id, schema, table: table.name }),
+            },
+          ] satisfies MenuEntry[])
+        : []),
       { separator: true },
       { label: 'Copy DDL', onSelect: () => void copyDdl() },
       {
@@ -708,6 +769,8 @@ export default function DatabaseExplorer({
                                             label: 'Show Definition',
                                             onSelect: () => onOpenObject?.(connection.id, schema.name, object),
                                           },
+                                          ...objectActions(connection, schema.name, object),
+                                          { separator: true },
                                           {
                                             label: 'Copy Name',
                                             onSelect: () =>
@@ -758,11 +821,42 @@ export default function DatabaseExplorer({
                                 const { items, error } = contents[folder];
                                 const folderKey = `${key}::${folder}`;
                                 const open = narrowed || (folder === 'tables') !== toggledFolders.has(folderKey);
+                                const createItems = folderActions(connection, schema.name, folder);
                                 return (
-                                  <div key={folderKey}>
+                                  <div key={folderKey} className="group/folder relative">
+                                    {createItems.length > 0 && (
+                                      <button
+                                        type="button"
+                                        title={createItems[0].label.replace('…', '')}
+                                        onClick={createItems[0].onSelect}
+                                        className="absolute right-6 top-0.5 z-10 p-1 text-gray-500 opacity-0 transition hover:text-emerald-400 focus:opacity-100 group-hover/folder:opacity-100"
+                                      >
+                                        <Plus size={11} />
+                                      </button>
+                                    )}
                                     <button
                                       type="button"
                                       onClick={() => toggleFolder(folderKey)}
+                                      onContextMenu={(event) => {
+                                        event.preventDefault();
+                                        setMenu({
+                                          x: event.clientX,
+                                          y: event.clientY,
+                                          items: [
+                                            ...createItems,
+                                            ...(createItems.length ? [{ separator: true } satisfies MenuEntry] : []),
+                                            {
+                                              label: 'Refresh',
+                                              onSelect: () =>
+                                                folder === 'tables' || folder === 'views'
+                                                  ? void explorer.loadTables(connection.id, schema.name, true)
+                                                  : folder === 'functions' || folder === 'procedures'
+                                                    ? void explorer.loadRoutines(connection.id, schema.name, true)
+                                                    : void explorer.loadObjects(connection.id, schema.name, true),
+                                            },
+                                          ],
+                                        });
+                                      }}
                                       className="w-full flex items-center gap-1.5 px-2 py-1 rounded text-left text-gray-500 hover:text-gray-200 hover:bg-white/5"
                                     >
                                       {open ? <ChevronDown size={11} /> : <ChevronRight size={11} />}

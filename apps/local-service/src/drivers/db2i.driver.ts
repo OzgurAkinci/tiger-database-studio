@@ -252,7 +252,9 @@ export class Db2iDriver extends BridgeSqlDriver implements DatabaseDriver {
           c.COLUMN_DEFAULT AS "defaultValue",
           c.ORDINAL_POSITION AS "position",
           COALESCE(kx.IS_PK, 0) AS "isPrimaryKey",
-          COALESCE(kx.IS_FK, 0) AS "isForeignKey"
+          COALESCE(kx.IS_FK, 0) AS "isForeignKey",
+          c.LONG_COMMENT AS "longComment",
+          c.COLUMN_TEXT AS "columnText"
         FROM QSYS2.SYSCOLUMNS c
         LEFT JOIN (
           SELECT
@@ -280,6 +282,11 @@ export class Db2iDriver extends BridgeSqlDriver implements DatabaseDriver {
       isPrimaryKey: Number(row.isPrimaryKey) === 1,
       isForeignKey: Number(row.isForeignKey) === 1,
       position: Number(row.position),
+      // COMMENT ON (LONG_COMMENT), else LABEL ON … TEXT IS / the DDS text (COLUMN_TEXT).
+      comment:
+        [row.longComment, row.columnText]
+          .map((text) => (typeof text === 'string' ? text.trim() : ''))
+          .find(Boolean) ?? null,
     }));
   }
 

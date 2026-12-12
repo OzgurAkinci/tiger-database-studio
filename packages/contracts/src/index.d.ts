@@ -348,6 +348,8 @@ export interface TransactionState {
 
 export interface QueryResult {
   columns: string[];
+  /** Data type of each column as reported by the driver (same order as `columns`), when available. */
+  columnTypes?: Array<string | null>;
   rows: Record<string, unknown>[];
   /** Rows returned for reads, rows affected for writes. */
   rowCount: number;
@@ -375,6 +377,8 @@ export interface QueryResult {
 /** Result of a single statement in a script. */
 export interface ResultSet {
   columns: string[];
+  /** Data type of each column as reported by the driver (same order as `columns`), when available. */
+  columnTypes?: Array<string | null>;
   rows: Record<string, unknown>[];
   /** Row count for reads, affected rows for writes. */
   rowCount: number;
@@ -437,6 +441,8 @@ export interface DatabaseColumn {
   isPrimaryKey: boolean;
   isForeignKey: boolean;
   position: number;
+  /** Column comment / description, when the database has one. */
+  comment?: string | null;
 }
 
 export interface SchemasResponse {

@@ -26,6 +26,8 @@ import {
 import { dateFormatter } from '../lib/dateFormat';
 import { formatCellValue } from '../lib/format';
 import type { MenuEntry } from '../lib/menu';
+import { sortRowIndexes } from '../lib/resultSort';
+import type { ColumnInfo } from '../lib/columnInfo';
 import {
   toCsvText,
   toInsertStatements,
@@ -36,6 +38,8 @@ import { matchesShortcut, shortcutFor } from '../lib/shortcuts';
 import ContextMenu from './ContextMenu';
 
 export type RowState = 'new' | 'deleted' | 'selected' | null;
+
+export type { ColumnInfo };
 
 export interface RowPanelControls {
   close: () => void;
@@ -51,8 +55,13 @@ interface ResultGridProps {
   /** First row number (offset + 1 in paged views). */
   startIndex?: number;
   sort?: TableSort | null;
-  /** When set, columns can be sorted by clicking their headers. */
+  /**
+   * When set, sorting is done by the caller (e.g. ORDER BY on the server).
+   * Otherwise clicking a header sorts the loaded rows in place, by value type.
+   */
   onSortChange?: (sort: TableSort | null) => void;
+  /** Type, nullability, comment… per column, shown in the header tooltip. */
+  columnInfo?: Record<string, ColumnInfo>;
   /** Primary key columns, marked with a key icon in the header. */
   primaryKey?: string[];
   /** Content shown below the table inside the scroll area (e.g. "empty table"). */
@@ -217,6 +226,7 @@ export default function ResultGrid({
   startIndex = 1,
   sort,
   onSortChange,
+  columnInfo,
   primaryKey = [],
   children,
   searchable = false,
@@ -263,6 +273,11 @@ export default function ResultGrid({
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [search, setSearch] = useState('');
   const [searchColumn, setSearchColumn] = useState('');
+  /** Sort of the loaded rows (when the caller does not sort). */
+  const [localSort, setLocalSort] = useState<TableSort | null>(null);
+  const [headerMenu, setHeaderMenu] = useState<{ x: number; y: number; column: string } | null>(null);
+  const [headerTip, setHeaderTip] = useState<{ column: string; rect: DOMRect } | null>(null);
+  const tipTimer = useRef<number | undefined>(undefined);
   /** Column widths set by dragging; when empty the table sizes to its content. */
   const [widths, setWidths] = useState<Record<string, number>>({});
   /**
@@ -283,6 +298,7 @@ export default function ResultGrid({
       setAutoWidths({});
       setSearch('');
       setSearchColumn('');
+      setLocalSort(null);
     }
   }
 
@@ -299,12 +315,33 @@ export default function ResultGrid({
     });
     return indexes;
   }, [needle, searchColumn, columns, rows, nullText, display]);
+
+  // --- Sorting ----------------------------------------------------------------
+  const activeSort = onSortChange ? (sort ?? null) : localSort;
+  const sortType = localSort ? columnInfo?.[localSort.column]?.type : undefined;
+  /** Source row indexes in display order (null: all rows, unchanged). */
+  const order = useMemo(() => {
+    if (onSortChange || !localSort || !columns.includes(localSort.column)) return visible;
+    const base = visible ?? rows.map((_, index) => index);
+    return sortRowIndexes(rows, base, localSort.column, localSort.direction, sortType);
+  }, [onSortChange, localSort, sortType, columns, visible, rows]);
+
+  const changeSort = (next: TableSort | null) => {
+    if (onSortChange) {
+      onSortChange(next);
+      return;
+    }
+    setLocalSort(next);
+    setAnchor(null);
+    setFocus(null);
+  };
+
   const viewRows = useMemo(
-    () => (visible ? visible.map((index) => rows[index]) : rows),
-    [visible, rows],
+    () => (order ? order.map((index) => rows[index]) : rows),
+    [order, rows],
   );
   /** Original index of a visible row (for editing callbacks). */
-  const sourceIndex = (index: number) => (visible ? visible[index] : index);
+  const sourceIndex = (index: number) => (order ? order[index] : index);
   const highlightColumn = (column: string) =>
     needle && (!searchColumn || searchColumn === column) ? needle : '';
 
@@ -661,6 +698,57 @@ export default function ResultGrid({
         ? { minWidth: autoWidths[key] }
         : undefined;
 
+  // --- Column headers: tooltip and menu --------------------------------------
+  const hideHeaderTip = () => {
+    window.clearTimeout(tipTimer.current);
+    setHeaderTip(null);
+  };
+  const showHeaderTip = (column: string, element: HTMLElement) => {
+    window.clearTimeout(tipTimer.current);
+    tipTimer.current = window.setTimeout(() => {
+      if (element.isConnected) setHeaderTip({ column, rect: element.getBoundingClientRect() });
+    }, 450);
+  };
+  useEffect(() => () => window.clearTimeout(tipTimer.current), []);
+
+  const selectColumn = (column: string) => {
+    const col = columns.indexOf(column);
+    if (col < 0 || lastRow < 0) return;
+    setAnchor({ row: 0, col });
+    setFocus({ row: lastRow, col });
+  };
+
+  const headerMenuItems = (column: string): MenuEntry[] => {
+    const active = activeSort?.column === column ? activeSort.direction : null;
+    return [
+      {
+        label: 'Sort Ascending',
+        disabled: active === 'asc',
+        onSelect: () => changeSort({ column, direction: 'asc' }),
+      },
+      {
+        label: 'Sort Descending',
+        disabled: active === 'desc',
+        onSelect: () => changeSort({ column, direction: 'desc' }),
+      },
+      { label: 'Clear Sort', disabled: !activeSort, onSelect: () => changeSort(null) },
+      { separator: true },
+      { label: 'Select Column', disabled: lastRow < 0, onSelect: () => selectColumn(column) },
+      { label: 'Copy Column Name', onSelect: () => void navigator.clipboard?.writeText(column) },
+      ...(columnInfo?.[column]?.type
+        ? ([
+            {
+              label: 'Copy Name and Type',
+              onSelect: () => void navigator.clipboard?.writeText(`${column} ${columnInfo[column].type}`),
+            },
+          ] satisfies MenuEntry[])
+        : []),
+      ...(fixedLayout
+        ? ([{ separator: true }, { label: 'Reset Column Widths', onSelect: () => setWidths({}) }] satisfies MenuEntry[])
+        : []),
+    ];
+  };
+
   // --- Context menu ---------------------------------------------------------
   const openMenu = (event: React.MouseEvent, row: number, col: number) => {
     event.preventDefault();
@@ -792,7 +880,10 @@ export default function ResultGrid({
           ref={scrollRef}
           tabIndex={0}
           onKeyDown={handleKeyDown}
-          onScroll={virtual ? updateWindow : undefined}
+          onScroll={() => {
+            if (headerTip) hideHeaderTip();
+            if (virtual) updateWindow();
+          }}
           className="relative min-w-0 flex-1 overflow-auto outline-none"
           aria-label="Result grid"
         >
@@ -816,7 +907,7 @@ export default function ResultGrid({
                 </th>
 
                 {columns.map((column) => {
-                  const active = sort?.column === column;
+                  const active = activeSort?.column === column;
                   const label = (
                     <>
                       {keyColumns.has(column) && (
@@ -831,30 +922,41 @@ export default function ResultGrid({
                       key={column}
                       data-col={column}
                       style={widthStyle(column)}
-                      title={column}
-                      className="relative px-(--app-grid-pad-x) py-0 border-b border-r border-(--c-303541) text-[0.92em] font-semibold text-gray-400 whitespace-nowrap overflow-hidden"
+                      aria-sort={active ? (activeSort?.direction === 'asc' ? 'ascending' : 'descending') : undefined}
+                      onMouseEnter={(event) => showHeaderTip(column, event.currentTarget)}
+                      onMouseLeave={hideHeaderTip}
+                      onContextMenu={(event) => {
+                        event.preventDefault();
+                        hideHeaderTip();
+                        // Keyboard copy (Ctrl+C) works on the column selected from the menu.
+                        scrollRef.current?.focus({ preventScroll: true });
+                        setHeaderMenu({ x: event.clientX, y: event.clientY, column });
+                      }}
+                      className="group/th relative px-(--app-grid-pad-x) py-0 border-b border-r border-(--c-303541) text-[0.92em] font-semibold text-gray-400 whitespace-nowrap overflow-hidden"
                     >
-                      {onSortChange ? (
-                        <button
-                          type="button"
-                          onClick={() => onSortChange(nextSort(sort, column))}
-                          className={`flex w-full min-w-0 items-center gap-1.5 py-(--app-grid-head-pad-y) hover:text-white ${active ? 'text-white' : ''}`}
-                          title="Sort"
-                        >
-                          {label}
-                          {active ? (
-                            sort?.direction === 'asc' ? (
-                              <ArrowUp size={12} className="shrink-0 text-blue-400" />
-                            ) : (
-                              <ArrowDown size={12} className="shrink-0 text-blue-400" />
-                            )
+                      <button
+                        type="button"
+                        onClick={() => {
+                          hideHeaderTip();
+                          changeSort(nextSort(activeSort, column));
+                        }}
+                        aria-label={`Sort by ${column}`}
+                        className={`flex w-full min-w-0 items-center gap-1.5 py-(--app-grid-head-pad-y) hover:text-white ${active ? 'text-white' : ''}`}
+                      >
+                        {label}
+                        {active ? (
+                          activeSort?.direction === 'asc' ? (
+                            <ArrowUp size={12} className="shrink-0 text-blue-400" />
                           ) : (
-                            <ArrowUpDown size={11} className="shrink-0 text-gray-700" />
-                          )}
-                        </button>
-                      ) : (
-                        <span className="flex min-w-0 items-center gap-1.5 py-(--app-grid-head-pad-y)">{label}</span>
-                      )}
+                            <ArrowDown size={12} className="shrink-0 text-blue-400" />
+                          )
+                        ) : (
+                          <ArrowUpDown
+                            size={11}
+                            className="shrink-0 text-gray-700 opacity-0 transition-opacity group-hover/th:opacity-100"
+                          />
+                        )}
+                      </button>
                       <div
                         role="separator"
                         aria-orientation="vertical"
@@ -1015,6 +1117,26 @@ export default function ResultGrid({
       </div>
 
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems()} onClose={() => setMenu(null)} />}
+      {headerMenu && (
+        <ContextMenu
+          x={headerMenu.x}
+          y={headerMenu.y}
+          items={headerMenuItems(headerMenu.column)}
+          onClose={() => setHeaderMenu(null)}
+        />
+      )}
+      {headerTip &&
+        createPortal(
+          <ColumnTooltip
+            column={headerTip.column}
+            rect={headerTip.rect}
+            info={columnInfo?.[headerTip.column]}
+            primaryKey={keyColumns.has(headerTip.column)}
+            sort={activeSort?.column === headerTip.column ? activeSort.direction : null}
+            serverSort={Boolean(onSortChange)}
+          />,
+          document.body,
+        )}
 
       {(stats || detailOpen || panelOpen || copied) && (
         <div className="flex h-7 shrink-0 items-center gap-4 border-t border-(--c-292d36) bg-(--c-14171d) px-3 text-[11px] text-gray-500 tabular-nums">
@@ -1129,6 +1251,74 @@ const COPY_LABELS: Record<CopyFormat, string> = {
 function formatShortcutLabel(shortcut: string): string {
   if (!shortcut) return 'no shortcut';
   return isMac ? shortcut.replace('Ctrl+', '⌘').replace('Shift+', '⇧').replace('Alt+', '⌥') : shortcut;
+}
+
+/** Header tooltip: column name, type, nullability, default, keys and comment. */
+function ColumnTooltip({
+  column,
+  rect,
+  info,
+  primaryKey,
+  sort,
+  serverSort,
+}: {
+  column: string;
+  rect: DOMRect;
+  info: ColumnInfo | undefined;
+  primaryKey: boolean;
+  sort: 'asc' | 'desc' | null;
+  serverSort: boolean;
+}) {
+  const width = 300;
+  const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
+  const top = rect.bottom + 4;
+  const isKey = primaryKey || info?.primaryKey;
+  const badges = [
+    isKey && { text: 'PK', className: 'bg-amber-500/15 text-amber-300' },
+    info?.foreignKey && { text: 'FK', className: 'bg-sky-500/15 text-sky-300' },
+    info?.nullable === false && { text: 'NOT NULL', className: 'bg-(--c-292e39) text-gray-300' },
+    info?.nullable === true && { text: 'NULL', className: 'bg-(--c-292e39) text-gray-500' },
+  ].filter(Boolean) as Array<{ text: string; className: string }>;
+
+  return (
+    <div
+      role="tooltip"
+      style={{ left, top, maxWidth: width }}
+      className="pointer-events-none fixed z-[1000] min-w-40 rounded-md border border-(--c-343a46) bg-(--c-1c2029) px-3 py-2 text-[11px] text-gray-300 shadow-xl"
+    >
+      <div className="flex items-center gap-1.5">
+        {isKey && <Key size={10} className="shrink-0 text-amber-400" />}
+        <span className="break-all font-semibold text-(--c-e5e7eb)">{column}</span>
+      </div>
+      {info?.table && <div className="mt-0.5 break-all text-[10px] text-gray-500">{info.table}</div>}
+      {(info?.type || badges.length > 0) && (
+        <div className="mt-1.5 flex flex-wrap items-center gap-1">
+          {info?.type && (
+            <span className="rounded bg-blue-500/10 px-1.5 py-0.5 font-mono text-[10px] text-blue-300">{info.type}</span>
+          )}
+          {badges.map((badge) => (
+            <span key={badge.text} className={`rounded px-1.5 py-0.5 text-[9px] font-semibold ${badge.className}`}>
+              {badge.text}
+            </span>
+          ))}
+        </div>
+      )}
+      {info?.defaultValue && (
+        <div className="mt-1.5 break-all">
+          <span className="text-gray-500">Default:</span> <span className="font-mono">{info.defaultValue}</span>
+        </div>
+      )}
+      {info?.comment && (
+        <div className="mt-1.5 whitespace-pre-wrap break-words border-t border-(--c-292d36) pt-1.5 text-gray-300">
+          {info.comment}
+        </div>
+      )}
+      <div className="mt-1.5 text-[10px] text-gray-600">
+        {sort ? `Sorted ${sort === 'asc' ? 'ascending' : 'descending'} · ` : ''}
+        Click to sort{serverSort ? '' : ' loaded rows'} · right-click for options
+      </div>
+    </div>
+  );
 }
 
 function Stat({ label, value }: { label: string; value: string }) {

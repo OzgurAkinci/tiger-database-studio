@@ -167,7 +167,8 @@ describe('SqliteDriver', () => {
     );
 
     expect(result.resultSets).toEqual([
-      { columns: ['id'], rows: [{ id: 1 }], rowCount: 1, truncated: true },
+      // Declared column types come along; an expression (`1 AS one`) has none.
+      { columns: ['id'], columnTypes: ['INTEGER'], rows: [{ id: 1 }], rowCount: 1, truncated: true },
       { columns: [], rows: [], rowCount: 3, truncated: false },
       { columns: ['one'], rows: [{ one: 1 }], rowCount: 1, truncated: false },
     ]);

@@ -165,7 +165,8 @@ export class Db2Driver extends BridgeSqlDriver implements DatabaseDriver {
           c.DEFAULT AS "defaultValue",
           c.COLNO AS "position",
           CASE WHEN c.KEYSEQ IS NULL THEN 0 ELSE 1 END AS "isPrimaryKey",
-          COALESCE(fk.IS_FK, 0) AS "isForeignKey"
+          COALESCE(fk.IS_FK, 0) AS "isForeignKey",
+          c.REMARKS AS "comment"
         FROM SYSCAT.COLUMNS c
         LEFT JOIN (
           SELECT k.COLNAME, 1 AS IS_FK
@@ -189,6 +190,7 @@ export class Db2Driver extends BridgeSqlDriver implements DatabaseDriver {
       isPrimaryKey: Number(row.isPrimaryKey) === 1,
       isForeignKey: Number(row.isForeignKey) === 1,
       position: Number(row.position) + 1,
+      comment: typeof row.comment === 'string' ? row.comment.trim() || null : null,
     }));
   }
 

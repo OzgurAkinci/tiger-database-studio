@@ -37,6 +37,7 @@ import ConnectionDialog, {
   type ConnectionConfig,
 } from './components/ConnectionDialog';
 import ColumnDesigner from './components/ColumnDesigner';
+import ObjectDdlDialog, { type ObjectDdlRequest } from './components/ObjectDdlDialog';
 import DriversDialog from './components/DriversDialog';
 import ErDiagramView from './components/ErDiagramView';
 import QueriesPanel, { type QueriesPanelTab } from './components/QueriesPanel';
@@ -60,23 +61,28 @@ import TransactionPromptDialog, {
 import { useCompletion } from './hooks/useCompletion';
 import { useConnections } from './hooks/useConnections';
 import { useDrivers } from './hooks/useDrivers';
-import { useExplorer } from './hooks/useExplorer';
+import { schemaKey, useExplorer } from './hooks/useExplorer';
 import { useOpenConnections } from './hooks/useOpenConnections';
 import { SettingsContext, useApplyAppearance, useSettings } from './hooks/useSettings';
 import { databases } from './lib/databases';
 import { DEFAULT_LAYOUT, setLayout, useLayoutSizes } from './lib/layout';
 import { shortcutFor, type CommandId } from './lib/shortcuts';
 import {
+  decodeSqlBytes,
+  directoryOf,
   hasFiles,
+  lastScriptDirectory,
+  rememberScriptDirectory,
   pickSqlFile,
   readSqlFile,
   saveSqlFile,
   sqlFileName,
   type SqlFile,
 } from './lib/sqlFile';
+import { tabsToClose } from './lib/tabOrder';
 import type { ParameterValue, QueryParameter } from './lib/queryParameters';
 import { connectionSafety } from './lib/environments';
-import { formatShortcut, useMenuShortcuts, type MenuDefinition } from './lib/menu';
+import { formatShortcut, useMenuShortcuts, type MenuDefinition, type MenuEntry } from './lib/menu';
 import { resolveTableReference, type TableReference } from './lib/tableReference';
 import { ThemeContext, useResolvedTheme } from './lib/theme';
 import {
@@ -84,6 +90,7 @@ import {
   isDirty,
   useWorkspaceTabs,
   type QueryTab,
+  type WorkspaceTab,
 } from './hooks/useWorkspaceTabs';
 
 type ConnectionDialogState =
@@ -264,6 +271,7 @@ function App() {
     setPasswordPrompts((queue) => queue.slice(1));
     current.resolve(password);
   };
+  const [objectDdl, setObjectDdl] = useState<ObjectDdlRequest | null>(null);
   const [tableDesigner, setTableDesigner] = useState<{
     connectionId: string;
     schema: string;
@@ -469,6 +477,23 @@ function App() {
    * otherwise into a new tab named after the file.
    */
   const openSqlFile = async (file?: File | null) => {
+    // Desktop: the file is remembered, so Save writes back to it.
+    const files = window.desktopAPI?.files;
+    if (files) {
+      const filePath = file ? files.pathFor(file) : null;
+      if (!file || filePath) {
+        try {
+          const opened = filePath
+            ? await files.read(filePath)
+            : await files.open({ directory: lastScriptDirectory() });
+          if (opened) openDesktopFile(opened);
+        } catch (error) {
+          window.alert(errorMessage(error, 'The file could not be opened.'));
+        }
+        return;
+      }
+    }
+
     const picked = file ?? (await pickSqlFile());
     if (!picked) return;
 
@@ -497,7 +522,161 @@ function App() {
     }
   };
 
-  const saveSqlFileAs = (tab: QueryTab) => void saveSqlFile(sqlFileName(tab.title), tab.sql);
+  /** Opens a script read from disk: into the active tab if it is an empty scratch tab, else a new tab. */
+  const openDesktopFile = (opened: DesktopSqlFile) => {
+    const decoded = decodeSqlBytes(opened.bytes);
+    rememberScriptDirectory(opened.filePath);
+    const notice = decoded.encoding.startsWith('UTF-8')
+      ? null
+      : `${opened.name} was read as ${decoded.encoding}; saving writes it as UTF-8.`;
+    const current = activeTab?.kind === 'query' ? activeTab : null;
+    const alreadyOpen = workspace.tabs.some(
+      (tab) => tab.kind === 'query' && tab.filePath?.toLowerCase() === opened.filePath.toLowerCase(),
+    );
+    const file = {
+      filePath: opened.filePath,
+      name: opened.name,
+      text: decoded.text,
+      bom: decoded.encoding === 'UTF-8 (BOM)',
+    };
+    if (!alreadyOpen && current && !current.sql.trim() && !current.savedQueryId && !current.filePath && !current.running) {
+      workspace.updateQueryTab(current.id, {
+        sql: file.text,
+        savedSql: file.text,
+        title: file.name,
+        filePath: file.filePath,
+        fileBom: file.bom,
+        notice,
+      });
+      return;
+    }
+    const id = workspace.openFileTab({ ...file, connectionId: current?.connectionId ?? activeConnectionId });
+    if (notice && !alreadyOpen) workspace.updateQueryTab(id, { notice });
+  };
+
+  /**
+   * Save as a script file. Desktop: the system dialog (opening in the tab's or
+   * the last used folder), and the tab is linked to the file. Browser: download.
+   */
+  const saveTabAs = async (tab: QueryTab) => {
+    const files = window.desktopAPI?.files;
+    if (!files) {
+      void saveSqlFile(sqlFileName(tab.title), tab.sql);
+      return;
+    }
+    try {
+      const saved = await files.saveAs({
+        suggestedName: tab.filePath ? (tab.filePath.split(/[\\/]/).pop() ?? tab.title) : sqlFileName(tab.title),
+        text: tab.sql,
+        directory: tab.filePath ? directoryOf(tab.filePath) : lastScriptDirectory(),
+        bom: tab.fileBom,
+      });
+      if (!saved) return;
+      rememberScriptDirectory(saved.filePath);
+      workspace.updateQueryTab(tab.id, {
+        filePath: saved.filePath,
+        title: saved.name,
+        savedSql: tab.sql,
+        savedQueryId: null,
+        notice: null,
+      });
+    } catch (error) {
+      window.alert(errorMessage(error, 'The file could not be saved.'));
+    }
+  };
+
+  /**
+   * Save (Ctrl+S): back to the tab's file or saved query; a new tab is saved
+   * as a file on the desktop and as a saved query in the browser.
+   */
+  const saveTab = async (tab: QueryTab) => {
+    const files = window.desktopAPI?.files;
+    if (tab.filePath && files) {
+      try {
+        await files.save({ filePath: tab.filePath, text: tab.sql, bom: tab.fileBom });
+        workspace.updateQueryTab(tab.id, { savedSql: tab.sql, notice: null });
+      } catch (error) {
+        window.alert(errorMessage(error, 'The file could not be saved.'));
+        await saveTabAs(tab);
+      }
+      return;
+    }
+    if (tab.savedQueryId || !files) {
+      await saveQuery(tab);
+      return;
+    }
+    await saveTabAs(tab);
+  };
+
+  /** Renames a tab; a script file is renamed on disk and a saved query in the library. */
+  const renameTab = async (id: string, title: string) => {
+    const tab = workspace.tabs.find((item) => item.id === id);
+    const name = title.trim();
+    if (!tab || (tab.kind === 'query' && !name)) return;
+    if (tab.kind === 'query' && tab.filePath && window.desktopAPI?.files) {
+      try {
+        const renamed = await window.desktopAPI.files.rename({ filePath: tab.filePath, name });
+        workspace.updateQueryTab(id, { filePath: renamed.filePath, title: renamed.name });
+      } catch (error) {
+        window.alert(errorMessage(error, 'The file could not be renamed.'));
+      }
+      return;
+    }
+    if (tab.kind === 'query' && tab.savedQueryId) {
+      try {
+        await queriesApi.updateSavedQuery(tab.savedQueryId, { name });
+      } catch (error) {
+        window.alert(errorMessage(error, 'The saved query could not be renamed.'));
+        return;
+      }
+    }
+    workspace.renameTab(id, name);
+  };
+
+  /** Closes several tabs one by one (each may ask about unsaved changes). */
+  const closeTabs = async (ids: string[]) => {
+    for (const id of ids) await closeTab(id);
+  };
+
+  const tabMenu = (tab: WorkspaceTab): MenuEntry[] => {
+    const files = window.desktopAPI?.files;
+    const query = tab.kind === 'query' ? tab : null;
+    const filePath = query?.filePath ?? null;
+    return [
+      ...(query
+        ? ([
+            { label: 'Save', shortcut: key('saveQuery'), onSelect: () => void saveTab(query) },
+            { label: files ? 'Save As…' : 'Save to File…', shortcut: key('saveFileAs'), onSelect: () => void saveTabAs(query) },
+            { label: 'Save to Saved Queries…', onSelect: () => setSaveDialogTabId(query.id) },
+            { label: 'Duplicate Tab', onSelect: () => workspace.duplicateTab(query.id) },
+          ] satisfies MenuEntry[])
+        : []),
+      ...(filePath && files
+        ? ([
+            { label: 'Copy File Path', onSelect: () => void navigator.clipboard?.writeText(filePath) },
+            { label: 'Show in Folder', onSelect: () => void files.reveal(filePath) },
+          ] satisfies MenuEntry[])
+        : []),
+      { label: tab.pinned ? 'Unpin Tab' : 'Pin Tab', onSelect: () => workspace.setTabPinned(tab.id, !tab.pinned) },
+      { separator: true },
+      { label: 'Close', shortcut: key('closeTab'), onSelect: () => void closeTab(tab.id) },
+      {
+        label: 'Close Others',
+        disabled: tabsToClose(workspace.tabs, tab.id, 'others').length === 0,
+        onSelect: () => void closeTabs(tabsToClose(workspace.tabs, tab.id, 'others')),
+      },
+      {
+        label: 'Close to the Right',
+        disabled: tabsToClose(workspace.tabs, tab.id, 'right').length === 0,
+        onSelect: () => void closeTabs(tabsToClose(workspace.tabs, tab.id, 'right')),
+      },
+      {
+        label: 'Close All',
+        disabled: tabsToClose(workspace.tabs, null, 'all').length === 0,
+        onSelect: () => void closeTabs(tabsToClose(workspace.tabs, null, 'all')),
+      },
+    ];
+  };
 
   // Files dropped on the window (outside the editor) open in a new tab.
   const openSqlFileRef = useRef(openSqlFile);
@@ -592,6 +771,8 @@ function App() {
       title: saved.name,
       savedQueryId: saved.id,
       savedSql: saved.sql,
+      // The tab now follows the saved query, not a script file.
+      filePath: null,
     });
 
     setSaveDialogTabId(null);
@@ -709,24 +890,32 @@ function App() {
             global: true,
             onSelect: () => void openSqlFile(),
           },
+          { separator: true },
           {
-            label: 'Save SQL to File…',
+            label: 'Save',
+            shortcut: key('saveQuery'),
+            disabled: activeTab?.kind !== 'query',
+            onSelect: () => {
+              if (activeTab?.kind === 'query') void saveTab(activeTab);
+            },
+          },
+          {
+            label: window.desktopAPI?.files ? 'Save As…' : 'Save SQL to File…',
             shortcut: key('saveFileAs'),
             global: true,
             disabled: activeTab?.kind !== 'query',
             onSelect: () => {
-              if (activeTab?.kind === 'query') saveSqlFileAs(activeTab);
+              if (activeTab?.kind === 'query') void saveTabAs(activeTab);
+            },
+          },
+          {
+            label: 'Save to Saved Queries…',
+            disabled: activeTab?.kind !== 'query',
+            onSelect: () => {
+              if (activeTab?.kind === 'query') setSaveDialogTabId(activeTab.id);
             },
           },
           { separator: true },
-          {
-            label: 'Save Query',
-            shortcut: key('saveQuery'),
-            disabled: activeTab?.kind !== 'query',
-            onSelect: () => {
-              if (activeTab?.kind === 'query') void saveQuery(activeTab);
-            },
-          },
           {
             label: 'Close Tab',
             shortcut: key('closeTab'),
@@ -735,6 +924,11 @@ function App() {
             onSelect: () => {
               if (activeTab) void closeTab(activeTab.id);
             },
+          },
+          {
+            label: 'Close All Tabs',
+            disabled: tabsToClose(workspace.tabs, null, 'all').length === 0,
+            onSelect: () => void closeTabs(tabsToClose(workspace.tabs, null, 'all')),
           },
           { separator: true },
           {
@@ -1028,6 +1222,7 @@ function App() {
                 onOpenObject={(connectionId, schema, object) =>
                   void openObject(connectionId, schema, object)
                 }
+                onObjectAction={setObjectDdl}
               />
 
               {connections.loading && (
@@ -1095,6 +1290,10 @@ function App() {
             onSelect={workspace.setActiveTabId}
             onClose={(id) => void closeTab(id)}
             onNewQuery={() => newQueryTab()}
+            onMove={workspace.moveTab}
+            onRename={(id, title) => void renameTab(id, title)}
+            onUnpin={(id) => workspace.setTabPinned(id, false)}
+            menuFor={tabMenu}
             safetyOf={(id) => connectionSafety(connections.connections.find((item) => item.id === id))}
           />
 
@@ -1127,7 +1326,7 @@ function App() {
                     onRun={(sql, offset) => void workspace.runQuery(tab.id, sql, offset)}
                     onExplain={(sql) => void workspace.explainQuery(tab.id, sql)}
                     onCancel={() => void workspace.cancelQuery(tab.id)}
-                    onSave={() => void saveQuery(tab)}
+                    onSave={() => void saveTab(tab)}
                     onCursorChange={(position) => {
                       if (tab.id === workspace.activeTabId) setCursorPosition(position);
                     }}
@@ -1374,6 +1573,30 @@ function App() {
             }}
           />
         ) : null;
+      })()}
+
+      {objectDdl && (() => {
+        const target = connections.connections.find((item) => item.id === objectDdl.connectionId);
+        if (!target) return null;
+        const key = schemaKey(objectDdl.connectionId, objectDdl.schema);
+        const tables = (explorer.tables[key] ?? [])
+          .filter((table) => table.type === 'table')
+          .map((table) => table.name);
+        return (
+          <ObjectDdlDialog
+            key={`${objectDdl.kind}:${key}`}
+            request={objectDdl}
+            connection={target}
+            tables={tables}
+            existingObjects={explorer.objects[key] ?? null}
+            onClose={() => setObjectDdl(null)}
+            onOpenInEditor={(sql) => {
+              setObjectDdl(null);
+              workspace.openQueryTab({ sql, connectionId: target.id, schema: objectDdl.schema });
+            }}
+            onDone={() => void explorer.loadObjects(objectDdl.connectionId, objectDdl.schema, true)}
+          />
+        );
       })()}
 
       {saveDialogTab && (

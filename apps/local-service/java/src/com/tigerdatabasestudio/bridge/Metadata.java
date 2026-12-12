@@ -193,6 +193,10 @@ final class Metadata {
                 row.put("position", rs.getInt("ORDINAL_POSITION"));
                 row.put("isPrimaryKey", primary.contains(name));
                 row.put("isForeignKey", foreign.contains(name));
+                if (table != null) {
+                    String remarks = safeString(rs, "REMARKS");
+                    row.put("comment", remarks != null && !remarks.trim().isEmpty() ? remarks.trim() : null);
+                }
                 rows.add(row);
             }
         }

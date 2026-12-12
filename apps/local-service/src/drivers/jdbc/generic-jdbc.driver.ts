@@ -248,6 +248,7 @@ export class GenericJdbcDriver implements DatabaseDriver {
         result.columns.length > 0
           ? {
               columns: result.columns,
+              ...(result.columnTypes?.some(Boolean) && { columnTypes: result.columnTypes }),
               rows: result.rows,
               rowCount: result.rows.length,
               truncated: result.truncated,
@@ -269,6 +270,7 @@ export class GenericJdbcDriver implements DatabaseDriver {
     return withResultSets(
       {
         columns: last!.columns,
+        ...(last!.columnTypes?.some(Boolean) && { columnTypes: last!.columnTypes }),
         rows: last!.rows,
         rowCount: isRead ? last!.rows.length : affected,
         durationMs: Math.round(performance.now() - startedAt),

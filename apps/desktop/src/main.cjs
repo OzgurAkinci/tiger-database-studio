@@ -482,6 +482,133 @@ ipcMain.handle('tiger:select-file', async (event, kind) => {
 });
 
 // ---------------------------------------------------------------------------
+// SQL script files (IPC from the UI): open, save, save as
+// ---------------------------------------------------------------------------
+
+const SQL_EXTENSIONS = ['sql', 'txt', 'ddl', 'dml', 'psql', 'pgsql', 'mysql', 'tsql', 'pls', 'pks', 'pkb', 'plsql', 'prc', 'fnc', 'trg', 'vw'];
+const SQL_FILTERS = [
+  { name: 'SQL scripts', extensions: SQL_EXTENSIONS },
+  { name: 'All files', extensions: ['*'] },
+];
+/** Largest script that is read into the editor. */
+const MAX_SQL_FILE_BYTES = 20 * 1024 * 1024;
+
+/**
+ * Files the user picked in a dialog this session (or dropped on the window).
+ * The UI may write back only to these, or to an existing script file
+ * (a tab restored after a restart).
+ */
+const approvedSqlFiles = new Set();
+
+function isScriptPath(filePath) {
+  return SQL_EXTENSIONS.includes(path.extname(filePath).slice(1).toLowerCase());
+}
+
+function canWriteSqlFile(filePath) {
+  if (typeof filePath !== 'string' || !path.isAbsolute(filePath)) return false;
+  const resolved = path.resolve(filePath);
+  if (approvedSqlFiles.has(resolved)) return true;
+  return isScriptPath(resolved) && fs.existsSync(resolved) && fs.statSync(resolved).isFile();
+}
+
+function defaultScriptDirectory(directory) {
+  if (typeof directory === 'string' && path.isAbsolute(directory) && fs.existsSync(directory)) return directory;
+  return app.getPath('documents');
+}
+
+/** Writes text as UTF-8 (with a BOM when asked, to keep the file's original encoding marker). */
+function writeSqlText(filePath, text, bom) {
+  const body = Buffer.from(String(text), 'utf8');
+  fs.writeFileSync(filePath, bom ? Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), body]) : body);
+}
+
+function readSqlBytes(filePath) {
+  const stat = fs.statSync(filePath);
+  if (stat.size > MAX_SQL_FILE_BYTES) {
+    throw new Error(`${path.basename(filePath)} is larger than 20 MB.`);
+  }
+  approvedSqlFiles.add(path.resolve(filePath));
+  return { filePath, name: path.basename(filePath), bytes: new Uint8Array(fs.readFileSync(filePath)) };
+}
+
+function checkSender(event) {
+  if (!event.senderFrame || !isAllowedNavigation(event.senderFrame.url)) {
+    throw new Error('File access is not allowed from this page.');
+  }
+  return BrowserWindow.fromWebContents(event.sender) ?? undefined;
+}
+
+ipcMain.handle('tiger:sql-open', async (event, options = {}) => {
+  const window = checkSender(event);
+  const result = await dialog.showOpenDialog(window, {
+    title: 'Open SQL script',
+    defaultPath: defaultScriptDirectory(options.directory),
+    properties: ['openFile'],
+    filters: SQL_FILTERS,
+  });
+  if (result.canceled || !result.filePaths[0]) return null;
+  return readSqlBytes(result.filePaths[0]);
+});
+
+ipcMain.handle('tiger:sql-read', async (event, filePath) => {
+  checkSender(event);
+  // Only files the user dropped or picked (the UI resolves dropped files to a path).
+  if (typeof filePath !== 'string' || !path.isAbsolute(filePath) || !isScriptPath(filePath)) return null;
+  if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) return null;
+  return readSqlBytes(filePath);
+});
+
+ipcMain.handle('tiger:sql-save-as', async (event, options = {}) => {
+  const window = checkSender(event);
+  const name = path.basename(String(options.suggestedName || 'query.sql'));
+  const result = await dialog.showSaveDialog(window, {
+    title: 'Save SQL script',
+    defaultPath: path.join(defaultScriptDirectory(options.directory), name),
+    filters: SQL_FILTERS,
+    properties: ['showOverwriteConfirmation', 'createDirectory'],
+  });
+  if (result.canceled || !result.filePath) return null;
+  writeSqlText(result.filePath, options.text ?? '', options.bom === true);
+  approvedSqlFiles.add(path.resolve(result.filePath));
+  return { filePath: result.filePath, name: path.basename(result.filePath) };
+});
+
+ipcMain.handle('tiger:sql-save', async (event, options = {}) => {
+  checkSender(event);
+  if (!canWriteSqlFile(options.filePath)) {
+    throw new Error('This file cannot be written; use Save As to choose a location.');
+  }
+  writeSqlText(options.filePath, options.text ?? '', options.bom === true);
+  return { filePath: options.filePath, name: path.basename(options.filePath) };
+});
+
+/** Renames a script file in its folder (tab rename); never overwrites another file. */
+ipcMain.handle('tiger:sql-rename', async (event, options = {}) => {
+  checkSender(event);
+  if (!canWriteSqlFile(options.filePath)) throw new Error('This file cannot be renamed here.');
+  let name = path.basename(String(options.name || '').trim());
+  if (!name || name === '.' || name === '..' || /[<>:"/\\|?*\u0000-\u001f]/.test(name)) {
+    throw new Error('Enter a valid file name.');
+  }
+  if (!isScriptPath(name)) name += '.sql';
+  const target = path.join(path.dirname(options.filePath), name);
+  if (path.resolve(target) === path.resolve(options.filePath)) return { filePath: options.filePath, name };
+  // A different file with that name exists (a case-only change on Windows is the same file).
+  const caseOnly = path.resolve(target).toLowerCase() === path.resolve(options.filePath).toLowerCase();
+  if (fs.existsSync(target) && !caseOnly) throw new Error(`${name} already exists in this folder.`);
+  fs.renameSync(options.filePath, target);
+  approvedSqlFiles.add(path.resolve(target));
+  return { filePath: target, name };
+});
+
+ipcMain.handle('tiger:sql-reveal', (event, filePath) => {
+  checkSender(event);
+  if (typeof filePath === 'string' && path.isAbsolute(filePath) && fs.existsSync(filePath)) {
+    shell.showItemInFolder(filePath);
+  }
+});
+
+// ---------------------------------------------------------------------------
 // Custom title bar and menu (IPC from the UI)
 // ---------------------------------------------------------------------------
 

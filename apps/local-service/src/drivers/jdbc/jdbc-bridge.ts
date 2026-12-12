@@ -7,6 +7,8 @@ import { createInterface } from 'node:readline';
 
 export interface JdbcQueryResult {
   columns: string[];
+  /** Column type names from ResultSetMetaData (null when unknown). */
+  columnTypes?: Array<string | null>;
   rows: Record<string, unknown>[];
   truncated: boolean;
   affected: number;

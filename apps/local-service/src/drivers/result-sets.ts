@@ -7,10 +7,12 @@ export function readSet(
   columns: string[],
   allRows: Row[],
   maxRows: number,
+  columnTypes?: Array<string | null>,
 ): ResultSet {
   const rows = allRows.length > maxRows ? allRows.slice(0, maxRows) : allRows;
   return {
     columns,
+    ...(columnTypes?.some(Boolean) && { columnTypes }),
     rows,
     rowCount: rows.length,
     truncated: allRows.length > rows.length,
