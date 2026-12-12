@@ -212,12 +212,12 @@ export default function QueryTabView({
 
       {/* Connection toolbar */}
       <div className="h-12 shrink-0 flex items-center justify-between px-4 border-b border-(--c-292d36) bg-(--c-14171d)">
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 items-center gap-2 overflow-hidden">
           <select
             value={tab.connectionId ?? ''}
             onChange={(event) => onConnectionChange(event.target.value || null)}
             aria-label="Connection"
-            className="px-3 py-1.5 rounded border border-(--c-303541) bg-(--c-1c2029) text-xs text-gray-200 outline-none"
+            className="min-w-24 px-3 py-1.5 rounded border border-(--c-303541) bg-(--c-1c2029) text-xs text-gray-200 outline-none"
           >
             <option value="">Select connection</option>
             {connections.map((item) => (
@@ -239,7 +239,7 @@ export default function QueryTabView({
               onChange={(event) => onChange({ schema: event.target.value || null })}
               aria-label="Default schema"
               title="Default schema: unqualified table names in this tab resolve to this schema"
-              className="max-w-48 px-3 py-1.5 rounded border border-(--c-303541) bg-(--c-1c2029) text-xs text-gray-200 outline-none"
+              className="min-w-20 max-w-48 px-3 py-1.5 rounded border border-(--c-303541) bg-(--c-1c2029) text-xs text-gray-200 outline-none"
             >
               <option value="">
                 {schemasLoading ? 'Loading schemas…' : 'Default schema'}
@@ -342,7 +342,7 @@ export default function QueryTabView({
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="ml-2 flex shrink-0 items-center gap-2">
           <span className="hidden xl:inline whitespace-nowrap text-[10px] text-gray-600 mr-1">
             ⌘/Ctrl + Enter to run · selection runs alone
           </span>

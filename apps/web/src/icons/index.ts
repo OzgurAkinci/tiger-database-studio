@@ -28,6 +28,7 @@ export const ChevronsLeft = createIcon(data.ChevronsLeft, 'ChevronsLeft');
 export const ChevronsRight = createIcon(data.ChevronsRight, 'ChevronsRight');
 export const Circle = createIcon(data.Circle, 'Circle');
 export const CloudDownload = createIcon(data.CloudDownload, 'CloudDownload');
+export const Columns2 = createIcon(data.Columns2, 'Columns2');
 export const Columns3 = createIcon(data.Columns3, 'Columns3');
 export const Copy = createIcon(data.Copy, 'Copy');
 export const Cpu = createIcon(data.Cpu, 'Cpu');

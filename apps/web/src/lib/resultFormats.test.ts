@@ -104,6 +104,9 @@ describe('shortcuts', () => {
     const event = { key: 'ƒ', code: 'KeyF', ctrlKey: false, metaKey: false, shiftKey: true, altKey: true };
     assert.equal(shortcutFromEvent(event, false), 'Shift+Alt+F');
     assert.equal(shortcutFromEvent({ ...event, key: 'Shift', code: 'ShiftLeft' }, false), null);
+    // The backslash key by position (Turkish Q types "," there without AltGr).
+    const backslash = { key: ',', code: 'Backslash', ctrlKey: true, metaKey: false, shiftKey: false, altKey: false };
+    assert.equal(shortcutFromEvent(backslash, false), 'Ctrl+\\');
     assert.equal(
       shortcutFromEvent({ key: 'Enter', code: 'Enter', ctrlKey: false, metaKey: true, shiftKey: false, altKey: false }, true),
       'Ctrl+Enter',

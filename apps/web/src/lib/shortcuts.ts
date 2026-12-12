@@ -21,6 +21,7 @@ export type CommandId =
   | 'queryHistory'
   | 'quickOpen'
   | 'commandPalette'
+  | 'splitEditor'
   | 'findInResults';
 
 export interface CommandDefinition {
@@ -48,6 +49,7 @@ export const COMMANDS: CommandDefinition[] = [
   { id: 'queryHistory', label: 'Query history & saved', group: 'Application', shortcut: 'Ctrl+H' },
   { id: 'quickOpen', label: 'Quick Open (search everything)', group: 'Application', shortcut: 'Ctrl+P' },
   { id: 'commandPalette', label: 'Command palette', group: 'Application', shortcut: 'Ctrl+Shift+P' },
+  { id: 'splitEditor', label: 'Split editor (open the tab to the side)', group: 'Application', shortcut: 'Ctrl+\\' },
   { id: 'findInResults', label: 'Search in results', group: 'Results', shortcut: 'Ctrl+F' },
 ];
 
@@ -108,7 +110,11 @@ export function shortcutFromEvent(
   if (['Control', 'Shift', 'Alt', 'Meta', 'OS'].includes(event.key)) return null;
 
   // Physical key instead of characters altered by Alt/Shift (e.g. Alt+F → "F", not "ƒ").
-  const physical = /^Key([A-Z])$/.exec(event.code)?.[1] ?? /^Digit(\d)$/.exec(event.code)?.[1];
+  // The backslash key by position too: some layouts (e.g. Turkish Q) need AltGr to type it.
+  const physical =
+    /^Key([A-Z])$/.exec(event.code)?.[1] ??
+    /^Digit(\d)$/.exec(event.code)?.[1] ??
+    (event.code === 'Backslash' && !event.altKey ? '\\' : undefined);
   const key = physical ?? event.key;
 
   const parts = [

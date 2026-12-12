@@ -7,6 +7,7 @@ const {
   Menu,
   net,
   protocol,
+  screen,
   shell,
   utilityProcess,
 } = require('electron');
@@ -82,6 +83,9 @@ const serviceIdentityEnv = {
 };
 
 let mainWindow = null;
+/** Extra windows by id: tabs moved out of the main window (see apps/web/src/lib/appWindow.ts). */
+const extraWindows = new Map();
+const WINDOW_ID_PATTERN = /^[a-z0-9-]{1,64}$/i;
 let serviceProcess = null;
 let serviceUrl = null;
 let quitting = false;
@@ -756,13 +760,32 @@ function isAllowedNavigation(url) {
 const DEV_ICON = path.join(__dirname, '..', 'build-resources', 'icon.png');
 const devIcon = !app.isPackaged && fs.existsSync(DEV_ICON) ? DEV_ICON : undefined;
 
-function createWindow() {
-  mainWindow = new BrowserWindow({
+/** Top-left corner for a window opened where a tab was dropped, kept on that display. */
+function windowPosition(point, width, height) {
+  if (!point) return {};
+  const area = screen.getDisplayNearestPoint(point).workArea;
+  const x = Math.min(Math.max(Math.round(point.x - 120), area.x), area.x + Math.max(area.width - width, 0));
+  const y = Math.min(Math.max(Math.round(point.y - 20), area.y), area.y + Math.max(area.height - height, 0));
+  return { x, y };
+}
+
+/**
+ * Creates the main window (windowId null) or an extra window. Extra windows
+ * load the app with ?window=<id> and keep their own tabs; when one closes, the
+ * main window is told so it can take the tabs back. Closing the main window
+ * closes the extra windows too.
+ */
+function createWindow(windowId = null, point = null) {
+  const extra = windowId !== null;
+  const width = extra ? 1100 : 1440;
+  const height = extra ? 760 : 900;
+  const window = new BrowserWindow({
     ...(devIcon && process.platform !== 'darwin' && { icon: devIcon }),
-    width: 1440,
-    height: 900,
-    minWidth: 1100,
-    minHeight: 700,
+    width,
+    height,
+    ...(extra && windowPosition(point, width, height)),
+    minWidth: extra ? 760 : 1100,
+    minHeight: extra ? 480 : 700,
     backgroundColor: '#111318',
     title: 'Tiger Database Studio',
     show: false,
@@ -788,10 +811,10 @@ function createWindow() {
     },
   });
 
-  mainWindow.once('ready-to-show', () => mainWindow?.show());
+  window.once('ready-to-show', () => window.show());
 
-  // External links open in the default browser; no new windows are created.
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+  // External links open in the default browser; the page itself creates no windows.
+  window.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//i.test(url)) {
       void shell.openExternal(url);
     }
@@ -801,8 +824,9 @@ function createWindow() {
 
   // The UI blocks closing (beforeunload) while a transaction is uncommitted:
   // the user is asked, and if confirmed the app closes and the service rolls back.
-  mainWindow.webContents.on('will-prevent-unload', (event) => {
-    const choice = dialog.showMessageBoxSync(mainWindow, {
+  // (Extra windows never block: their tabs and transactions move to the main window.)
+  window.webContents.on('will-prevent-unload', (event) => {
+    const choice = dialog.showMessageBoxSync(window, {
       type: 'warning',
       buttons: ['Close and roll back', 'Cancel'],
       defaultId: 1,
@@ -817,22 +841,55 @@ function createWindow() {
     if (choice === 0) event.preventDefault();
   });
 
-  mainWindow.webContents.on('will-navigate', (event, url) => {
+  window.webContents.on('will-navigate', (event, url) => {
     if (!isAllowedNavigation(url)) {
       event.preventDefault();
     }
   });
 
+  const query = extra ? `?window=${encodeURIComponent(windowId)}` : '';
   if (isProduction) {
-    void mainWindow.loadURL(`${APP_ORIGIN}/index.html`);
+    void window.loadURL(`${APP_ORIGIN}/index.html${query}`);
   } else {
-    void mainWindow.loadURL(DEV_WEB_URL);
+    void window.loadURL(`${DEV_WEB_URL}/${query}`);
   }
 
-  mainWindow.on('closed', () => {
-    mainWindow = null;
-  });
+  if (extra) {
+    extraWindows.set(windowId, window);
+    window.on('closed', () => {
+      extraWindows.delete(windowId);
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('tiger:window-closed', windowId);
+      }
+    });
+  } else {
+    mainWindow = window;
+    window.on('closed', () => {
+      mainWindow = null;
+      // Their tabs stay stored and return to the main window on the next start.
+      for (const other of extraWindows.values()) other.close();
+    });
+  }
+
+  return window;
 }
+
+ipcMain.handle('tiger:open-window', (event, windowId, point) => {
+  if (!senderWindow(event)) return;
+  if (typeof windowId !== 'string' || !WINDOW_ID_PATTERN.test(windowId)) return;
+
+  const existing = extraWindows.get(windowId);
+  if (existing) {
+    existing.focus();
+    return;
+  }
+
+  const valid =
+    point && typeof point === 'object' && Number.isFinite(point.x) && Number.isFinite(point.y);
+  createWindow(windowId, valid ? { x: point.x, y: point.y } : null);
+});
+
+ipcMain.handle('tiger:list-windows', (event) => (senderWindow(event) ? [...extraWindows.keys()] : []));
 
 // ---------------------------------------------------------------------------
 // App lifecycle

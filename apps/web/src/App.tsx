@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Circle,
+  Columns2,
   Cpu,
   FolderPlus,
   Info,
@@ -10,6 +11,7 @@ import {
   Plus,
   Search,
   Settings,
+  X,
   Zap,
 } from './icons';
 import type {
@@ -53,7 +55,9 @@ import TableTabView from './components/TableTabView';
 import ParametersDialog from './components/ParametersDialog';
 import RunConfirmDialog, { type RunConfirmRequest } from './components/RunConfirmDialog';
 import ResizeHandle from './components/ResizeHandle';
-import TabsBar from './components/TabsBar';
+import TabsBar, { TAB_DRAG_TYPE } from './components/TabsBar';
+import { isExtraWindow, openAppWindow, startHeartbeat, watchExtraWindows } from './lib/appWindow';
+import type { Group } from './lib/editorGroups';
 import { setCursorPosition, useCursorPosition } from './lib/cursorPosition';
 import { stableComponent } from './lib/latestCallbacks';
 import TransactionPromptDialog, {
@@ -224,8 +228,9 @@ function App() {
 
   // Warn when the window/page closes with uncommitted changes.
   // (In Electron the main process shows the prompt via will-prevent-unload.)
+  // Extra windows do not ask: their tabs (and open transactions) move back to the main window.
   useEffect(() => {
-    if (!anyPendingTransaction) return;
+    if (!anyPendingTransaction || isExtraWindow) return;
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
       event.preventDefault();
       event.returnValue = '';
@@ -254,6 +259,9 @@ function App() {
     { mode: 'export'; ids: string[] } | { mode: 'import' } | null
   >(null);
   const layout = useLayoutSizes();
+  const editorAreaRef = useRef<HTMLDivElement>(null);
+  /** Split editor drop zone under a dragged tab (left or right group). */
+  const [splitDrop, setSplitDrop] = useState<Group | null>(null);
   const sidebarRef = useRef<HTMLElement>(null);
   const [search, setSearch] = useState('');
   const [connectionDialog, setConnectionDialog] =
@@ -298,6 +306,10 @@ function App() {
     schema: string;
   } | null>(null);
 
+  /** Split editor groups (one group when there is no split). */
+  const { groups } = workspace;
+  /** Tabs on screen: the active tab of each group. */
+  const visibleTabIds = new Set([groups.activeOf(0), ...(groups.split ? [groups.activeOf(1)] : [])]);
   const activeTab = workspace.tabs.find(
     (tab) => tab.id === workspace.activeTabId,
   );
@@ -672,6 +684,8 @@ function App() {
 
   const tabMenu = (tab: WorkspaceTab): MenuEntry[] => {
     const files = window.desktopAPI?.files;
+    // "Close Others / to the Right / All" act within the tab's group.
+    const groupTabs = groups.tabsOf(groups.groupOf(tab.id));
     const query = tab.kind === 'query' ? tab : null;
     const filePath = query?.filePath ?? null;
     return [
@@ -691,24 +705,78 @@ function App() {
         : []),
       { label: tab.pinned ? 'Unpin Tab' : 'Pin Tab', onSelect: () => workspace.setTabPinned(tab.id, !tab.pinned) },
       { separator: true },
+      {
+        label: !groups.split ? 'Split Right' : groups.groupOf(tab.id) === 0 ? 'Move to Right Group' : 'Move to Left Group',
+        shortcut: tab.id === workspace.activeTabId ? key('splitEditor') : undefined,
+        onSelect: () => splitTab(tab.id),
+      },
+      { label: 'Move to New Window', onSelect: () => void moveTabToNewWindow(tab.id) },
+      ...(groups.split ? [{ label: 'Join Groups', onSelect: workspace.unsplit } satisfies MenuEntry] : []),
+      { separator: true },
       { label: 'Close', shortcut: key('closeTab'), onSelect: () => void closeTab(tab.id) },
       {
         label: 'Close Others',
-        disabled: tabsToClose(workspace.tabs, tab.id, 'others').length === 0,
-        onSelect: () => void closeTabs(tabsToClose(workspace.tabs, tab.id, 'others')),
+        disabled: tabsToClose(groupTabs, tab.id, 'others').length === 0,
+        onSelect: () => void closeTabs(tabsToClose(groupTabs, tab.id, 'others')),
       },
       {
         label: 'Close to the Right',
-        disabled: tabsToClose(workspace.tabs, tab.id, 'right').length === 0,
-        onSelect: () => void closeTabs(tabsToClose(workspace.tabs, tab.id, 'right')),
+        disabled: tabsToClose(groupTabs, tab.id, 'right').length === 0,
+        onSelect: () => void closeTabs(tabsToClose(groupTabs, tab.id, 'right')),
       },
       {
         label: 'Close All',
-        disabled: tabsToClose(workspace.tabs, null, 'all').length === 0,
-        onSelect: () => void closeTabs(tabsToClose(workspace.tabs, null, 'all')),
+        disabled: tabsToClose(groupTabs, null, 'all').length === 0,
+        onSelect: () => void closeTabs(tabsToClose(groupTabs, null, 'all')),
       },
     ];
   };
+
+  // ---------------------------------------------------------------------------
+  // Split editor and extra windows
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Moves the tab to the other group (moving the last tab of a group joins the
+   * groups). Without a split and with a single tab there is nothing to move:
+   * a new query tab on the same connection opens on the right.
+   */
+  const splitTab = (id: string) => {
+    const tab = workspace.tabs.find((item) => item.id === id);
+    if (!tab) return;
+    const from = groups.groupOf(id);
+    if (groups.split || groups.tabsOf(from).length > 1) {
+      workspace.moveTabToGroup(id, from === 0 ? 1 : 0);
+      return;
+    }
+    const created = workspace.openQueryTab({
+      connectionId: tab.connectionId,
+      ...(tab.kind === 'query' ? { schema: tab.schema } : {}),
+    });
+    workspace.moveTabToGroup(created, from === 0 ? 1 : 0);
+  };
+
+  const moveTabToNewWindow = async (id: string, position?: { x: number; y: number }) => {
+    const result = workspace.detachTab(id);
+    if ('error' in result) {
+      window.alert(result.error);
+      return;
+    }
+    if (!(await openAppWindow(result.windowId, position))) {
+      // The window could not open (pop-up blocked): the tab comes back.
+      workspace.adoptWindowTabs(result.windowId);
+      window.alert('The new window could not be opened. Allow pop-ups for this page and try again.');
+    }
+  };
+
+  // The main window takes back the tabs of extra windows that close; extra windows report they are open.
+  const { adoptWindowTabs } = workspace;
+  useEffect(() => {
+    if (isExtraWindow) return startHeartbeat();
+    return watchExtraWindows((windowId) => {
+      if (adoptWindowTabs(windowId) > 0) refreshTransactions();
+    });
+  }, [adoptWindowTabs, refreshTransactions]);
 
   // Files dropped on the window (outside the editor) open in a new tab.
   const openSqlFileRef = useRef(openSqlFile);
@@ -1013,6 +1081,25 @@ function App() {
           // Opened by the app-wide key handler below (also in the browser), so not `global` here.
           { label: 'Quick Open…', shortcut: key('quickOpen'), onSelect: () => setQuickOpen({ query: '' }) },
           { label: 'Command Palette…', shortcut: key('commandPalette'), onSelect: () => setQuickOpen({ query: '>' }) },
+          { separator: true },
+          {
+            // Handled by the app-wide key handler (like Quick Open).
+            label: 'Split Editor',
+            shortcut: key('splitEditor'),
+            disabled: !activeTab,
+            onSelect: () => {
+              if (activeTab) splitTab(activeTab.id);
+            },
+          },
+          { label: 'Join Editor Groups', disabled: !groups.split, onSelect: workspace.unsplit },
+          {
+            label: 'Move Tab to New Window',
+            disabled: !activeTab,
+            onSelect: () => {
+              if (activeTab) void moveTabToNewWindow(activeTab.id);
+            },
+          },
+          { separator: true },
           { label: 'Compare Schemas', onSelect: () => workspace.openCompareTab() },
           {
             label: 'Activity Monitor',
@@ -1076,16 +1163,26 @@ function App() {
   // Quick Open (Ctrl+P) and command palette (Ctrl+Shift+P)
   // ---------------------------------------------------------------------------
 
-  const quickOpenKeys = useRef({ open: key('quickOpen'), commands: key('commandPalette') });
+  const quickOpenKeys = useRef({ open: key('quickOpen'), commands: key('commandPalette'), split: key('splitEditor') });
+  const splitActiveTab = useRef(() => undefined as void);
   useEffect(() => {
-    quickOpenKeys.current = { open: key('quickOpen'), commands: key('commandPalette') };
+    quickOpenKeys.current = { open: key('quickOpen'), commands: key('commandPalette'), split: key('splitEditor') };
+    splitActiveTab.current = () => {
+      if (activeTab) splitTab(activeTab.id);
+    };
   });
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.repeat) return;
       const pressed = shortcutFromEvent(event, window.desktopAPI?.platform === 'darwin');
       if (!pressed) return;
-      const { open, commands } = quickOpenKeys.current;
+      const { open, commands, split } = quickOpenKeys.current;
+      if (split && pressed === split) {
+        event.preventDefault();
+        event.stopPropagation();
+        splitActiveTab.current();
+        return;
+      }
       if (pressed !== open && pressed !== commands) return;
       // Captured before the editor, so Ctrl+P never prints and works everywhere.
       event.preventDefault();
@@ -1565,130 +1662,242 @@ function App() {
           />
         )}
 
-        {/* Main workspace */}
+        {/* Main workspace: one or two tab groups side by side (split editor). */}
         <main className="flex-1 min-w-0 flex flex-col">
-          <TabsBar
-            tabs={workspace.tabs}
-            activeTabId={workspace.activeTabId}
-            onSelect={workspace.setActiveTabId}
-            onClose={(id) => void closeTab(id)}
-            onNewQuery={() => newQueryTab()}
-            onMove={workspace.moveTab}
-            onRename={(id, title) => void renameTab(id, title)}
-            onUnpin={(id) => workspace.setTabPinned(id, false)}
-            menuFor={tabMenu}
-            safetyOf={(id) => connectionSafety(connections.connections.find((item) => item.id === id))}
-          />
+          <div className="flex shrink-0">
+            {([0, 1] as const)
+              .filter((group) => group === 0 || groups.split)
+              .map((group) => (
+                <div
+                  key={group}
+                  className={`min-w-0 ${group === 1 ? 'flex-1 border-l border-(--c-292d36)' : ''}`}
+                  style={group === 0 && groups.split ? { width: `${layout.splitRatio * 100}%` } : group === 0 ? { width: '100%' } : undefined}
+                  onPointerDownCapture={() => workspace.focusGroup(group)}
+                >
+                  <TabsBar
+                    tabs={groups.tabsOf(group)}
+                    activeTabId={groups.activeOf(group)}
+                    focused={!groups.split || groups.focused === group}
+                    onSelect={workspace.setActiveTabId}
+                    onClose={(id) => void closeTab(id)}
+                    onNewQuery={() => {
+                      workspace.focusGroup(group);
+                      newQueryTab();
+                    }}
+                    onMove={workspace.moveTabInGroup}
+                    onReceive={(id, index) => workspace.moveTabToGroup(id, group, index)}
+                    onDetach={(id, position) => void moveTabToNewWindow(id, position)}
+                    onRename={(id, title) => void renameTab(id, title)}
+                    onUnpin={(id) => workspace.setTabPinned(id, false)}
+                    menuFor={tabMenu}
+                    safetyOf={(id) => connectionSafety(connections.connections.find((item) => item.id === id))}
+                    actions={
+                      group === 1 ? (
+                        <button
+                          type="button"
+                          onClick={workspace.unsplit}
+                          title="Join editor groups"
+                          className="mr-1 shrink-0 rounded p-1.5 text-gray-500 hover:bg-(--c-252a34) hover:text-white"
+                        >
+                          <X size={14} />
+                        </button>
+                      ) : !groups.split && activeTab ? (
+                        <button
+                          type="button"
+                          onClick={() => splitTab(activeTab.id)}
+                          title={`Split editor${key('splitEditor') ? ` (${key('splitEditor')})` : ''}`}
+                          className="mr-1 shrink-0 rounded p-1.5 text-gray-500 hover:bg-(--c-252a34) hover:text-white"
+                        >
+                          <Columns2 size={15} />
+                        </button>
+                      ) : null
+                    }
+                  />
+                </div>
+              ))}
+          </div>
 
-          {/* Tabs stay mounted, preserving editor history and viewer state. */}
-          <div className="relative flex-1 min-h-0">
-            {workspace.tabs.map((tab) => (
-              <div
-                key={tab.id}
-                className={
-                  tab.id === workspace.activeTabId ? 'absolute inset-0' : 'hidden'
-                }
-              >
-                {tab.kind === 'query' ? (
-                  <QueryTabPane
-                    tab={tab}
-                    connections={connections.connections}
-                    completion={
-                      tab.connectionId ? (completion[tab.connectionId] ?? null) : null
-                    }
-                    schemas={
-                      tab.connectionId ? explorer.schemas[tab.connectionId] : undefined
-                    }
-                    schemasLoading={
-                      tab.connectionId ? Boolean(explorer.loading[tab.connectionId]) : false
-                    }
-                    onLoadSchemas={() => {
-                      if (tab.connectionId) void explorer.loadSchemas(tab.connectionId);
-                    }}
-                    onChange={(patch) => workspace.updateQueryTab(tab.id, patch)}
-                    onRun={(sql, offset) => void workspace.runQuery(tab.id, sql, offset)}
-                    onExplain={(sql) => void workspace.explainQuery(tab.id, sql)}
-                    onCancel={() => void workspace.cancelQuery(tab.id)}
-                    onSave={() => void saveTab(tab)}
-                    onCursorChange={(position) => {
-                      if (tab.id === workspace.activeTabId) setCursorPosition(position);
-                    }}
-                    onOpenTable={(reference) => openTableFromEditor(tab, reference)}
-                    onOpenRelated={(schema, table, filters) => {
-                      if (tab.connectionId) {
-                        workspace.openTableTab(tab.connectionId, schema, table, 'table', 'data', filters);
+          {/* Tabs stay mounted (editor history, viewer state): only their position changes with the split. */}
+          <div
+            ref={editorAreaRef}
+            className="relative flex-1 min-h-0"
+            onDragOver={(event) => {
+              if (!event.dataTransfer.types.includes(TAB_DRAG_TYPE)) return;
+              event.preventDefault();
+              event.dataTransfer.dropEffect = 'move';
+              const rect = event.currentTarget.getBoundingClientRect();
+              const ratio = (event.clientX - rect.left) / rect.width;
+              const target: Group = groups.split ? (ratio < layout.splitRatio ? 0 : 1) : ratio > 0.5 ? 1 : 0;
+              if (target !== splitDrop) setSplitDrop(target);
+            }}
+            onDragLeave={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setSplitDrop(null);
+            }}
+            onDrop={(event) => {
+              const id = event.dataTransfer.getData(TAB_DRAG_TYPE);
+              const target = splitDrop;
+              setSplitDrop(null);
+              if (!id || target === null) return;
+              event.preventDefault();
+              if (!groups.split && target === 0) return;
+              if (groups.split && groups.groupOf(id) === target) {
+                workspace.setActiveTabId(id);
+                return;
+              }
+              // Dropped on the right half without a split: the tab opens to the side.
+              if (!groups.split && groups.tabsOf(0).length === 1) splitTab(id);
+              else workspace.moveTabToGroup(id, target);
+            }}
+          >
+            {workspace.tabs.map((tab) => {
+              const group = groups.groupOf(tab.id);
+              const visible = visibleTabIds.has(tab.id);
+              return (
+                <div
+                  key={tab.id}
+                  className={visible ? 'absolute inset-y-0 overflow-hidden' : 'hidden'}
+                  style={
+                    visible
+                      ? groups.split
+                        ? group === 0
+                          ? { left: 0, width: `${layout.splitRatio * 100}%` }
+                          : { left: `${layout.splitRatio * 100}%`, right: 0, borderLeft: '1px solid var(--c-292d36)' }
+                        : { left: 0, right: 0 }
+                      : undefined
+                  }
+                  onPointerDownCapture={() => workspace.focusGroup(group)}
+                  onFocusCapture={() => workspace.focusGroup(group)}
+                >
+                  {tab.kind === 'query' ? (
+                    <QueryTabPane
+                      tab={tab}
+                      connections={connections.connections}
+                      completion={
+                        tab.connectionId ? (completion[tab.connectionId] ?? null) : null
                       }
-                    }}
-                    onConnectionChange={(connectionId) => {
-                      void settlePendingTransaction(tab.id, 'changing the connection').then(
-                        (proceed) => {
-                          if (proceed) workspace.changeConnection(tab.id, connectionId);
-                        },
-                      );
-                    }}
-                    onManualCommitChange={(manual) => {
-                      void (manual
-                        ? Promise.resolve(true)
-                        : settlePendingTransaction(tab.id, 'switching to auto-commit')
-                      ).then((proceed) => {
-                        if (proceed) workspace.setManualCommit(tab.id, manual);
-                      });
-                    }}
-                    onCommit={() => void workspace.finishTransaction(tab.id, 'commit')}
-                    onRollback={() => void workspace.finishTransaction(tab.id, 'rollback')}
-                  />
-                ) : tab.kind === 'compare' ? (
-                  <SchemaComparePane
-                    tab={tab}
-                    connections={connections.connections}
-                    onChange={(patch) => workspace.updateTab(tab.id, patch)}
-                    onOpenScript={(connectionId, sql) => newQueryTab(connectionId, sql)}
-                    onOpenTable={workspace.openTableTab}
-                  />
-                ) : tab.kind === 'activity' ? (
-                  <ActivityMonitorPane
-                    connectionId={tab.connectionId}
-                    connection={connections.connections.find((item) => item.id === tab.connectionId)}
-                    active={tab.id === workspace.activeTabId}
-                    paused={pausedMonitors.has(tab.connectionId)}
-                    onResume={() => setMonitorPaused(tab.connectionId, false)}
-                    onOpenSql={(sql) => newQueryTab(tab.connectionId, sql)}
-                  />
-                ) : tab.kind === 'er' ? (
-                  <ErDiagramPane
-                    connectionId={tab.connectionId}
-                    schema={tab.schema}
-                    connection={connections.connections.find(
-                      (item) => item.id === tab.connectionId,
-                    )}
-                    onOpenTable={(table, type) =>
-                      workspace.openTableTab(tab.connectionId, tab.schema, table, type)
-                    }
-                  />
-                ) : (
-                  <TableTabPane
-                    tab={tab}
-                    connection={connections.connections.find(
-                      (item) => item.id === tab.connectionId,
-                    )}
-                    defaultPageSize={settings.pageSize}
-                    onViewChange={(view) => workspace.updateTab(tab.id, { view })}
-                    onQueryTable={(sql) =>
-                      workspace.openQueryTab({
-                        connectionId: tab.connectionId,
-                        sql,
-                        // A MongoDB command names only the collection: its database is the tab's schema.
-                        ...(connections.connections.find((item) => item.id === tab.connectionId)?.type ===
-                          'mongodb' && { schema: tab.schema }),
-                      })
-                    }
-                    onOpenRelated={(schema, table, filters) =>
-                      workspace.openTableTab(tab.connectionId, schema, table, 'table', 'data', filters)
-                    }
-                  />
-                )}
+                      schemas={
+                        tab.connectionId ? explorer.schemas[tab.connectionId] : undefined
+                      }
+                      schemasLoading={
+                        tab.connectionId ? Boolean(explorer.loading[tab.connectionId]) : false
+                      }
+                      onLoadSchemas={() => {
+                        if (tab.connectionId) void explorer.loadSchemas(tab.connectionId);
+                      }}
+                      onChange={(patch) => workspace.updateQueryTab(tab.id, patch)}
+                      onRun={(sql, offset) => void workspace.runQuery(tab.id, sql, offset)}
+                      onExplain={(sql) => void workspace.explainQuery(tab.id, sql)}
+                      onCancel={() => void workspace.cancelQuery(tab.id)}
+                      onSave={() => void saveTab(tab)}
+                      onCursorChange={(position) => {
+                        if (tab.id === workspace.activeTabId) setCursorPosition(position);
+                      }}
+                      onOpenTable={(reference) => openTableFromEditor(tab, reference)}
+                      onOpenRelated={(schema, table, filters) => {
+                        if (tab.connectionId) {
+                          workspace.openTableTab(tab.connectionId, schema, table, 'table', 'data', filters);
+                        }
+                      }}
+                      onConnectionChange={(connectionId) => {
+                        void settlePendingTransaction(tab.id, 'changing the connection').then(
+                          (proceed) => {
+                            if (proceed) workspace.changeConnection(tab.id, connectionId);
+                          },
+                        );
+                      }}
+                      onManualCommitChange={(manual) => {
+                        void (manual
+                          ? Promise.resolve(true)
+                          : settlePendingTransaction(tab.id, 'switching to auto-commit')
+                        ).then((proceed) => {
+                          if (proceed) workspace.setManualCommit(tab.id, manual);
+                        });
+                      }}
+                      onCommit={() => void workspace.finishTransaction(tab.id, 'commit')}
+                      onRollback={() => void workspace.finishTransaction(tab.id, 'rollback')}
+                    />
+                  ) : tab.kind === 'compare' ? (
+                    <SchemaComparePane
+                      tab={tab}
+                      connections={connections.connections}
+                      onChange={(patch) => workspace.updateTab(tab.id, patch)}
+                      onOpenScript={(connectionId, sql) => newQueryTab(connectionId, sql)}
+                      onOpenTable={workspace.openTableTab}
+                    />
+                  ) : tab.kind === 'activity' ? (
+                    <ActivityMonitorPane
+                      connectionId={tab.connectionId}
+                      connection={connections.connections.find((item) => item.id === tab.connectionId)}
+                      active={visibleTabIds.has(tab.id)}
+                      paused={pausedMonitors.has(tab.connectionId)}
+                      onResume={() => setMonitorPaused(tab.connectionId, false)}
+                      onOpenSql={(sql) => newQueryTab(tab.connectionId, sql)}
+                    />
+                  ) : tab.kind === 'er' ? (
+                    <ErDiagramPane
+                      connectionId={tab.connectionId}
+                      schema={tab.schema}
+                      connection={connections.connections.find(
+                        (item) => item.id === tab.connectionId,
+                      )}
+                      onOpenTable={(table, type) =>
+                        workspace.openTableTab(tab.connectionId, tab.schema, table, type)
+                      }
+                    />
+                  ) : (
+                    <TableTabPane
+                      tab={tab}
+                      connection={connections.connections.find(
+                        (item) => item.id === tab.connectionId,
+                      )}
+                      defaultPageSize={settings.pageSize}
+                      onViewChange={(view) => workspace.updateTab(tab.id, { view })}
+                      onQueryTable={(sql) =>
+                        workspace.openQueryTab({
+                          connectionId: tab.connectionId,
+                          sql,
+                          // A MongoDB command names only the collection: its database is the tab's schema.
+                          ...(connections.connections.find((item) => item.id === tab.connectionId)?.type ===
+                            'mongodb' && { schema: tab.schema }),
+                        })
+                      }
+                      onOpenRelated={(schema, table, filters) =>
+                        workspace.openTableTab(tab.connectionId, schema, table, 'table', 'data', filters)
+                      }
+                    />
+                  )}
+                </div>
+              );
+            })}
+
+            {groups.split && (
+              <div className="absolute inset-y-0 z-10 flex" style={{ left: `${layout.splitRatio * 100}%` }}>
+                <ResizeHandle
+                  orientation="vertical"
+                  label="Resize editor groups"
+                  onResize={(x) => {
+                    const rect = editorAreaRef.current?.getBoundingClientRect();
+                    if (rect && rect.width > 0) setLayout({ splitRatio: (x - rect.left) / rect.width });
+                  }}
+                  onStep={(delta) => {
+                    const width = editorAreaRef.current?.getBoundingClientRect().width ?? 1000;
+                    setLayout({ splitRatio: layout.splitRatio + delta / width });
+                  }}
+                  onReset={() => setLayout({ splitRatio: DEFAULT_LAYOUT.splitRatio })}
+                />
               </div>
-            ))}
+            )}
+
+            {splitDrop !== null && (
+              <div
+                className="pointer-events-none absolute inset-y-0 z-20 border-2 border-blue-500/60 bg-blue-500/10"
+                style={
+                  splitDrop === 0
+                    ? { left: 0, width: groups.split ? `${layout.splitRatio * 100}%` : '50%' }
+                    : { left: groups.split ? `${layout.splitRatio * 100}%` : '50%', right: 0 }
+                }
+              />
+            )}
           </div>
         </main>
       </div>

@@ -26,6 +26,18 @@ import { ScriptProgress, type StatementMarks } from '../lib/scriptRun';
 import { ENVIRONMENTS, type EnvironmentInfo } from '../lib/environments';
 import { readStorage, writeStorageText } from '../lib/storage';
 import { moveTabTo, pinnedFirst } from '../lib/tabOrder';
+import { isExtraWindow, newWindowId, takeWindowTabs, workspaceKey } from '../lib/appWindow';
+import {
+  activate,
+  afterClose,
+  focusGroup as focusGroupIn,
+  moveToGroup,
+  parseGroupLayout,
+  resolveGroups,
+  unsplit as unsplitIn,
+  type Group,
+  type GroupLayout,
+} from '../lib/editorGroups';
 import type { AppSettings } from './useSettings';
 
 export type ResultPanel = 'results' | 'messages' | 'plan';
@@ -132,7 +144,8 @@ export interface ActivityTab extends TabExtras {
 
 export type WorkspaceTab = QueryTab | TableTab | ErTab | CompareTab | ActivityTab;
 
-const STORAGE_KEY = 'tiger.workspace';
+/** This window's tabs (the main window and each extra window have their own). */
+const STORAGE_KEY = workspaceKey();
 
 type PersistedTab =
   | Pick<
@@ -157,6 +170,8 @@ type PersistedTab =
 interface PersistedWorkspace {
   tabs: PersistedTab[];
   activeTabId: string | null;
+  /** Split editor groups. */
+  groups?: GroupLayout;
 }
 
 const newId = () => crypto.randomUUID();
@@ -195,10 +210,9 @@ function createQueryTab(
   };
 }
 
-function restore(): { tabs: WorkspaceTab[]; activeTabId: string | null } {
-  const stored = readStorage<PersistedWorkspace | null>(STORAGE_KEY, null);
-
-  const tabs: WorkspaceTab[] = (stored?.tabs ?? []).flatMap(
+/** Tabs from their stored form (unknown entries are dropped). */
+function reviveTabs(stored: PersistedTab[] | undefined): WorkspaceTab[] {
+  return (Array.isArray(stored) ? stored : []).flatMap(
     (tab): WorkspaceTab[] => {
       if (tab?.kind === 'query') {
         return [
@@ -220,21 +234,26 @@ function restore(): { tabs: WorkspaceTab[]; activeTabId: string | null } {
       return [];
     },
   );
+}
+
+function restore(): { tabs: WorkspaceTab[]; groups: GroupLayout } {
+  const stored = readStorage<PersistedWorkspace | null>(STORAGE_KEY, null);
+  const tabs = reviveTabs(stored?.tabs);
 
   if (tabs.length === 0) {
     const first = createQueryTab({
       title: 'query-1.sql',
-      sql: 'SELECT 1;',
+      // An extra window starts empty (its tabs come from the main window).
+      sql: isExtraWindow ? '' : 'SELECT 1;',
     });
 
-    return { tabs: [first], activeTabId: first.id };
+    return { tabs: [first], groups: { side: [], active: [first.id, null], focused: 0 } };
   }
 
-  const activeTabId = tabs.some((tab) => tab.id === stored?.activeTabId)
-    ? (stored?.activeTabId ?? null)
-    : tabs[0].id;
-
-  return { tabs, activeTabId };
+  const groups = stored?.groups
+    ? parseGroupLayout(stored.groups)
+    : { side: [], active: [stored?.activeTabId ?? null, null] as GroupLayout['active'], focused: 0 as const };
+  return { tabs, groups };
 }
 
 /**
@@ -253,10 +272,8 @@ const PERSIST_DELAY_MS = 600;
 /** Last JSON written; result-only changes (running, results) write nothing. */
 let lastPersisted: string | null = null;
 
-function persist(tabs: WorkspaceTab[], activeTabId: string | null) {
-  const data: PersistedWorkspace = {
-    activeTabId,
-    tabs: tabs.map((tab): PersistedTab =>
+function serializeTab(tab: WorkspaceTab): PersistedTab {
+  return (
       tab.kind === 'er' || tab.kind === 'compare' || tab.kind === 'activity'
         ? { ...tab }
         : tab.kind === 'query'
@@ -285,14 +302,36 @@ function persist(tabs: WorkspaceTab[], activeTabId: string | null) {
             view: tab.view,
             ...(tab.filters?.length ? { filters: tab.filters } : {}),
             ...(tab.pinned ? { pinned: true } : {}),
-          },
-    ),
+          }
+  );
+}
+
+function persist(tabs: WorkspaceTab[], groups: GroupLayout) {
+  const ids = new Set(tabs.map((tab) => tab.id));
+  const data: PersistedWorkspace = {
+    activeTabId: resolveGroups(tabs, groups).activeTabId,
+    tabs: tabs.map(serializeTab),
+    groups: { ...groups, side: groups.side.filter((id) => ids.has(id)) },
   };
 
   const json = JSON.stringify(data);
   if (json === lastPersisted) return;
   lastPersisted = json;
   writeStorageText(STORAGE_KEY, json);
+}
+
+/** The tabs with one moved to `toIndex` among its group's tabs (pinned tabs stay first). */
+function reorderInGroup(tabs: WorkspaceTab[], layout: GroupLayout, id: string, toIndex: number): WorkspaceTab[] {
+  const view = resolveGroups(tabs, layout);
+  const others = view.tabsOf(view.groupOf(id)).filter((tab) => tab.id !== id);
+  const without = tabs.filter((tab) => tab.id !== id);
+  const anchor = others[toIndex];
+  const globalIndex = anchor
+    ? without.indexOf(anchor)
+    : others.length
+      ? without.indexOf(others[others.length - 1]) + 1
+      : without.length;
+  return moveTabTo(tabs, id, globalIndex);
 }
 
 function nextQueryTitle(tabs: WorkspaceTab[]): string {
@@ -385,9 +424,8 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
 
   const [initial] = useState(restore);
   const [tabs, setTabs] = useState<WorkspaceTab[]>(initial.tabs);
-  const [activeTabId, setActiveTabId] = useState<string | null>(
-    initial.activeTabId,
-  );
+  const [groups, setGroups] = useState<GroupLayout>(initial.groups);
+
 
   // Gives async operations access to the current tab.
   const tabsRef = useRef(tabs);
@@ -395,16 +433,28 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
     tabsRef.current = tabs;
   }, [tabs]);
 
-  const activeTabIdRef = useRef(activeTabId);
+  /**
+   * Makes a tab active (in its group, which gets the focus); a tab just added
+   * joins the focused group. Accepts an updater of the focused group's active id.
+   */
+  const setActiveTabId = useCallback((next: string | null | ((active: string | null) => string | null)) => {
+    setGroups((previous) => {
+      const current = tabsRef.current;
+      const id = typeof next === 'function' ? next(resolveGroups(current, previous).activeTabId) : next;
+      return activate(previous, current, id);
+    });
+  }, []);
+
+  const groupsRef = useRef(groups);
   useEffect(() => {
-    activeTabIdRef.current = activeTabId;
-    const timer = window.setTimeout(() => persist(tabs, activeTabId), PERSIST_DELAY_MS);
+    groupsRef.current = groups;
+    const timer = window.setTimeout(() => persist(tabs, groups), PERSIST_DELAY_MS);
     return () => window.clearTimeout(timer);
-  }, [tabs, activeTabId]);
+  }, [tabs, groups]);
 
   // Write pending changes when the window closes or reloads.
   useEffect(() => {
-    const flush = () => persist(tabsRef.current, activeTabIdRef.current);
+    const flush = () => persist(tabsRef.current, groupsRef.current);
     window.addEventListener('pagehide', flush);
     window.addEventListener('beforeunload', flush);
     return () => {
@@ -443,7 +493,7 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
 
       return tab.id;
     },
-    [defaultManualCommit],
+    [defaultManualCommit, setActiveTabId],
   );
 
   const openSavedQuery = useCallback(
@@ -465,7 +515,7 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
         savedSql: saved.sql,
       });
     },
-    [openQueryTab],
+    [openQueryTab, setActiveTabId],
   );
 
   const openTableTab = useCallback(
@@ -515,7 +565,7 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
       setTabs((previous) => [...previous, tab]);
       setActiveTabId(tab.id);
     },
-    [],
+    [setActiveTabId],
   );
 
   const openErTab = useCallback((connectionId: string, schema: string) => {
@@ -533,7 +583,7 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
 
     setTabs((previous) => [...previous, tab]);
     setActiveTabId(tab.id);
-  }, []);
+  }, [setActiveTabId]);
 
   /** The connection's Activity Monitor tab (switches to it if already open). */
   const openActivityTab = useCallback((connectionId: string) => {
@@ -547,14 +597,14 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
     const tab: ActivityTab = { kind: 'activity', id: newId(), connectionId };
     setTabs((previous) => [...previous, tab]);
     setActiveTabId(tab.id);
-  }, []);
+  }, [setActiveTabId]);
 
   /** New schema comparison tab; the source is preselected when given. */
   const openCompareTab = useCallback((source: SchemaRef | null = null) => {
     const tab: CompareTab = { kind: 'compare', id: newId(), connectionId: null, source, target: null };
     setTabs((previous) => [...previous, tab]);
     setActiveTabId(tab.id);
-  }, []);
+  }, [setActiveTabId]);
 
   const closeTab = useCallback((id: string) => {
     const current = tabsRef.current;
@@ -583,11 +633,7 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
     }
 
     setTabs(remaining);
-    setActiveTabId((active) =>
-      active === id
-        ? (remaining[Math.min(index, remaining.length - 1)]?.id ?? null)
-        : active,
-    );
+    setGroups((previous) => afterClose(previous, current, id));
   }, []);
 
   const queryTab = (tabId: string) =>
@@ -1095,7 +1141,7 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
         ? null
         : active,
     );
-  }, []);
+  }, [setActiveTabId]);
 
   /** Moves a tab (drag and drop in the tab bar). */
   const moveTab = useCallback((id: string, toIndex: number) => {
@@ -1138,7 +1184,7 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
       });
       setActiveTabId(copy.id);
     },
-    [defaultManualCommit],
+    [defaultManualCommit, setActiveTabId],
   );
 
   /** Opens a script file, or switches to the tab that already has it. */
@@ -1160,17 +1206,99 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
         ...(file.connectionId !== undefined && { connectionId: file.connectionId }),
       });
     },
-    [openQueryTab],
+    [openQueryTab, setActiveTabId],
   );
 
-  // If the active tab was closed, select the first tab.
-  const resolvedActiveId =
-    tabs.find((tab) => tab.id === activeTabId)?.id ?? tabs[0]?.id ?? null;
+  /** Moves a tab within its group: `toIndex` is its position in the group after the move. */
+  const moveTabInGroup = useCallback((id: string, toIndex: number) => {
+    setTabs((previous) => reorderInGroup(previous, groupsRef.current, id, toIndex));
+  }, []);
+
+  /** Moves a tab to the left or right group (creating the split), optionally at a position there. */
+  const moveTabToGroup = useCallback((id: string, group: Group, toIndex?: number) => {
+    // A tab opened in the same event is not in tabsRef yet: it counts as the last tab on the left.
+    const current = tabsRef.current.some((tab) => tab.id === id)
+      ? tabsRef.current
+      : [...tabsRef.current, { id } as WorkspaceTab];
+    const layout = moveToGroup(groupsRef.current, current, id, group);
+    groupsRef.current = layout;
+    setGroups(layout);
+    if (toIndex !== undefined) setTabs((previous) => reorderInGroup(previous, layout, id, toIndex));
+  }, []);
+
+  const focusGroup = useCallback((group: Group) => {
+    setGroups((previous) => focusGroupIn(previous, tabsRef.current, group));
+  }, []);
+
+  const unsplit = useCallback(() => {
+    setGroups((previous) => unsplitIn(previous, tabsRef.current));
+  }, []);
+
+  /**
+   * Moves a tab to a new window (written under the window's storage key, then
+   * removed here without ending its transaction session: the window reattaches
+   * to it). Returns the window id, or why the tab cannot move now.
+   */
+  const detachTab = useCallback((id: string): { windowId: string } | { error: string } => {
+    const current = tabsRef.current;
+    const tab = current.find((item) => item.id === id);
+    if (!tab) return { error: 'The tab is no longer open.' };
+    if (tab.kind === 'query' && (tab.running || tab.explaining || tab.txBusy)) {
+      return { error: 'Wait for the query to finish before moving the tab to another window.' };
+    }
+    if (tab.kind === 'query' && persistableSql(tab.sql) !== tab.sql) {
+      return { error: 'This script is too large to move to another window. Save it to a file and open it there.' };
+    }
+    const windowId = newWindowId();
+    writeStorageText(
+      workspaceKey(windowId),
+      JSON.stringify({
+        tabs: [serializeTab(tab)],
+        activeTabId: tab.id,
+      } satisfies PersistedWorkspace),
+    );
+    const remaining = current.filter((item) => item.id !== id);
+    setTabs(remaining.length > 0 ? remaining : [createQueryTab({ title: 'query-1.sql' })]);
+    setGroups((previous) => afterClose(previous, current, id));
+    return { windowId };
+  }, []);
+
+  /** Takes back the tabs of a closed window (they open in the focused group). Returns how many. */
+  const adoptWindowTabs = useCallback(
+    (windowId: string): number => {
+      const stored = takeWindowTabs<PersistedWorkspace>(windowId);
+      const known = new Set(tabsRef.current.map((tab) => tab.id));
+      // Empty new query tabs (a window's starting tab) are not worth bringing back.
+      const adopted = reviveTabs(stored?.tabs).filter(
+        (tab) =>
+          !known.has(tab.id) &&
+          !(tab.kind === 'query' && !tab.sql.trim() && !tab.filePath && !tab.savedQueryId && !tab.txSessionId),
+      );
+      if (adopted.length === 0) return 0;
+      setTabs((previous) => [...previous, ...adopted]);
+      const focus = adopted.find((tab) => tab.id === stored?.activeTabId) ?? adopted[0];
+      // All of them join the focused group; the window's active tab is shown.
+      for (const tab of adopted) setActiveTabId(tab.id);
+      setActiveTabId(focus.id);
+      return adopted.length;
+    },
+    [setActiveTabId],
+  );
+
+  const view = resolveGroups(tabs, groups);
 
   return {
     tabs,
-    activeTabId: resolvedActiveId,
+    activeTabId: view.activeTabId,
     setActiveTabId,
+    /** Split editor state: groups, their tabs and active tabs, the focused group. */
+    groups: view,
+    focusGroup,
+    moveTabToGroup,
+    moveTabInGroup,
+    unsplit,
+    detachTab,
+    adoptWindowTabs,
     updateTab,
     updateQueryTab,
     openQueryTab,

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { Activity, ArrowLeftRight, FileCode2, Loader2, Network, Pin, Plus, Table2, X } from '../icons';
 
 import { hasPendingTransaction, isDirty, type WorkspaceTab } from '../hooks/useWorkspaceTabs';
@@ -22,9 +22,32 @@ interface TabsBarProps {
   menuFor?: (tab: WorkspaceTab) => MenuEntry[];
   /** Environment label and read-only state of the tab's connection. */
   safetyOf?: (connectionId: string | null) => ConnectionSafety;
+  /** Split editor: false for the group without the focus (its active tab is dimmed). */
+  focused?: boolean;
+  /** A tab dragged from the other group was dropped here, at this position. */
+  onReceive?: (id: string, toIndex: number) => void;
+  /** A tab was dragged out of the window: open it in a new window at this screen point. */
+  onDetach?: (id: string, position: { x: number; y: number }) => void;
+  /** Buttons at the right end of the bar. */
+  actions?: ReactNode;
 }
 
-const TAB_DRAG_TYPE = 'application/x-tiger-tab';
+/** Drag data type of tabs (also read by the split editor drop zones). */
+export const TAB_DRAG_TYPE = 'application/x-tiger-tab';
+
+const isTabDrag = (event: DragEvent) => event.dataTransfer.types.includes(TAB_DRAG_TYPE);
+
+/** Whether a drag ended outside the window (screen coordinates). */
+function droppedOutside(event: DragEvent): boolean {
+  const { screenX: x, screenY: y } = event;
+  if (x === 0 && y === 0) return false;
+  return (
+    x < window.screenX ||
+    y < window.screenY ||
+    x > window.screenX + window.outerWidth ||
+    y > window.screenY + window.outerHeight
+  );
+}
 
 /** Name shown on a tab: query tabs have their own title; the others show the object they open. */
 function tabLabel(tab: WorkspaceTab) {
@@ -69,6 +92,10 @@ export default function TabsBar({
   onUnpin,
   menuFor,
   safetyOf,
+  focused = true,
+  onReceive,
+  onDetach,
+  actions,
 }: TabsBarProps) {
   const listRef = useRef<HTMLDivElement>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -101,16 +128,37 @@ export default function TabsBar({
     setEditingId(null);
   };
 
-  const drop = (targetId: string, after: boolean) => {
-    if (!dragId || !onMove || dragId === targetId) return;
-    const from = tabs.findIndex((tab) => tab.id === dragId);
-    let to = tabs.findIndex((tab) => tab.id === targetId) + (after ? 1 : 0);
+  /** Drop of a tab (from this bar or the other group's) before or after a tab; null target: at the end. */
+  const drop = (draggedId: string, targetId: string | null, after: boolean) => {
+    if (!draggedId || draggedId === targetId) return;
+    const from = tabs.findIndex((tab) => tab.id === draggedId);
+    let to = targetId === null ? tabs.length : tabs.findIndex((tab) => tab.id === targetId) + (after ? 1 : 0);
+    if (from === -1) {
+      onReceive?.(draggedId, to);
+      return;
+    }
+    if (!onMove) return;
     if (from < to) to -= 1;
-    if (to !== from) onMove(dragId, to);
+    if (to !== from) onMove(draggedId, to);
   };
 
   return (
-    <div className="h-11 shrink-0 flex items-center border-b border-(--c-292d36) bg-(--c-171a21)">
+    <div
+      className="h-11 shrink-0 flex items-center border-b border-(--c-292d36) bg-(--c-171a21)"
+      // Dropping on the bar outside the tabs moves the tab to the end.
+      onDragOver={(event) => {
+        if (!isTabDrag(event) || (event.target as Element).closest('[data-tab-id]')) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'move';
+      }}
+      onDrop={(event) => {
+        if (!isTabDrag(event) || (event.target as Element).closest('[data-tab-id]')) return;
+        event.preventDefault();
+        drop(event.dataTransfer.getData(TAB_DRAG_TYPE), null, true);
+        setDropAt(null);
+        setDragId(null);
+      }}
+    >
       {menu && (
         <ContextMenu
           x={menu.x}
@@ -143,6 +191,9 @@ export default function TabsBar({
           );
           const editing = editingId === tab.id;
           const marker = dropAt?.id === tab.id && dragId !== tab.id ? dropAt : null;
+          const activeClass = focused
+            ? 'bg-(--c-111318) text-white border-t-2 border-t-blue-500'
+            : 'bg-(--c-111318) text-gray-300 border-t-2 border-t-(--c-343a46)';
 
           return (
             <div
@@ -158,7 +209,7 @@ export default function TabsBar({
                 setDragId(tab.id);
               }}
               onDragOver={(event) => {
-                if (!dragId || !event.dataTransfer.types.includes(TAB_DRAG_TYPE)) return;
+                if (!isTabDrag(event)) return;
                 event.preventDefault();
                 event.dataTransfer.dropEffect = 'move';
                 const rect = event.currentTarget.getBoundingClientRect();
@@ -172,13 +223,18 @@ export default function TabsBar({
               }}
               onDrop={(event) => {
                 event.preventDefault();
-                if (marker) drop(tab.id, marker.after);
+                const dragged = event.dataTransfer.getData(TAB_DRAG_TYPE);
+                if (marker || (dragged && dragged !== tab.id)) drop(dragged, tab.id, marker?.after ?? false);
                 setDropAt(null);
                 setDragId(null);
               }}
-              onDragEnd={() => {
+              onDragEnd={(event) => {
                 setDropAt(null);
                 setDragId(null);
+                // Dropped outside the window: the tab moves to a new window there.
+                if (onDetach && event.dataTransfer.dropEffect === 'none' && droppedOutside(event)) {
+                  onDetach(tab.id, { x: event.screenX, y: event.screenY });
+                }
               }}
               onClick={() => onSelect(tab.id)}
               onDoubleClick={() => startRename(tab)}
@@ -202,11 +258,9 @@ export default function TabsBar({
                   onClose(tab.id);
                 }
               }}
-              title={editing ? undefined : `${baseTitle}${badges.length ? ` (${badges.join(', ')})` : ''}\n${tab.kind === 'query' ? 'Double-click to rename · ' : ''}Drag to reorder`}
+              title={editing ? undefined : `${baseTitle}${badges.length ? ` (${badges.join(', ')})` : ''}\n${tab.kind === 'query' ? 'Double-click to rename · ' : ''}Drag to reorder${onDetach ? ', or out of the window to open it in a new one' : ''}`}
               className={`group relative h-full shrink-0 px-4 flex items-center gap-2 border-r border-(--c-292d36) text-xs cursor-pointer select-none ${
-                active
-                  ? 'bg-(--c-111318) text-white border-t-2 border-t-blue-500'
-                  : 'text-gray-500 hover:text-gray-300'
+                active ? activeClass : 'text-gray-500 hover:text-gray-300'
               } ${envColor && !active ? 'border-t-2' : ''} ${dragId === tab.id ? 'opacity-50' : ''}`}
               style={
                 envColor
@@ -332,6 +386,8 @@ export default function TabsBar({
       >
         <Plus size={16} />
       </button>
+      <span className="h-full flex-1" />
+      {actions}
     </div>
   );
 }

@@ -104,6 +104,15 @@ declare global {
       setTheme?: (theme: 'dark' | 'light') => void;
       /** Memory usage of the Electron processes (RAM indicator). */
       memory?: () => Promise<DesktopProcessMemory[]>;
+      /** Extra app windows (tabs moved to a new window). */
+      windows?: {
+        /** Opens (or focuses) the window with this id, optionally at a screen point. */
+        open: (id: string, position?: { x: number; y: number }) => Promise<void>;
+        /** Ids of the extra windows that are open. */
+        list: () => Promise<string[]>;
+        /** Main window: an extra window closed. Returns a function that stops listening. */
+        onClosed: (listener: (id: string) => void) => () => void;
+      };
       /** App updates from GitHub Releases. */
       updates?: {
         getState: () => Promise<DesktopUpdateState>;

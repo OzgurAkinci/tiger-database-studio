@@ -41,6 +41,19 @@ contextBridge.exposeInMainWorld('desktopAPI', {
   setTheme: (theme) => ipcRenderer.send('tiger:set-theme', theme),
   /** Memory usage of the Electron processes. */
   memory: () => ipcRenderer.invoke('tiger:memory'),
+  /** Extra windows: tabs moved out of the main window. */
+  windows: {
+    /** Opens (or focuses) the window with this id, optionally at a screen point. */
+    open: (id, point) => ipcRenderer.invoke('tiger:open-window', id, point ?? null),
+    /** Ids of the extra windows that are open. */
+    list: () => ipcRenderer.invoke('tiger:list-windows'),
+    /** Main window: an extra window closed. Returns a function that stops listening. */
+    onClosed: (listener) => {
+      const handler = (_event, id) => listener(id);
+      ipcRenderer.on('tiger:window-closed', handler);
+      return () => ipcRenderer.removeListener('tiger:window-closed', handler);
+    },
+  },
   /** App updates from GitHub Releases (see updater.cjs). */
   updates: {
     getState: () => ipcRenderer.invoke('tiger:update-state'),
