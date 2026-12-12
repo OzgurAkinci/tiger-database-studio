@@ -80,8 +80,6 @@ export interface QueryTab {
 
 /** Fields every non-query tab may carry. */
 interface TabExtras {
-  /** Name given by the user (replaces the generated label). */
-  customTitle?: string;
   pinned?: boolean;
 }
 
@@ -100,7 +98,6 @@ export interface TableTab {
   view: 'structure' | 'data' | 'ddl';
   /** Initial filter of tabs opened through a foreign key. */
   filters?: TableFilter[];
-  customTitle?: string;
   pinned?: boolean;
 }
 
@@ -151,7 +148,7 @@ type PersistedTab =
     }
   | Pick<
       TableTab,
-      'kind' | 'id' | 'connectionId' | 'schema' | 'table' | 'tableType' | 'view' | 'filters' | 'customTitle' | 'pinned'
+      'kind' | 'id' | 'connectionId' | 'schema' | 'table' | 'tableType' | 'view' | 'filters' | 'pinned'
     >
   | ErTab
   | CompareTab
@@ -287,7 +284,6 @@ function persist(tabs: WorkspaceTab[], activeTabId: string | null) {
             tableType: tab.tableType,
             view: tab.view,
             ...(tab.filters?.length ? { filters: tab.filters } : {}),
-            ...(tab.customTitle ? { customTitle: tab.customTitle } : {}),
             ...(tab.pinned ? { pinned: true } : {}),
           },
     ),
@@ -1106,15 +1102,12 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
     setTabs((previous) => moveTabTo(previous, id, toIndex));
   }, []);
 
-  /** Renames a tab; an empty name restores the generated label of non-query tabs. */
+  /** Renames a query tab (other tabs are named after the object they show). */
   const renameTab = useCallback((id: string, title: string) => {
     const name = title.trim();
+    if (!name) return;
     setTabs((previous) =>
-      previous.map((tab) => {
-        if (tab.id !== id) return tab;
-        if (tab.kind === 'query') return name ? { ...tab, title: name } : tab;
-        return { ...tab, customTitle: name || undefined };
-      }),
+      previous.map((tab) => (tab.id === id && tab.kind === 'query' ? { ...tab, title: name } : tab)),
     );
   }, []);
 

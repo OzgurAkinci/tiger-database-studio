@@ -26,8 +26,8 @@ interface TabsBarProps {
 
 const TAB_DRAG_TYPE = 'application/x-tiger-tab';
 
-/** Generated name of a tab (without the user's custom title). */
-function defaultLabel(tab: WorkspaceTab) {
+/** Name shown on a tab: query tabs have their own title; the others show the object they open. */
+function tabLabel(tab: WorkspaceTab) {
   if (tab.kind === 'query') return tab.title;
   if (tab.kind === 'er') return `ER · ${tab.schema}`;
   if (tab.kind === 'activity') return 'Activity';
@@ -41,10 +41,6 @@ function defaultLabel(tab: WorkspaceTab) {
     return `${tab.table} · ${summary.length > 24 ? `${summary.slice(0, 23)}…` : summary}`;
   }
   return tab.table;
-}
-
-function tabLabel(tab: WorkspaceTab) {
-  return tab.kind === 'query' ? tab.title : (tab.customTitle ?? defaultLabel(tab));
 }
 
 function tabTooltip(tab: WorkspaceTab) {
@@ -90,8 +86,9 @@ export default function TabsBar({
       ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [activeTabId, tabs.length]);
 
+  /** Only query tabs can be renamed: the others are named after the object they show. */
   const startRename = (tab: WorkspaceTab) => {
-    if (!onRename) return;
+    if (!onRename || tab.kind !== 'query') return;
     setEditingId(tab.id);
     setDraft(tabLabel(tab));
   };
@@ -119,7 +116,9 @@ export default function TabsBar({
           x={menu.x}
           y={menu.y}
           items={[
-            ...(onRename ? [{ label: 'Rename…', onSelect: () => startRename(menu.tab) } satisfies MenuEntry] : []),
+            ...(onRename && menu.tab.kind === 'query'
+              ? [{ label: 'Rename…', onSelect: () => startRename(menu.tab) } satisfies MenuEntry]
+              : []),
             ...(menuFor?.(menu.tab) ?? []),
           ]}
           onClose={() => setMenu(null)}
@@ -203,7 +202,7 @@ export default function TabsBar({
                   onClose(tab.id);
                 }
               }}
-              title={editing ? undefined : `${baseTitle}${badges.length ? ` (${badges.join(', ')})` : ''}\nDouble-click to rename · drag to reorder`}
+              title={editing ? undefined : `${baseTitle}${badges.length ? ` (${badges.join(', ')})` : ''}\n${tab.kind === 'query' ? 'Double-click to rename · ' : ''}Drag to reorder`}
               className={`group relative h-full shrink-0 px-4 flex items-center gap-2 border-r border-(--c-292d36) text-xs cursor-pointer select-none ${
                 active
                   ? 'bg-(--c-111318) text-white border-t-2 border-t-blue-500'

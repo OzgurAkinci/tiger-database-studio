@@ -612,8 +612,8 @@ function App() {
   const renameTab = async (id: string, title: string) => {
     const tab = workspace.tabs.find((item) => item.id === id);
     const name = title.trim();
-    if (!tab || (tab.kind === 'query' && !name)) return;
-    if (tab.kind === 'query' && tab.filePath && window.desktopAPI?.files) {
+    if (tab?.kind !== 'query' || !name) return;
+    if (tab.filePath && window.desktopAPI?.files) {
       try {
         const renamed = await window.desktopAPI.files.rename({ filePath: tab.filePath, name });
         workspace.updateQueryTab(id, { filePath: renamed.filePath, title: renamed.name });
@@ -622,7 +622,7 @@ function App() {
       }
       return;
     }
-    if (tab.kind === 'query' && tab.savedQueryId) {
+    if (tab.savedQueryId) {
       try {
         await queriesApi.updateSavedQuery(tab.savedQueryId, { name });
       } catch (error) {
