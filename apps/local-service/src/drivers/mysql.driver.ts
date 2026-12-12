@@ -40,6 +40,7 @@ import {
   assertAffectedRows,
   groupCompletionRows,
 } from './database-driver.interface';
+import { mysqlTypeName, typeList } from './column-types';
 import { readSet, withResultSets, writeSet } from './result-sets';
 import { buildIndexDdl } from './ddl-builders';
 import { describeMySqlPasswordError, PasswordChangeError } from './password-change';
@@ -534,6 +535,7 @@ export class MySqlDriver implements DatabaseDriver {
       return withResultSets(
         {
           columns: statement.fields?.map((field) => field.name) ?? [],
+          ...(isRead && { columnTypes: typeList(statement.fields!.map(mysqlTypeName)) }),
           rows,
           rowCount: isRead ? rows.length : statement.affectedRows,
           durationMs,
@@ -546,6 +548,7 @@ export class MySqlDriver implements DatabaseDriver {
                 item.fields.map((field) => field.name),
                 item.rows,
                 options.maxRows,
+                typeList(item.fields.map(mysqlTypeName)),
               )
             : writeSet(item.affectedRows),
         ),
@@ -694,7 +697,8 @@ export class MySqlDriver implements DatabaseDriver {
                 AND kcu.REFERENCED_TABLE_NAME IS NOT NULL
             ) AS isForeignKey,
 
-            c.ORDINAL_POSITION AS position
+            c.ORDINAL_POSITION AS position,
+            NULLIF(c.COLUMN_COMMENT, '') AS comment
 
           FROM information_schema.COLUMNS c
 
@@ -714,6 +718,7 @@ export class MySqlDriver implements DatabaseDriver {
         isPrimaryKey: number;
         isForeignKey: number;
         position: number;
+        comment: string | null;
       }>).map((row) => ({
         name: row.name,
         dataType: row.dataType,
@@ -722,6 +727,7 @@ export class MySqlDriver implements DatabaseDriver {
         isPrimaryKey: Boolean(row.isPrimaryKey),
         isForeignKey: Boolean(row.isForeignKey),
         position: Number(row.position),
+        comment: row.comment ?? null,
       }));
     });
   }

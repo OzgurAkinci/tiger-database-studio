@@ -568,6 +568,27 @@ public final class JdbcBridge {
         return stripQuotes(meta.getColumnLabel(column));
     }
 
+    /** Column type name (e.g. VARCHAR(50), DECIMAL(11,2)); null if the driver cannot report it. */
+    static String columnTypeName(ResultSetMetaData meta, int column) {
+        try {
+            String name = meta.getColumnTypeName(column);
+            if (name == null || name.isEmpty()) return null;
+            String upper = name.toUpperCase();
+            if (upper.contains("(")) return name;
+            if (upper.matches(".*(CHAR|BINARY|GRAPHIC)$")) {
+                int size = meta.getPrecision(column);
+                return size > 0 ? name + "(" + size + ")" : name;
+            }
+            if (upper.matches("DECIMAL|NUMERIC|DEC")) {
+                int precision = meta.getPrecision(column);
+                return precision > 0 ? name + "(" + precision + "," + Math.max(0, meta.getScale(column)) + ")" : name;
+            }
+            return name;
+        } catch (SQLException | RuntimeException error) {
+            return null;
+        }
+    }
+
     static String stripQuotes(String label) {
         if (label != null && label.length() >= 2 && label.startsWith("\"") && label.endsWith("\"")) {
             return label.substring(1, label.length() - 1).replace("\"\"", "\"");
@@ -580,6 +601,8 @@ public final class JdbcBridge {
         int count = meta.getColumnCount();
         List<Object> columns = new ArrayList<>();
         for (int i = 1; i <= count; i++) columns.add(columnLabel(meta, i));
+        List<Object> columnTypes = new ArrayList<>();
+        for (int i = 1; i <= count; i++) columnTypes.add(columnTypeName(meta, i));
 
         List<Object> rows = new ArrayList<>();
         boolean truncated = false;
@@ -595,6 +618,7 @@ public final class JdbcBridge {
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("columns", columns);
+        result.put("columnTypes", columnTypes);
         result.put("rows", rows);
         result.put("truncated", truncated);
         return result;

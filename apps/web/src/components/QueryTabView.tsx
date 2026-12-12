@@ -40,6 +40,7 @@ import ResizeHandle from './ResizeHandle';
 import ResultGrid from './ResultGrid';
 import SqlEditor, { type CursorPosition, type SqlEditorHandle } from './SqlEditor';
 import { stableComponent } from '../lib/latestCallbacks';
+import { buildColumnInfo } from '../lib/columnInfo';
 
 interface QueryTabViewProps {
   tab: QueryTab;
@@ -119,6 +120,10 @@ export default function QueryTabView({
       : (readSets.at(-1) ?? null);
   /** Result shown in the grid, exports and the status bar. */
   const shown = resultSets && activeSet !== null ? resultSets[activeSet] : result;
+  const shownColumnInfo = useMemo(
+    () => (shown ? buildColumnInfo(shown.columns, shown.columnTypes) : undefined),
+    [shown],
+  );
   // MongoDB documents can also be shown as a tree.
   const [documentView, setDocumentView] = useDocumentView();
   const documentTree = isMongo(connection?.type) && documentView === 'tree';
@@ -589,6 +594,7 @@ export default function QueryTabView({
                       searchTarget={searchSlot}
                       tableName={resultTable}
                       databaseType={connection?.type ?? null}
+                      columnInfo={shownColumnInfo}
                     />
                   ) : (
                     // A single-table result can be edited in place (without writing SQL).
@@ -612,6 +618,7 @@ export default function QueryTabView({
                       onOpenRelated={onOpenRelated}
                       treeView={documentTree}
                       valueTypes={shown.valueTypes ?? null}
+                      columnTypes={shown.columnTypes ?? null}
                     />
                   )}
                 </div>

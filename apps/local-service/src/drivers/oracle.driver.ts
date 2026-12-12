@@ -32,6 +32,7 @@ import { buildIndexDdl, buildSequenceDdl, buildTableDdl } from './ddl-builders';
 import { formatDdl } from './ddl-format';
 import { describeOraclePasswordError, PasswordChangeError } from './password-change';
 import type { ResultSet } from '@tiger-database-studio/contracts';
+import { typeList } from './column-types';
 import { readSet, withResultSets, writeSet } from './result-sets';
 import { PoolRegistry } from './pool-registry';
 import { oracleDialect } from './sql-dialects';
@@ -102,6 +103,17 @@ export function planRowsToNodes(rows: PlanRow[]): ExplainPlanNode[] {
   }
 
   return roots;
+}
+
+/** Result column type from oracledb metadata (e.g. `VARCHAR2(30)`, `NUMBER(10,2)`). */
+function oracleTypeName(column: { dbTypeName?: string; byteSize?: number; precision?: number; scale?: number }): string | null {
+  const name = column.dbTypeName;
+  if (!name) return null;
+  if (/^(N?VARCHAR2|N?CHAR|RAW)$/.test(name) && column.byteSize) return `${name}(${column.byteSize})`;
+  if (name === 'NUMBER' && column.precision) {
+    return column.scale ? `NUMBER(${column.precision},${column.scale})` : `NUMBER(${column.precision})`;
+  }
+  return name;
 }
 
 export class OracleDriver implements DatabaseDriver {
@@ -368,11 +380,13 @@ export class OracleDriver implements DatabaseDriver {
               result.metaData.map((column) => column.name),
               allRows,
               options.maxRows,
+              typeList(result.metaData.map(oracleTypeName)),
             ),
           );
 
           last = {
             columns: result.metaData.map((column) => column.name),
+            columnTypes: typeList(result.metaData.map(oracleTypeName)),
             rows,
             rowCount: rows.length,
             durationMs: 0,
@@ -522,7 +536,11 @@ export class OracleDriver implements DatabaseDriver {
             JOIN all_cons_columns kc ON kc.owner = k.owner AND kc.constraint_name = k.constraint_name
             WHERE k.constraint_type = 'R' AND k.owner = c.owner AND k.table_name = c.table_name
               AND kc.column_name = c.column_name
-          ) THEN 1 ELSE 0 END AS "isForeignKey"
+          ) THEN 1 ELSE 0 END AS "isForeignKey",
+          (
+            SELECT cc.comments FROM all_col_comments cc
+            WHERE cc.owner = c.owner AND cc.table_name = c.table_name AND cc.column_name = c.column_name
+          ) AS "comment"
         FROM all_tab_columns c
         WHERE c.owner = :owner AND c.table_name = :tbl
         ORDER BY c.column_id
@@ -539,6 +557,7 @@ export class OracleDriver implements DatabaseDriver {
       isPrimaryKey: Number(row.isPrimaryKey) === 1,
       isForeignKey: Number(row.isForeignKey) === 1,
       position: Number(row.position),
+      comment: typeof row.comment === 'string' && row.comment ? row.comment : null,
     }));
   }
 

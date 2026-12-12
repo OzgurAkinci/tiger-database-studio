@@ -54,6 +54,18 @@ declare global {
     error?: string;
   }
 
+  /** SQL script file read from disk. */
+  interface DesktopSqlFile {
+    filePath: string;
+    name: string;
+    bytes: Uint8Array;
+  }
+
+  interface DesktopSavedFile {
+    filePath: string;
+    name: string;
+  }
+
   /** Root package.json version (vite.config.ts `define`). */
   const __APP_VERSION__: string;
 
@@ -69,6 +81,23 @@ declare global {
       serviceUrl: string | null;
       /** Native file picker; null if cancelled. */
       selectFile?: (kind: 'sqlite' | 'sqlite-new' | 'ssh-key') => Promise<string | null>;
+      /** SQL script files on disk; the dialogs open in `directory` (else Documents). */
+      files?: {
+        open: (options?: { directory?: string | null }) => Promise<DesktopSqlFile | null>;
+        read: (filePath: string) => Promise<DesktopSqlFile | null>;
+        saveAs: (options: {
+          suggestedName: string;
+          text: string;
+          directory?: string | null;
+          bom?: boolean;
+        }) => Promise<DesktopSavedFile | null>;
+        /** Writes back to a file picked earlier (or an existing script file). */
+        save: (options: { filePath: string; text: string; bom?: boolean }) => Promise<DesktopSavedFile>;
+        /** Renames the file in its folder (adds .sql when there is no script extension). */
+        rename: (options: { filePath: string; name: string }) => Promise<DesktopSavedFile>;
+        reveal: (filePath: string) => Promise<void>;
+        pathFor: (file: File) => string | null;
+      };
       /** Window command from the title bar menu. */
       windowCommand?: (command: DesktopWindowCommand) => Promise<void>;
       /** Matches the window control (minimize/maximize/close) colors to the theme. */

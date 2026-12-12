@@ -25,6 +25,7 @@ import { splitStatements } from '../lib/sqlStatements';
 import { ScriptProgress, type StatementMarks } from '../lib/scriptRun';
 import { ENVIRONMENTS, type EnvironmentInfo } from '../lib/environments';
 import { readStorage, writeStorageText } from '../lib/storage';
+import { moveTabTo, pinnedFirst } from '../lib/tabOrder';
 import type { AppSettings } from './useSettings';
 
 export type ResultPanel = 'results' | 'messages' | 'plan';
@@ -69,6 +70,19 @@ export interface QueryTab {
   tx: TransactionState | null;
   /** Commit / rollback in progress. */
   txBusy: boolean;
+  /** Script file on disk the tab was opened from or saved to (desktop app). */
+  filePath: string | null;
+  /** The file started with a UTF-8 BOM; it is kept when saving. */
+  fileBom: boolean;
+  /** Pinned tabs stay at the left and are skipped by "Close Others / All". */
+  pinned?: boolean;
+}
+
+/** Fields every non-query tab may carry. */
+interface TabExtras {
+  /** Name given by the user (replaces the generated label). */
+  customTitle?: string;
+  pinned?: boolean;
 }
 
 /** Whether the tab may have uncommitted changes. */
@@ -86,9 +100,11 @@ export interface TableTab {
   view: 'structure' | 'data' | 'ddl';
   /** Initial filter of tabs opened through a foreign key. */
   filters?: TableFilter[];
+  customTitle?: string;
+  pinned?: boolean;
 }
 
-export interface ErTab {
+export interface ErTab extends TabExtras {
   kind: 'er';
   id: string;
   connectionId: string;
@@ -101,7 +117,7 @@ export interface SchemaRef {
 }
 
 /** Schema comparison (source → target). */
-export interface CompareTab {
+export interface CompareTab extends TabExtras {
   kind: 'compare';
   id: string;
   /** Target connection: the tab takes this connection's environment color. */
@@ -111,7 +127,7 @@ export interface CompareTab {
 }
 
 /** Activity Monitor: sessions and locks in the connection's database. */
-export interface ActivityTab {
+export interface ActivityTab extends TabExtras {
   kind: 'activity';
   id: string;
   connectionId: string;
@@ -125,10 +141,17 @@ type PersistedTab =
   | Pick<
       QueryTab,
       'kind' | 'id' | 'title' | 'connectionId' | 'sql' | 'savedQueryId' | 'savedSql'
-    > & { schema?: string | null; manualCommit?: boolean; txSessionId?: string | null }
+    > & {
+      schema?: string | null;
+      manualCommit?: boolean;
+      txSessionId?: string | null;
+      filePath?: string | null;
+      fileBom?: boolean;
+      pinned?: boolean;
+    }
   | Pick<
       TableTab,
-      'kind' | 'id' | 'connectionId' | 'schema' | 'table' | 'tableType' | 'view' | 'filters'
+      'kind' | 'id' | 'connectionId' | 'schema' | 'table' | 'tableType' | 'view' | 'filters' | 'customTitle' | 'pinned'
     >
   | ErTab
   | CompareTab
@@ -169,6 +192,8 @@ function createQueryTab(
     txSessionId: null,
     tx: null,
     txBusy: false,
+    filePath: null,
+    fileBom: false,
     ...init,
   };
 }
@@ -184,6 +209,9 @@ function restore(): { tabs: WorkspaceTab[]; activeTabId: string | null } {
             ...tab,
             manualCommit: tab.manualCommit === true,
             txSessionId: typeof tab.txSessionId === 'string' ? tab.txSessionId : null,
+            filePath: typeof tab.filePath === 'string' ? tab.filePath : null,
+            fileBom: tab.fileBom === true,
+            pinned: tab.pinned === true,
           }),
         ];
       }
@@ -247,6 +275,8 @@ function persist(tabs: WorkspaceTab[], activeTabId: string | null) {
             // To reattach to the open session after a reload.
             manualCommit: tab.manualCommit,
             txSessionId: tab.txSessionId,
+            ...(tab.filePath ? { filePath: tab.filePath, fileBom: tab.fileBom } : {}),
+            ...(tab.pinned ? { pinned: true } : {}),
           }
         : {
             kind: 'table',
@@ -257,6 +287,8 @@ function persist(tabs: WorkspaceTab[], activeTabId: string | null) {
             tableType: tab.tableType,
             view: tab.view,
             ...(tab.filters?.length ? { filters: tab.filters } : {}),
+            ...(tab.customTitle ? { customTitle: tab.customTitle } : {}),
+            ...(tab.pinned ? { pinned: true } : {}),
           },
     ),
   };
@@ -278,9 +310,13 @@ function nextQueryTitle(tabs: WorkspaceTab[]): string {
   }
 }
 
+/** Saved query or script file with edits not yet saved (new scratch tabs are never "dirty"). */
 export function isDirty(tab: QueryTab): boolean {
-  return tab.savedQueryId !== null && tab.sql !== tab.savedSql;
+  return (tab.savedQueryId !== null || tab.filePath !== null) && tab.sql !== tab.savedSql;
 }
+
+const samePath = (a: string, b: string) =>
+  /^[a-z]:[\\/]/i.test(a) ? a.toLowerCase() === b.toLowerCase() : a === b;
 
 /**
  * Manages the query and table tabs of the workspace.
@@ -1065,6 +1101,75 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
     );
   }, []);
 
+  /** Moves a tab (drag and drop in the tab bar). */
+  const moveTab = useCallback((id: string, toIndex: number) => {
+    setTabs((previous) => moveTabTo(previous, id, toIndex));
+  }, []);
+
+  /** Renames a tab; an empty name restores the generated label of non-query tabs. */
+  const renameTab = useCallback((id: string, title: string) => {
+    const name = title.trim();
+    setTabs((previous) =>
+      previous.map((tab) => {
+        if (tab.id !== id) return tab;
+        if (tab.kind === 'query') return name ? { ...tab, title: name } : tab;
+        return { ...tab, customTitle: name || undefined };
+      }),
+    );
+  }, []);
+
+  const setTabPinned = useCallback((id: string, pinned: boolean) => {
+    setTabs((previous) =>
+      pinnedFirst(previous.map((tab) => (tab.id === id ? { ...tab, pinned: pinned || undefined } : tab))),
+    );
+  }, []);
+
+  /** Copy of a query tab (SQL, connection, schema) next to it, as a new unsaved tab. */
+  const duplicateTab = useCallback(
+    (id: string) => {
+      const source = tabsRef.current.find((tab) => tab.id === id);
+      if (source?.kind !== 'query') return;
+      const base = source.title.replace(/\.sql$/i, '');
+      const copy = createQueryTab({
+        title: `${base} (copy).sql`,
+        sql: source.sql,
+        connectionId: source.connectionId,
+        schema: source.schema,
+        manualCommit: defaultManualCommit(source.connectionId),
+      });
+      setTabs((previous) => {
+        const index = previous.findIndex((tab) => tab.id === id);
+        const next = [...previous];
+        next.splice(index + 1, 0, copy);
+        return pinnedFirst(next);
+      });
+      setActiveTabId(copy.id);
+    },
+    [defaultManualCommit],
+  );
+
+  /** Opens a script file, or switches to the tab that already has it. */
+  const openFileTab = useCallback(
+    (file: { filePath: string; name: string; text: string; bom: boolean; connectionId?: string | null }) => {
+      const existing = tabsRef.current.find(
+        (tab) => tab.kind === 'query' && tab.filePath !== null && samePath(tab.filePath, file.filePath),
+      );
+      if (existing) {
+        setActiveTabId(existing.id);
+        return existing.id;
+      }
+      return openQueryTab({
+        title: file.name,
+        sql: file.text,
+        savedSql: file.text,
+        filePath: file.filePath,
+        fileBom: file.bom,
+        ...(file.connectionId !== undefined && { connectionId: file.connectionId }),
+      });
+    },
+    [openQueryTab],
+  );
+
   // If the active tab was closed, select the first tab.
   const resolvedActiveId =
     tabs.find((tab) => tab.id === activeTabId)?.id ?? tabs[0]?.id ?? null;
@@ -1082,6 +1187,11 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
     openCompareTab,
     openActivityTab,
     closeTab,
+    moveTab,
+    renameTab,
+    setTabPinned,
+    duplicateTab,
+    openFileTab,
     runQuery,
     explainQuery,
     cancelQuery,

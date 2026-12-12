@@ -123,3 +123,28 @@ export async function saveSqlFile(name: string, text: string): Promise<boolean> 
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   return true;
 }
+
+/** Folder of a file path (Windows or POSIX separators). */
+export function directoryOf(filePath: string): string {
+  const index = Math.max(filePath.lastIndexOf('/'), filePath.lastIndexOf('\\'));
+  return index > 0 ? filePath.slice(0, index) : filePath;
+}
+
+const LAST_DIRECTORY_KEY = 'tiger.lastScriptDirectory';
+
+/** Folder of the last opened or saved script; the file dialogs start there. */
+export function lastScriptDirectory(): string | null {
+  try {
+    return window.localStorage.getItem(LAST_DIRECTORY_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function rememberScriptDirectory(filePath: string): void {
+  try {
+    window.localStorage.setItem(LAST_DIRECTORY_KEY, directoryOf(filePath));
+  } catch {
+    // Ignore.
+  }
+}

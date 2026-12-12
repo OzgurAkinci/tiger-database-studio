@@ -24,6 +24,7 @@ import {
 import type { ActivityAction, ActivitySnapshot, ResultSet } from '@tiger-database-studio/contracts';
 import { CLICKHOUSE_ACTIVITY_SQL, clickhouseActivity } from './activity';
 import { describeClickHousePasswordError, PasswordChangeError } from './password-change';
+import { typeList } from './column-types';
 import { readSet, withResultSets, writeSet } from './result-sets';
 import { PoolRegistry } from './pool-registry';
 import { clickhouseDialect } from './sql-dialects';
@@ -233,11 +234,17 @@ export class ClickHouseDriver implements DatabaseDriver {
         const allRows = body.data;
         const rows = allRows.slice(0, options.maxRows);
         sets.push(
-          readSet(body.meta?.map((column) => column.name) ?? [], allRows, options.maxRows),
+          readSet(
+            body.meta?.map((column) => column.name) ?? [],
+            allRows,
+            options.maxRows,
+            typeList(body.meta?.map((column) => column.type) ?? []),
+          ),
         );
 
         last = {
           columns: body.meta?.map((column) => column.name) ?? [],
+          columnTypes: typeList(body.meta?.map((column) => column.type) ?? []),
           rows,
           rowCount: rows.length,
           durationMs: 0,
@@ -320,10 +327,11 @@ export class ClickHouseDriver implements DatabaseDriver {
       default_expression: string;
       is_in_primary_key: number;
       position: number;
+      comment: string;
     }>(
       connection,
       password,
-      `SELECT name, type, default_expression, is_in_primary_key, position
+      `SELECT name, type, default_expression, is_in_primary_key, position, comment
        FROM system.columns
        WHERE database = {db:String} AND table = {table:String}
        ORDER BY position`,
@@ -338,6 +346,7 @@ export class ClickHouseDriver implements DatabaseDriver {
       isPrimaryKey: Boolean(Number(row.is_in_primary_key)),
       isForeignKey: false,
       position: Number(row.position),
+      comment: row.comment || null,
     }));
   }
 

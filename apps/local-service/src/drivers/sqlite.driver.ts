@@ -23,6 +23,7 @@ import {
   groupCompletionRows,
 } from './database-driver.interface';
 import type { ResultSet } from '@tiger-database-studio/contracts';
+import { typeList } from './column-types';
 import { withResultSets, writeSet } from './result-sets';
 import { formatDdl } from './ddl-format';
 import { sqliteDialect } from './sql-dialects';
@@ -66,8 +67,11 @@ function readRows(
     rows.push(row as Record<string, unknown>);
   }
 
+  const columnTypes = typeList(statement.columns().map((column) => column.type));
   return {
     columns: statement.columns().map((column) => column.name),
+    // Declared type of the source column (null for expressions).
+    ...(columnTypes && { columnTypes }),
     rows,
     truncated,
   };
@@ -243,7 +247,7 @@ export class SqliteDriver implements DatabaseDriver {
       };
     }
 
-    const { columns, rows, truncated } = readRows(
+    const { columns, columnTypes, rows, truncated } = readRows(
       statement,
       parameters,
       options.maxRows,
@@ -251,6 +255,7 @@ export class SqliteDriver implements DatabaseDriver {
 
     return {
       columns,
+      ...(columnTypes && { columnTypes }),
       rows,
       rowCount: rows.length,
       durationMs: Math.round(performance.now() - startedAt),
@@ -284,6 +289,7 @@ export class SqliteDriver implements DatabaseDriver {
       let changes = 0;
       let lastRead: {
         columns: string[];
+        columnTypes?: Array<string | null>;
         rows: Record<string, unknown>[];
         truncated: boolean;
       } | null = null;

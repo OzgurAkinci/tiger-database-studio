@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -35,6 +35,7 @@ import DocumentViewToggle from './DocumentViewToggle';
 import { useDocumentView } from '../hooks/useDocumentView';
 import ExportMenu from './ExportMenu';
 import ImportDialog from './ImportDialog';
+import { buildColumnInfo } from '../lib/columnInfo';
 import ResultGrid from './ResultGrid';
 import ReviewChangesDialog from './ReviewChangesDialog';
 
@@ -165,6 +166,11 @@ export default function TableDataViewer({
   const [documentView, setDocumentView] = useDocumentView();
   const treeView = mongo && documentView === 'tree';
   const primaryKey = columns.filter((column) => column.isPrimaryKey).map((column) => column.name);
+  const dataColumns = data?.columns;
+  const columnInfo = useMemo(
+    () => buildColumnInfo(dataColumns ?? [], null, { columns, label: `${schema}.${table}` }),
+    [dataColumns, columns, schema, table],
+  );
   const canUpdate = canEdit && primaryKey.length > 0;
 
   const editing = useRowEditing({
@@ -579,6 +585,7 @@ export default function TableDataViewer({
               {...foreignKeys}
               startIndex={offset + 1}
               sort={sort}
+              columnInfo={columnInfo}
               onSortChange={(next) =>
                 guard(() => {
                   setSort(next);

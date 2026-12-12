@@ -29,6 +29,7 @@ import {
 } from './database-driver.interface';
 import { buildIndexDdl, buildSequenceDdl } from './ddl-builders';
 import { describeSqlServerPasswordError, PasswordChangeError } from './password-change';
+import { typeList } from './column-types';
 import { readSet, withResultSets } from './result-sets';
 import { PoolRegistry } from './pool-registry';
 import { mssqlDialect } from './sql-dialects';
@@ -61,6 +62,27 @@ export function recordsetColumns(recordset: IRecordSet<Row> | undefined): string
   return Object.values(recordset.columns)
     .sort((a, b) => a.index - b.index)
     .map((column) => column.name);
+}
+
+/** Column types of a recordset (e.g. `nvarchar(50)`, `decimal(12,2)`), in column order. */
+export function recordsetColumnTypes(recordset: IRecordSet<Row> | undefined): Array<string | null> | undefined {
+  if (!recordset?.columns) return undefined;
+  return typeList(
+    Object.values(recordset.columns)
+      .sort((a, b) => a.index - b.index)
+      .map((column) => {
+        const declaration = (column.type as { declaration?: string } | undefined)?.declaration;
+        if (!declaration) return null;
+        const { length, precision, scale } = column as { length?: number; precision?: number; scale?: number };
+        if (/char|binary/.test(declaration) && length !== undefined) {
+          // Lengths are in bytes for n-types in some driver versions; MAX is reported as a huge or negative value.
+          const size = length < 0 || length > 8000 ? 'max' : declaration.startsWith('n') && length > 4000 ? length / 2 : length;
+          return `${declaration}(${size})`;
+        }
+        if (/decimal|numeric/.test(declaration) && precision) return `${declaration}(${precision},${scale ?? 0})`;
+        return declaration;
+      }),
+  );
 }
 
 const pad = (value: number, length = 2) => String(value).padStart(length, '0');
@@ -383,6 +405,7 @@ export class MssqlDriver implements DatabaseDriver {
       return withResultSets(
         {
           columns: recordsetColumns(last),
+          ...(last && { columnTypes: recordsetColumnTypes(last) }),
           rows,
           rowCount: last ? rows.length : affected,
           durationMs,
@@ -391,7 +414,7 @@ export class MssqlDriver implements DatabaseDriver {
         },
         recordsets
           .filter((set) => recordsetColumns(set).length > 0)
-          .map((set) => readSet(recordsetColumns(set), [...set], options.maxRows)),
+          .map((set) => readSet(recordsetColumns(set), [...set], options.maxRows, recordsetColumnTypes(set))),
       );
     } catch (error) {
       if (timedOut) {
@@ -566,7 +589,15 @@ export class MssqlDriver implements DatabaseDriver {
               AND tc.TABLE_SCHEMA = c.TABLE_SCHEMA AND tc.TABLE_NAME = c.TABLE_NAME
               AND k.COLUMN_NAME = c.COLUMN_NAME
           ) THEN 1 ELSE 0 END AS isForeignKey,
-          c.ORDINAL_POSITION AS position
+          c.ORDINAL_POSITION AS position,
+          CAST((
+            SELECT TOP 1 ep.value
+            FROM sys.extended_properties ep
+            WHERE ep.class = 1
+              AND ep.name = 'MS_Description'
+              AND ep.major_id = OBJECT_ID(QUOTENAME(c.TABLE_SCHEMA) + '.' + QUOTENAME(c.TABLE_NAME))
+              AND ep.minor_id = COLUMNPROPERTY(ep.major_id, c.COLUMN_NAME, 'ColumnId')
+          ) AS nvarchar(4000)) AS comment
         FROM INFORMATION_SCHEMA.COLUMNS c
         WHERE c.TABLE_SCHEMA = @p1 AND c.TABLE_NAME = @p2
         ORDER BY c.ORDINAL_POSITION
@@ -582,6 +613,7 @@ export class MssqlDriver implements DatabaseDriver {
       isPrimaryKey: Boolean(row.isPrimaryKey),
       isForeignKey: Boolean(row.isForeignKey),
       position: Number(row.position),
+      comment: (row.comment as string | null) ?? null,
     }));
   }
 

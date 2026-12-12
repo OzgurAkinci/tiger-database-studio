@@ -53,6 +53,7 @@ export const Network = createIcon(data.Network, 'Network');
 export const PanelLeftClose = createIcon(data.PanelLeftClose, 'PanelLeftClose');
 export const PanelLeftOpen = createIcon(data.PanelLeftOpen, 'PanelLeftOpen');
 export const Pencil = createIcon(data.Pencil, 'Pencil');
+export const Pin = createIcon(data.Pin, 'Pin');
 export const Play = createIcon(data.Play, 'Play');
 export const Plus = createIcon(data.Plus, 'Plus');
 export const RefreshCw = createIcon(data.RefreshCw, 'RefreshCw');

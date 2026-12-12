@@ -35,6 +35,7 @@ import {
 import { buildSequenceDdl } from './ddl-builders';
 import { describePostgresPasswordError, PasswordChangeError } from './password-change';
 import { md5PasswordHash, scramSha256Verifier } from './password-hash';
+import { pgTypeName, typeList } from './column-types';
 import { readSet, withResultSets, writeSet } from './result-sets';
 import { postgresDialect } from './sql-dialects';
 import { stripTrailingSemicolons } from './sql-splitter';
@@ -382,6 +383,7 @@ export class PostgreSqlDriver implements DatabaseDriver {
       return withResultSets(
         {
           columns: fields.map((field) => field.name),
+          ...(isRead && { columnTypes: typeList(fields.map(pgTypeName)) }),
           rows,
           rowCount: isRead ? rows.length : (result?.rowCount ?? 0),
           durationMs,
@@ -394,6 +396,7 @@ export class PostgreSqlDriver implements DatabaseDriver {
                 item.fields.map((field) => field.name),
                 item.rows as Record<string, unknown>[],
                 options.maxRows,
+                typeList(item.fields.map(pgTypeName)),
               )
             : writeSet(item.rowCount ?? 0),
         ),
@@ -572,7 +575,13 @@ export class PostgreSqlDriver implements DatabaseDriver {
                 AND kcu.column_name = c.column_name
             ) AS "isForeignKey",
 
-            c.ordinal_position AS position
+            c.ordinal_position AS position,
+
+            -- ordinal_position is the column's attnum.
+            pg_catalog.col_description(
+              format('%I.%I', c.table_schema, c.table_name)::regclass,
+              c.ordinal_position::int
+            ) AS comment
 
           FROM information_schema.columns c
 
@@ -592,6 +601,7 @@ export class PostgreSqlDriver implements DatabaseDriver {
         isPrimaryKey: row.isPrimaryKey,
         isForeignKey: row.isForeignKey,
         position: Number(row.position),
+        comment: row.comment ?? null,
       }));
     });
   }

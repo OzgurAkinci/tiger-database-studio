@@ -12,6 +12,7 @@ import { errorMessage } from '../api/client';
 import { useForeignKeyNavigation, type OpenRelated } from '../hooks/useForeignKeyNavigation';
 import { useAppSettings } from '../hooks/useSettings';
 import { useRowEditing } from '../hooks/useRowEditing';
+import { buildColumnInfo } from '../lib/columnInfo';
 import { databases } from '../lib/databases';
 import { connectionSafety } from '../lib/environments';
 import { PATH_SEPARATOR, valueAt } from '../lib/documentTree';
@@ -47,6 +48,8 @@ interface EditableQueryResultProps {
   treeView?: boolean;
   /** BSON types the JSON values hide (QueryResult.valueTypes), for the tree. */
   valueTypes?: Array<Record<string, string>> | null;
+  /** Column types reported with the result (QueryResult.columnTypes). */
+  columnTypes?: ReadonlyArray<string | null> | null;
 }
 
 /**
@@ -138,6 +141,7 @@ export default function EditableQueryResult({
   onOpenRelated,
   treeView = false,
   valueTypes = null,
+  columnTypes = null,
 }: EditableQueryResultProps) {
   const settings = useAppSettings();
   const safety = connectionSafety(connection);
@@ -168,8 +172,8 @@ export default function EditableQueryResult({
         ? `${databases[connection.type].label} results cannot be edited here`
         : null;
 
-  // Table columns (primary key, types).
-  const columnsKey = target && connectionId && !connectionReason ? `${connectionId}|${target.schema}|${target.table}` : null;
+  // Table columns (primary key, types; also the header tooltips when editing is off).
+  const columnsKey = target && connectionId ? `${connectionId}|${target.schema}|${target.table}` : null;
   const [tableColumns, setTableColumns] = useState<{ key: string; columns: DatabaseColumn[] | null; error?: string } | null>(null);
   useEffect(() => {
     if (!columnsKey || !target || !connectionId) return;
@@ -236,6 +240,27 @@ export default function EditableQueryResult({
       return select.star || select.plain.some((name) => name.toLowerCase() === lower);
     },
   });
+
+  // Header tooltips: reported types plus the table's metadata for columns selected as-is.
+  const columnInfo = useMemo(
+    () =>
+      buildColumnInfo(
+        columns,
+        columnTypes,
+        loaded?.columns && target && select
+          ? {
+              columns: loaded.columns,
+              label: `${target.schema}.${target.table}`,
+              isTableColumn: (column) => {
+                const lower = column.toLowerCase();
+                if (select.derived.some((name) => name.toLowerCase() === lower)) return false;
+                return select.star || select.plain.some((name) => name.toLowerCase() === lower);
+              },
+            }
+          : null,
+      ),
+    [columns, columnTypes, loaded, target, select],
+  );
 
   const isWritable = (column: string) =>
     Boolean(editable?.writable.has(column)) && !editable!.keyColumns.includes(column);
@@ -391,6 +416,7 @@ export default function EditableQueryResult({
           searchTarget={searchTarget}
           tableName={tableName}
           databaseType={connection?.type ?? null}
+          columnInfo={columnInfo}
           {...(editable && { primaryKey: editable.keyColumns })}
           {...foreignKeys}
           {...(canEdit && {
