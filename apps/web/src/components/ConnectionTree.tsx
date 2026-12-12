@@ -33,6 +33,8 @@ interface ConnectionTreeProps
   onReorderCollections: (orderedIds: string[]) => void;
   /** Creates a new collection and moves the connection into it. */
   onNewCollectionFor: (connectionId: string) => void;
+  /** Opens the export dialog with the collection's connections selected. */
+  onExportCollection?: (collectionId: string) => void;
 }
 
 const hasType = (event: DragEvent, type: string) =>
@@ -55,6 +57,7 @@ export default function ConnectionTree({
   onMoveConnection,
   onReorderCollections,
   onNewCollectionFor,
+  onExportCollection,
   ...props
 }: ConnectionTreeProps) {
   const explorerProps = { ...props, collections, onMoveConnection, onNewCollectionFor };
@@ -66,6 +69,21 @@ export default function ConnectionTree({
     () => new Set(readStorage<string[]>(COLLAPSED_KEY, [])),
   );
   const [dropTarget, setDropTarget] = useState<string | null>(null);
+
+  // Reveal in Explorer: open the collection that holds the connection.
+  const revealCollection = props.reveal
+    ? (connections.find((connection) => connection.id === props.reveal?.connectionId)?.collection_id ?? null)
+    : null;
+  const [revealApplied, setRevealApplied] = useState<number | null>(null);
+  if (props.reveal && revealApplied !== props.reveal.nonce) {
+    setRevealApplied(props.reveal.nonce);
+    if (revealCollection && collapsed.has(revealCollection)) {
+      const next = new Set(collapsed);
+      next.delete(revealCollection);
+      writeStorage(COLLAPSED_KEY, [...next]);
+      setCollapsed(next);
+    }
+  }
 
   const toggle = (id: string) =>
     setCollapsed((previous) => {
@@ -156,6 +174,9 @@ export default function ConnectionTree({
       },
       { separator: true },
       { label: 'Edit Collection…', onSelect: () => onEditCollection(collection) },
+      ...(onExportCollection
+        ? [{ label: 'Export Collection…', onSelect: () => onExportCollection(collection.id) }]
+        : []),
       { label: 'Delete Collection…', onSelect: () => onDeleteCollection(collection) },
     ];
   };

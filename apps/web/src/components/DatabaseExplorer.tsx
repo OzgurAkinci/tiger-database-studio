@@ -24,7 +24,7 @@ import {
   X,
   Zap,
 } from '../icons';
-import { useCallback, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type {
   ConnectionCollection,
   ConnectionProfile,
@@ -54,6 +54,19 @@ export interface ActiveTableRef {
   schema: string;
   table: string;
 }
+
+/** Item to scroll to and flash in the tree (Quick Open → Reveal in Explorer). */
+export interface ExplorerReveal {
+  connectionId: string;
+  schema?: string;
+  folder?: SchemaFolder;
+  name?: string;
+  /** Changes on every request, so the same item can be revealed again. */
+  nonce: number;
+}
+
+const revealKey = (connectionId: string, schema?: string, folder?: string, name?: string) =>
+  [connectionId, schema ?? '', folder ?? '', name ?? ''].join('\u0000');
 
 export interface DatabaseExplorerProps {
   connections: ConnectionProfile[];
@@ -97,9 +110,19 @@ export interface DatabaseExplorerProps {
   onMoveConnection?: (connectionId: string, collectionId: string | null) => void;
   /** Creates a new collection and moves the connection into it. */
   onNewCollectionFor?: (connectionId: string) => void;
+  reveal?: ExplorerReveal | null;
+  /** Opens the export dialog with these connections selected. */
+  onExportConnections?: (connectionIds: string[]) => void;
 }
 
 const OBJECT_ICONS = { index: Key, sequence: ArrowUpDown, trigger: Zap, synonym: ExternalLink };
+/** Explorer folder of each schema object type. */
+const OBJECT_FOLDERS: Record<DatabaseSchemaObject['type'], SchemaFolder> = {
+  index: 'indexes',
+  sequence: 'sequences',
+  trigger: 'triggers',
+  synonym: 'synonyms',
+};
 const OBJECT_COLORS = {
   index: 'text-teal-400',
   sequence: 'text-amber-400',
@@ -107,7 +130,7 @@ const OBJECT_COLORS = {
   synonym: 'text-cyan-400',
 };
 
-type SchemaFolder =
+export type SchemaFolder =
   | 'tables'
   | 'views'
   | 'indexes'
@@ -175,6 +198,8 @@ export default function DatabaseExplorer({
   collections = [],
   onMoveConnection,
   onNewCollectionFor,
+  reveal = null,
+  onExportConnections,
 }: DatabaseExplorerProps) {
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuEntry[] } | null>(
     null,
@@ -192,6 +217,50 @@ export default function DatabaseExplorer({
       if (!next.delete(folderKey)) next.add(folderKey);
       return next;
     });
+
+  // Reveal: open the folder, clear a filter that would hide the item, then
+  // scroll to it once the tree has loaded it (connection and schema are expanded by the caller).
+  const ownsReveal = reveal !== null && connections.some((connection) => connection.id === reveal.connectionId);
+  const [revealApplied, setRevealApplied] = useState<number | null>(null);
+  if (ownsReveal && revealApplied !== reveal.nonce) {
+    // Adjusted while rendering (not in an effect), so the tree renders opened in one pass.
+    setRevealApplied(reveal.nonce);
+    if (reveal.schema && reveal.folder) {
+      const folderKey = `${schemaKey(reveal.connectionId, reveal.schema)}::${reveal.folder}`;
+      const shouldToggle = reveal.folder !== 'tables';
+      if (toggledFolders.has(folderKey) !== shouldToggle) {
+        const next = new Set(toggledFolders);
+        if (shouldToggle) next.add(folderKey);
+        else next.delete(folderKey);
+        setToggledFolders(next);
+      }
+    }
+    if (filters[reveal.connectionId]) setFilters({ ...filters, [reveal.connectionId]: '' });
+  }
+
+  const handledReveal = useRef<number | null>(null);
+  useEffect(() => {
+    if (!reveal || !ownsReveal || handledReveal.current === reveal.nonce) return;
+    handledReveal.current = reveal.nonce;
+
+    const target = revealKey(reveal.connectionId, reveal.schema, reveal.folder, reveal.name);
+    const started = performance.now();
+    let frame = 0;
+    const find = () => {
+      const element = document.querySelector<HTMLElement>(`[data-reveal="${CSS.escape(target)}"]`);
+      if (element) {
+        element.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        element.classList.remove('tree-reveal');
+        void element.offsetWidth;
+        element.classList.add('tree-reveal');
+        return;
+      }
+      // Tables and objects may still be loading.
+      if (performance.now() - started < 4000) frame = requestAnimationFrame(find);
+    };
+    frame = requestAnimationFrame(find);
+    return () => cancelAnimationFrame(frame);
+  }, [reveal, ownsReveal]);
 
   const connectionMenu = (connection: ConnectionProfile): MenuEntry[] => {
     const expanded = explorer.expandedConnections.has(connection.id);
@@ -269,6 +338,9 @@ export default function DatabaseExplorer({
         label: 'Copy Name',
         onSelect: () => void navigator.clipboard?.writeText(connection.name),
       },
+      ...(onExportConnections
+        ? [{ label: 'Export Connection…', onSelect: () => onExportConnections([connection.id]) }]
+        : []),
       { separator: true },
       { label: 'Delete Connection…', onSelect: () => onDelete(connection) },
     ];
@@ -413,6 +485,7 @@ export default function DatabaseExplorer({
 
               <button
                 type="button"
+                data-reveal={revealKey(connection.id)}
                 onClick={() => explorer.toggleConnection(connection.id)}
                 onDoubleClick={() => onNewQuery(connection.id)}
                 className="flex-1 min-w-0 flex items-center gap-2 px-1 py-2 text-left"
@@ -602,6 +675,7 @@ export default function DatabaseExplorer({
                       <div className="group/schema flex items-center rounded hover:bg-white/5">
                       <button
                         type="button"
+                        data-reveal={revealKey(connection.id, schema.name)}
                         onClick={() =>
                           explorer.toggleSchema(connection.id, schema.name, supportsRoutines)
                         }
@@ -700,6 +774,7 @@ export default function DatabaseExplorer({
                                   <button
                                     type="button"
                                     key={`${key}:${table.name}`}
+                                    data-reveal={revealKey(connection.id, schema.name, table.type === 'view' ? 'views' : 'tables', table.name)}
                                     onClick={() =>
                                       onOpenTable(connection.id, schema.name, table.name, table.type)
                                     }
@@ -733,6 +808,7 @@ export default function DatabaseExplorer({
                                 <button
                                   type="button"
                                   key={`${key}:routine:${routine.id}`}
+                                  data-reveal={revealKey(connection.id, schema.name, routine.type === 'procedure' ? 'procedures' : 'functions', routine.name)}
                                   onClick={() => onOpenRoutine(connection.id, schema.name, routine)}
                                   title={`${routine.type}: ${routine.name}(${routine.arguments ?? ''})${
                                     routine.returnType ? ` → ${routine.returnType}` : ''
@@ -758,6 +834,7 @@ export default function DatabaseExplorer({
                                   <button
                                     type="button"
                                     key={`${key}:${object.type}:${object.table ?? ''}:${object.name}`}
+                                    data-reveal={revealKey(connection.id, schema.name, OBJECT_FOLDERS[object.type], object.name)}
                                     onClick={() => onOpenObject?.(connection.id, schema.name, object)}
                                     onContextMenu={(event) => {
                                       event.preventDefault();

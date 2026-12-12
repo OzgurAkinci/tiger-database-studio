@@ -96,14 +96,29 @@ interface SaveFilePicker {
  * download. false if cancelled.
  */
 export async function saveSqlFile(name: string, text: string): Promise<boolean> {
-  const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+  return saveTextFile(name, text, { description: 'SQL file', mime: 'text/plain', extensions: ['.sql', '.txt'] });
+}
+
+export interface SaveFileType {
+  description: string;
+  mime: string;
+  extensions: string[];
+}
+
+/** Saves text with the system save dialog when supported, otherwise as a download; false if cancelled. */
+export async function saveTextFile(name: string, text: string, type: SaveFileType): Promise<boolean> {
+  return saveBlobFile(name, new Blob([text], { type: `${type.mime};charset=utf-8` }), type);
+}
+
+/** Saves data (such as binary cell values) like saveTextFile. */
+export async function saveBlobFile(name: string, blob: Blob, type: SaveFileType): Promise<boolean> {
   const picker = (window as Window & SaveFilePicker).showSaveFilePicker;
 
   if (picker) {
     try {
       const handle = await picker({
         suggestedName: name,
-        types: [{ description: 'SQL file', accept: { 'text/plain': ['.sql', '.txt'] } }],
+        types: [{ description: type.description, accept: { [type.mime]: type.extensions } }],
       });
       const writable = await handle.createWritable();
       await writable.write(blob);

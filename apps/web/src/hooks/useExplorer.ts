@@ -153,6 +153,21 @@ export function useExplorer() {
     [expandedSchemas, loadTables, loadRoutines, loadObjects],
   );
 
+  /** Expands a connection (and a schema) without collapsing anything: Reveal in Explorer. */
+  const expandTo = useCallback(
+    (connectionId: string, schema?: string, withRoutines = false) => {
+      setExpandedConnections((previous) => (previous.has(connectionId) ? previous : new Set(previous).add(connectionId)));
+      void loadSchemas(connectionId);
+      if (!schema) return;
+      const key = schemaKey(connectionId, schema);
+      setExpandedSchemas((previous) => (previous.has(key) ? previous : new Set(previous).add(key)));
+      void loadTables(connectionId, schema);
+      void loadObjects(connectionId, schema);
+      if (withRoutines) void loadRoutines(connectionId, schema);
+    },
+    [loadSchemas, loadTables, loadObjects, loadRoutines],
+  );
+
   const refreshConnection = useCallback(
     async (connectionId: string) => {
       const prefix = `${connectionId}::`;
@@ -220,6 +235,7 @@ export function useExplorer() {
       toggleSchema,
       refreshConnection,
       collapseConnection,
+      expandTo,
     }),
     [
       expandedConnections,
@@ -238,6 +254,7 @@ export function useExplorer() {
       toggleSchema,
       refreshConnection,
       collapseConnection,
+      expandTo,
     ],
   );
 }

@@ -16,13 +16,7 @@ import {
 import type { DatabaseType, TableSort } from '@tiger-database-studio/contracts';
 
 import { useAppSettings } from '../hooks/useSettings';
-import {
-  describeCell,
-  formatStat,
-  selectionStats,
-  toTsv,
-  type CellDetail,
-} from '../lib/cellValue';
+import { formatStat, selectionStats, toTsv } from '../lib/cellValue';
 import { dateFormatter } from '../lib/dateFormat';
 import { formatCellValue } from '../lib/format';
 import type { MenuEntry } from '../lib/menu';
@@ -35,6 +29,7 @@ import {
   toMarkdown,
 } from '../lib/resultFormats';
 import { matchesShortcut, shortcutFor } from '../lib/shortcuts';
+import CellValueViewer from './CellValueViewer';
 import ContextMenu from './ContextMenu';
 
 export type RowState = 'new' | 'deleted' | 'selected' | null;
@@ -1104,7 +1099,7 @@ export default function ResultGrid({
         )}
 
         {detailCell && (
-          <CellDetailPanel
+          <CellValueViewer
             column={columns[detailCell.pos.col]}
             rowNumber={startIndex + sourceIndex(detailCell.pos.row)}
             value={detailCell.value}
@@ -1326,140 +1321,5 @@ function Stat({ label, value }: { label: string; value: string }) {
     <span>
       <span className="text-gray-600">{label}:</span> <span className="text-gray-300">{value}</span>
     </span>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Cell detail panel
-// ---------------------------------------------------------------------------
-
-const KIND_LABELS: Record<CellDetail['kind'], string> = {
-  null: 'NULL',
-  boolean: 'Boolean',
-  number: 'Number',
-  json: 'JSON',
-  xml: 'XML',
-  binary: 'Binary',
-  text: 'Text',
-};
-
-function toBase64(bytes: Uint8Array): string {
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  }
-  return btoa(binary);
-}
-
-function CellDetailPanel({
-  column,
-  rowNumber,
-  value,
-  onClose,
-}: {
-  column: string;
-  rowNumber: number;
-  value: unknown;
-  onClose: () => void;
-}) {
-  const detail = useMemo(() => describeCell(value), [value]);
-  const [wrap, setWrap] = useState(true);
-  const [copied, setCopied] = useState(false);
-
-  const imageUrl = useMemo(
-    () => (detail.bytes && detail.imageMime ? `data:${detail.imageMime};base64,${toBase64(detail.bytes)}` : null),
-    [detail],
-  );
-
-  const copy = async () => {
-    const text =
-      detail.kind === 'null' ? '' : detail.kind === 'binary' ? formatCellValue(value) : detail.text;
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1200);
-    } catch {
-      // Ignore if the clipboard is unavailable.
-    }
-  };
-
-  const meta =
-    detail.kind === 'binary'
-      ? `${detail.length.toLocaleString()} bytes${detail.imageMime ? ` · ${detail.imageMime}` : ''}`
-      : detail.kind === 'null'
-        ? null
-        : `${detail.length.toLocaleString()} chars${detail.lines > 1 ? ` · ${detail.lines.toLocaleString()} lines` : ''}`;
-
-  return (
-    <aside
-      className="flex w-[min(380px,45%)] shrink-0 flex-col border-l border-(--c-292d36) bg-(--c-14171d)"
-      aria-label="Cell value"
-    >
-      <div className="flex items-center gap-2 border-b border-(--c-292d36) px-3 py-2">
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <span className="truncate text-xs font-semibold text-(--c-e5e7eb)" title={column}>
-              {column}
-            </span>
-            <span className="shrink-0 rounded bg-(--c-292e39) px-1.5 py-0.5 text-[9px] uppercase text-gray-400">
-              {KIND_LABELS[detail.kind]}
-            </span>
-          </div>
-          <div className="mt-0.5 text-[10px] text-gray-500">
-            Row {rowNumber.toLocaleString()}
-            {meta && ` · ${meta}`}
-          </div>
-        </div>
-        {detail.kind !== 'binary' && detail.kind !== 'null' && (
-          <button
-            type="button"
-            onClick={() => setWrap((current) => !current)}
-            title={wrap ? 'Do not wrap long lines' : 'Wrap long lines'}
-            className={`rounded px-1.5 py-0.5 text-[10px] ${wrap ? 'bg-blue-500/10 text-blue-400' : 'text-gray-500 hover:text-white'}`}
-          >
-            Wrap
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={() => void copy()}
-          title="Copy value"
-          className="rounded p-1 text-gray-500 hover:bg-(--c-292e39) hover:text-white"
-        >
-          {copied ? <Check size={13} className="text-emerald-400" /> : <Copy size={13} />}
-        </button>
-        <button
-          type="button"
-          onClick={onClose}
-          title="Close (Esc)"
-          className="rounded p-1 text-gray-500 hover:bg-(--c-292e39) hover:text-white"
-        >
-          <X size={13} />
-        </button>
-      </div>
-
-      <div className="min-h-0 flex-1 overflow-auto p-3">
-        {detail.kind === 'null' ? (
-          <span className="text-xs italic text-gray-600">NULL</span>
-        ) : (
-          <>
-            {imageUrl && (
-              <img
-                src={imageUrl}
-                alt={`${column} (row ${rowNumber})`}
-                className="mb-3 max-h-64 max-w-full rounded border border-(--c-292d36) bg-[repeating-conic-gradient(#8882_0%_25%,transparent_0%_50%)] bg-[length:16px_16px]"
-              />
-            )}
-            <pre
-              className={`font-mono text-[12px] leading-relaxed text-(--c-d5d8df) ${
-                wrap && detail.kind !== 'binary' ? 'whitespace-pre-wrap break-words' : 'whitespace-pre'
-              }`}
-            >
-              {detail.text}
-            </pre>
-          </>
-        )}
-      </div>
-    </aside>
   );
 }

@@ -9,10 +9,13 @@ import { invalidateMetadataCache } from '../lib/sql-completion';
  */
 export function useCompletion(connectionIds: Array<string | null>) {
   const [cache, setCache] = useState<Record<string, CompletionMetadata>>({});
+  /** Connections whose metadata is being loaded (Quick Open shows "Indexing"). */
+  const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set());
   const requested = useRef(new Set<string>());
 
   const load = useCallback(async (connectionId: string) => {
     requested.current.add(connectionId);
+    setPending((previous) => new Set(previous).add(connectionId));
 
     try {
       const metadata = await connectionsApi.getCompletion(connectionId);
@@ -20,6 +23,12 @@ export function useCompletion(connectionIds: Array<string | null>) {
     } catch {
       // Autocompletion is optional; on error, continue with keywords only.
       requested.current.delete(connectionId);
+    } finally {
+      setPending((previous) => {
+        const next = new Set(previous);
+        next.delete(connectionId);
+        return next;
+      });
     }
   }, []);
 
@@ -47,5 +56,5 @@ export function useCompletion(connectionIds: Array<string | null>) {
     [load],
   );
 
-  return { completion: cache, invalidateCompletion: invalidate };
+  return { completion: cache, completionPending: pending, invalidateCompletion: invalidate };
 }

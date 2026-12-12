@@ -156,3 +156,13 @@ body {
 .app-no-drag {
   -webkit-app-region: no-drag;
 }
+
+/* Quick Open → Reveal in Explorer: brief highlight of the revealed tree item. */
+@keyframes tree-reveal-flash {
+  0%, 35% { background-color: color-mix(in srgb, var(--color-blue-500) 35%, transparent); }
+  100% { background-color: transparent; }
+}
+.tree-reveal {
+  animation: tree-reveal-flash 1.6s ease-out;
+  border-radius: 0.25rem;
+}

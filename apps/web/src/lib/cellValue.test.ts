@@ -2,12 +2,17 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import {
+  base64Image,
   binaryBytes,
+  cellFileName,
   describeCell,
   hexDump,
+  highlightJson,
+  highlightXml,
   numericValue,
   prettyXml,
   selectionStats,
+  tokenLines,
   toTsv,
 } from './cellValue.ts';
 import { connectionSafety } from './environments.ts';
@@ -83,6 +88,45 @@ describe('describeCell', () => {
     assert.match(hexDump(Uint8Array.from([0x41, 0x00])), /^00000000 {2}41 00 +A\.$/);
   });
 
+  it('recognises base64 images (MongoDB binary, data: URLs) but leaves other base64 as text', () => {
+    const pngBytes = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...new Array(24).fill(0)];
+    const base64 = Buffer.from(pngBytes).toString('base64');
+    const plain = describeCell(base64);
+    assert.equal(plain.kind, 'binary');
+    assert.equal(plain.imageMime, 'image/png');
+    assert.equal(plain.encoding, 'base64');
+    assert.equal(plain.length, pngBytes.length);
+    assert.equal(describeCell(`data:image/png;base64,${base64}`).imageMime, 'image/png');
+    // Words and ordinary base64 stay text.
+    assert.equal(describeCell('SGVsbG8gd29ybGQsIHRoaXMgaXMgdGV4dA==').kind, 'text');
+    assert.equal(describeCell('abcd').kind, 'text');
+    assert.equal(base64Image('not base64 at all, just a sentence.'), null);
+  });
+
+  it('reads UTF-8 text in binary values and spots SVG', () => {
+    const text = describeCell({ type: 'Buffer', data: [...Buffer.from('héllo\nworld')] });
+    assert.equal(text.utf8, 'héllo\nworld');
+    assert.equal(describeCell({ type: 'Buffer', data: [0x00, 0xff, 0x10] }).utf8, undefined);
+    assert.equal(describeCell('0x' + Buffer.from('<svg xmlns="x"/>').toString('hex')).imageMime, 'image/svg+xml');
+    const svg = describeCell('<?xml version="1.0"?>\n<svg viewBox="0 0 1 1"><rect/></svg>');
+    assert.equal(svg.kind, 'xml');
+    assert.equal(svg.svg, true);
+    assert.equal(describeCell('<note><to>A</to></note>').svg, false);
+  });
+
+  it('keeps the raw value and parsed JSON', () => {
+    const detail = describeCell('{"a": 1}');
+    assert.equal(detail.raw, '{"a": 1}');
+    assert.deepEqual(detail.json, { a: 1 });
+  });
+
+  it('names saved files after the column and content', () => {
+    assert.equal(cellFileName('photo', describeCell({ type: 'Buffer', data: [0xff, 0xd8, 0xff, 0xe0] })), 'photo.jpg');
+    assert.equal(cellFileName('payload', describeCell('{"a":1}')), 'payload.json');
+    assert.equal(cellFileName('a/b:c', describeCell('x')), 'a_b_c.txt');
+    assert.equal(cellFileName('blob', describeCell('0x00ff')), 'blob.bin');
+  });
+
   it('keeps plain text and counts lines', () => {
     const detail = describeCell('line 1\nline 2');
     assert.equal(detail.kind, 'text');
@@ -111,5 +155,49 @@ describe('format settings', () => {
     assert.equal(format.indentStyle, 'standard');
     assert.equal(format.expressionWidth, 200);
     assert.equal(format.denseOperators, true);
+  });
+});
+
+describe('highlighting', () => {
+  const kinds = (tokens: Array<{ kind: string; text: string }>) =>
+    tokens.filter((token) => token.kind !== 'text' && token.kind !== 'punct').map((token) => `${token.kind}:${token.text}`);
+
+  it('colors JSON keys, strings, numbers and literals', () => {
+    assert.deepEqual(kinds(highlightJson('{"a": "x", "b": [1.5, true, null], "c\\"d": -2e3}')), [
+      'key:"a"',
+      'string:"x"',
+      'key:"b"',
+      'number:1.5',
+      'literal:true',
+      'literal:null',
+      'key:"c\\"d"',
+      'number:-2e3',
+    ]);
+  });
+
+  it('colors XML tags, attributes, values and comments', () => {
+    assert.deepEqual(kinds(highlightXml('<?xml version="1.0"?><a id="1" hidden><!-- c --><b>t</b></a>')), [
+      'tag:xml',
+      'attr:version',
+      'string:"1.0"',
+      'tag:a',
+      'attr:id',
+      'string:"1"',
+      'attr:hidden',
+      'comment:<!-- c -->',
+      'tag:b',
+      'tag:b',
+      'tag:a',
+    ]);
+  });
+
+  it('keeps every character and splits tokens into lines', () => {
+    const source = '<a>\n  <!-- one\ntwo -->\n</a>';
+    assert.equal(highlightXml(source).map((token) => token.text).join(''), source);
+    const json = '{\n  "a": 1\n}';
+    assert.equal(highlightJson(json).map((token) => token.text).join(''), json);
+    const lines = tokenLines(highlightXml(source));
+    assert.equal(lines.length, 4);
+    assert.deepEqual(lines[2].map((token) => token.kind), ['comment']);
   });
 });

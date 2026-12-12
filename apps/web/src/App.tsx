@@ -38,6 +38,7 @@ import ConnectionDialog, {
 } from './components/ConnectionDialog';
 import ColumnDesigner from './components/ColumnDesigner';
 import ObjectDdlDialog, { type ObjectDdlRequest } from './components/ObjectDdlDialog';
+import { ExportConnectionsDialog, ImportConnectionsDialog } from './components/ConnectionTransferDialog';
 import DriversDialog from './components/DriversDialog';
 import ErDiagramView from './components/ErDiagramView';
 import QueriesPanel, { type QueriesPanelTab } from './components/QueriesPanel';
@@ -64,7 +65,18 @@ import { useDrivers } from './hooks/useDrivers';
 import { schemaKey, useExplorer } from './hooks/useExplorer';
 import { useOpenConnections } from './hooks/useOpenConnections';
 import { SettingsContext, useApplyAppearance, useSettings } from './hooks/useSettings';
-import { databases } from './lib/databases';
+import { databases, isMongo, qualifiedName, quoteIdentifier, selectFirstRows } from './lib/databases';
+import { mongoFindCommand } from './lib/mongo';
+import QuickOpen, { type QuickOpenAction } from './components/QuickOpen';
+import type { ExplorerReveal, SchemaFolder } from './components/DatabaseExplorer';
+import {
+  buildQuickOpenIndex,
+  readRecentKeys,
+  rememberRecentKey,
+  type QuickOpenCommand,
+  type QuickOpenItem,
+} from './lib/quickOpen';
+import { shortcutFromEvent } from './lib/shortcuts';
 import { DEFAULT_LAYOUT, setLayout, useLayoutSizes } from './lib/layout';
 import { shortcutFor, type CommandId } from './lib/shortcuts';
 import {
@@ -232,6 +244,15 @@ function App() {
   const key = (id: CommandId) => shortcutFor(id, settings.shortcuts) || undefined;
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  /** Quick Open palette (Ctrl+P), with the text it opens with (">" = commands). */
+  const [quickOpen, setQuickOpen] = useState<{ query: string } | null>(null);
+  const [quickOpenRecent, setQuickOpenRecent] = useState<string[]>(readRecentKeys);
+  const [quickOpenSaved, setQuickOpenSaved] = useState<SavedQuery[]>([]);
+  const [explorerReveal, setExplorerReveal] = useState<ExplorerReveal | null>(null);
+  /** Connection list export (with the connections preselected) or import. */
+  const [connectionTransfer, setConnectionTransfer] = useState<
+    { mode: 'export'; ids: string[] } | { mode: 'import' } | null
+  >(null);
   const layout = useLayoutSizes();
   const sidebarRef = useRef<HTMLElement>(null);
   const [search, setSearch] = useState('');
@@ -300,9 +321,20 @@ function App() {
     desktop?.setTheme?.(theme);
   }, [theme]);
 
-  const { completion, invalidateCompletion } = useCompletion(
-    activeTab?.kind === 'query' ? [activeTab.connectionId] : [],
+  // Quick Open indexes every database connected in this session (open pool or expanded in the explorer).
+  const indexedConnectionIds = useMemo(
+    () =>
+      quickOpen
+        ? [...new Set([...openConnections.open, ...explorer.expandedConnections])].filter((id) =>
+            connections.connections.some((connection) => connection.id === id),
+          )
+        : [],
+    [quickOpen, openConnections.open, explorer.expandedConnections, connections.connections],
   );
+  const { completion, completionPending, invalidateCompletion } = useCompletion([
+    ...(activeTab?.kind === 'query' ? [activeTab.connectionId] : []),
+    ...indexedConnectionIds,
+  ]);
 
   // ---------------------------------------------------------------------------
   // Connections
@@ -884,6 +916,13 @@ function App() {
             onSelect: () => setDriversDialog({}),
           },
           { separator: true },
+          { label: 'Import Connections…', onSelect: () => setConnectionTransfer({ mode: 'import' }) },
+          {
+            label: 'Export Connections…',
+            disabled: connections.connections.length === 0,
+            onSelect: () => setConnectionTransfer({ mode: 'export', ids: [] }),
+          },
+          { separator: true },
           {
             label: 'Open SQL File…',
             shortcut: key('openFile'),
@@ -970,6 +1009,10 @@ function App() {
             global: true,
             onSelect: () => setQueriesPanel('history'),
           },
+          { separator: true },
+          // Opened by the app-wide key handler below (also in the browser), so not `global` here.
+          { label: 'Quick Open…', shortcut: key('quickOpen'), onSelect: () => setQuickOpen({ query: '' }) },
+          { label: 'Command Palette…', shortcut: key('commandPalette'), onSelect: () => setQuickOpen({ query: '>' }) },
           { label: 'Compare Schemas', onSelect: () => workspace.openCompareTab() },
           {
             label: 'Activity Monitor',
@@ -1029,6 +1072,227 @@ function App() {
 
   useMenuShortcuts(menus, Boolean(desktop));
 
+  // ---------------------------------------------------------------------------
+  // Quick Open (Ctrl+P) and command palette (Ctrl+Shift+P)
+  // ---------------------------------------------------------------------------
+
+  const quickOpenKeys = useRef({ open: key('quickOpen'), commands: key('commandPalette') });
+  useEffect(() => {
+    quickOpenKeys.current = { open: key('quickOpen'), commands: key('commandPalette') };
+  });
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.repeat) return;
+      const pressed = shortcutFromEvent(event, window.desktopAPI?.platform === 'darwin');
+      if (!pressed) return;
+      const { open, commands } = quickOpenKeys.current;
+      if (pressed !== open && pressed !== commands) return;
+      // Captured before the editor, so Ctrl+P never prints and works everywhere.
+      event.preventDefault();
+      event.stopPropagation();
+      const query = pressed === commands ? '>' : '';
+      setQuickOpen((current) => (current && current.query === query ? null : { query }));
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, []);
+
+  // Table lists tell tables from views (the column list does not); loaded for small databases only.
+  const { loadTables } = explorer;
+  const typeRequests = useRef(new Set<string>());
+  useEffect(() => {
+    if (!quickOpen) return;
+    for (const connectionId of indexedConnectionIds) {
+      const schemas = Object.keys(completion[connectionId]?.schemas ?? {});
+      if (schemas.length > 20) continue;
+      for (const schema of schemas) {
+        const key = schemaKey(connectionId, schema);
+        // Each schema once per session (loadTables itself skips loaded ones; this skips in-flight ones).
+        if (typeRequests.current.has(key)) continue;
+        typeRequests.current.add(key);
+        void loadTables(connectionId, schema);
+      }
+    }
+  }, [quickOpen, indexedConnectionIds, completion, loadTables]);
+
+  // Saved queries are searched too; they are read when the palette opens.
+  useEffect(() => {
+    if (!quickOpen) return;
+    let cancelled = false;
+    queriesApi
+      .savedQueries()
+      .then((saved) => {
+        if (!cancelled) setQuickOpenSaved(saved);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [quickOpen]);
+
+  const quickOpenItems = useMemo(() => {
+    if (!quickOpen) return [];
+    const commands: QuickOpenCommand[] = menus
+      .filter((menu) => menu.label !== 'Edit')
+      .flatMap((menu) =>
+        menu.items.flatMap((item): QuickOpenCommand[] =>
+          'separator' in item || item.submenu?.length
+            ? []
+            : [
+                {
+                  // "View: Toggle Sidebar", like other command palettes.
+                  label: `${menu.label}: ${item.checked !== undefined ? 'Toggle ' : ''}${item.label.replace(/…$/, '')}`,
+                  group: menu.label,
+                  shortcut: item.shortcut,
+                  disabled: item.disabled,
+                  run: item.onSelect,
+                },
+              ],
+        ),
+      );
+    const indexed = new Set(indexedConnectionIds);
+    return buildQuickOpenIndex({
+      connections: connections.connections.map((connection) => ({ id: connection.id, name: connection.name })),
+      completion: Object.fromEntries(Object.entries(completion).filter(([id]) => indexed.has(id))),
+      schemas: explorer.schemas,
+      tables: explorer.tables,
+      routines: explorer.routines,
+      objects: explorer.objects,
+      tabs: workspace.tabs.map((tab) => ({
+        id: tab.id,
+        label:
+          tab.kind === 'query'
+            ? tab.title
+            : tab.kind === 'table'
+              ? `${tab.schema}.${tab.table}`
+              : tab.kind === 'er'
+                ? `ER · ${tab.schema}`
+                : tab.kind === 'activity'
+                  ? 'Activity Monitor'
+                  : 'Compare Schemas',
+        kind: tab.kind,
+        connectionId: tab.connectionId,
+        detail: tab.kind === 'query' ? (tab.filePath ?? undefined) : undefined,
+      })),
+      saved: quickOpenSaved,
+      commands,
+    });
+    // `menus` is rebuilt on every render; commands only need to be current when the palette opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [quickOpen, indexedConnectionIds, completion, connections.connections, explorer.schemas, explorer.tables, explorer.routines, explorer.objects, workspace.tabs, quickOpenSaved]);
+
+  const connectionById = (id: string | null) =>
+    id ? connections.connections.find((connection) => connection.id === id) : undefined;
+
+  /** Real type of a table found through the column list (table or view). */
+  const resolveTableType = async (connectionId: string, schema: string, table: string): Promise<'table' | 'view'> => {
+    const known = explorer.tables[schemaKey(connectionId, schema)]?.find((item) => item.name === table);
+    if (known) return known.type;
+    try {
+      const { tables } = await connectionsApi.getTables(connectionId, schema);
+      return tables.find((item) => item.name === table)?.type ?? 'table';
+    } catch {
+      return 'table';
+    }
+  };
+
+  const quickOpenTable = (item: QuickOpenItem) =>
+    item.kind === 'column' || (item.kind === 'object' && item.object?.table) ? (item.kind === 'column' ? item.parents[0] : item.object!.table!) : item.name;
+
+  const revealInExplorer = async (item: QuickOpenItem) => {
+    const connectionId = item.connectionId;
+    if (!connectionId) return;
+    const connection = connectionById(connectionId);
+    const schema = item.kind === 'connection' ? undefined : item.kind === 'schema' ? item.name : item.parents.at(-1);
+    let folder: SchemaFolder | undefined;
+    let name: string | undefined;
+    if (item.kind === 'table' || item.kind === 'view' || item.kind === 'column') {
+      name = quickOpenTable(item);
+      folder = (item.typeUnknown || item.kind === 'column' ? await resolveTableType(connectionId, schema!, name) : item.kind) === 'view' ? 'views' : 'tables';
+    } else if (item.kind === 'routine') {
+      folder = item.subtype === 'procedure' ? 'procedures' : 'functions';
+      name = item.name;
+    } else if (item.kind === 'object' && item.object) {
+      folder = ({ index: 'indexes', sequence: 'sequences', trigger: 'triggers', synonym: 'synonyms' } as const)[item.object.type];
+      name = item.name;
+    }
+    setSidebarOpen(true);
+    // The connection list filter would hide it.
+    if (connection && search && !connection.name.toLowerCase().includes(search.trim().toLowerCase())) setSearch('');
+    const supportsRoutines = item.kind === 'routine' || Boolean(explorer.routines[schemaKey(connectionId, schema ?? '')]);
+    explorer.expandTo(connectionId, schema, supportsRoutines);
+    setExplorerReveal({ connectionId, schema, folder, name, nonce: Date.now() });
+  };
+
+  const runQuickOpenAction = async (item: QuickOpenItem, action: QuickOpenAction) => {
+    setQuickOpen(null);
+    setQuickOpenRecent(rememberRecentKey(item.key));
+    const connectionId = item.connectionId;
+    const type = connectionById(connectionId)?.type;
+    const schema = item.parents.at(-1) ?? '';
+
+    if (action === 'reveal') return revealInExplorer(item);
+    if (action === 'copy') {
+      const text =
+        item.kind === 'column' || item.kind === 'schema' || item.kind === 'connection'
+          ? item.name
+          : qualifiedName(type, schema, item.name);
+      void navigator.clipboard?.writeText(text);
+      return;
+    }
+
+    switch (item.kind) {
+      case 'tab':
+        workspace.setActiveTabId(item.key.slice('tab:'.length));
+        return;
+      case 'command':
+        item.run?.();
+        return;
+      case 'saved':
+        if (item.saved) openSaved(item.saved);
+        return;
+      case 'connection':
+        if (connectionId) newQueryTab(connectionId);
+        return;
+      case 'schema':
+        if (!connectionId) return;
+        if (action === 'er') workspace.openErTab(connectionId, item.name);
+        else if (action === 'query') workspace.openQueryTab({ connectionId, schema: item.name, sql: '' });
+        else void revealInExplorer(item);
+        return;
+      case 'routine':
+        if (connectionId && item.routine) void openRoutine(connectionId, schema, item.routine);
+        return;
+      case 'object':
+        if (!connectionId || !item.object) return;
+        if (action === 'structure' && item.object.table) {
+          const tableType = await resolveTableType(connectionId, schema, item.object.table);
+          workspace.openTableTab(connectionId, schema, item.object.table, tableType, 'structure');
+        } else void openObject(connectionId, schema, item.object);
+        return;
+      case 'table':
+      case 'view':
+      case 'column': {
+        if (!connectionId) return;
+        const table = quickOpenTable(item);
+        if (action === 'query') {
+          const sql = isMongo(type)
+            ? mongoFindCommand(table)
+            : item.kind === 'column'
+              ? selectFirstRows(type, schema, table).replace('*', quoteIdentifier(type, item.name))
+              : selectFirstRows(type, schema, table);
+          workspace.openQueryTab({ connectionId, schema, sql });
+          return;
+        }
+        const tableType = item.kind === 'view' ? 'view' : item.typeUnknown || item.kind === 'column'
+          ? await resolveTableType(connectionId, schema, table)
+          : 'table';
+        workspace.openTableTab(connectionId, schema, table, tableType, action === 'structure' ? 'structure' : undefined);
+        return;
+      }
+    }
+  };
+
   const saveDialogTab = workspace.tabs.find(
     (item): item is QueryTab =>
       item.id === saveDialogTabId && item.kind === 'query',
@@ -1071,13 +1335,22 @@ function App() {
           {sidebarOpen ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}
         </button>
 
-        {/* Centered title: shows the app name when menus are present. */}
-        <div className="flex-1 min-w-0 flex items-center justify-center gap-2 px-4 pointer-events-none">
-          {showMenuBar && (
-            <span className="truncate text-xs text-gray-400">
-              {activeTab ? `${activeTabTitle} — ` : ''}Tiger Database Studio
+        {/* Centered: Quick Open search box (the window title is shown in its tooltip). */}
+        <div className="flex-1 min-w-0 flex items-center justify-center gap-2 px-4">
+          <button
+            type="button"
+            onClick={() => setQuickOpen({ query: '' })}
+            title={showMenuBar ? `${activeTab ? `${activeTabTitle} — ` : ''}Tiger Database Studio` : 'Quick Open'}
+            className="flex h-7 w-full max-w-[420px] min-w-[180px] items-center gap-2 rounded-md border border-(--c-343946) bg-(--c-111318)/60 px-2.5 text-xs text-gray-500 hover:border-(--c-4b5563) hover:text-gray-300"
+          >
+            <Search size={13} className="shrink-0" />
+            <span className="flex-1 truncate text-left">
+              {activeTab && showMenuBar ? activeTabTitle : 'Search tables, columns, queries…'}
             </span>
-          )}
+            {key('quickOpen') && (
+              <kbd className="shrink-0 text-[10.5px] text-gray-500">{formatShortcut(key('quickOpen')!)}</kbd>
+            )}
+          </button>
           {import.meta.env.DEV && (
             <span className="shrink-0 text-[9.5px] px-1.5 py-0.5 rounded bg-(--c-292e39) text-gray-400">
               DEV
@@ -1223,6 +1496,16 @@ function App() {
                   void openObject(connectionId, schema, object)
                 }
                 onObjectAction={setObjectDdl}
+                reveal={explorerReveal}
+                onExportConnections={(ids) => setConnectionTransfer({ mode: 'export', ids })}
+                onExportCollection={(collectionId) =>
+                  setConnectionTransfer({
+                    mode: 'export',
+                    ids: connections.connections
+                      .filter((connection) => connection.collection_id === collectionId)
+                      .map((connection) => connection.id),
+                  })
+                }
               />
 
               {connections.loading && (
@@ -1574,6 +1857,54 @@ function App() {
           />
         ) : null;
       })()}
+
+      {connectionTransfer?.mode === 'export' && (
+        <ExportConnectionsDialog
+          connections={connections.connections}
+          collections={connections.collections}
+          drivers={jdbcDrivers.drivers}
+          initialSelection={connectionTransfer.ids}
+          onClose={() => setConnectionTransfer(null)}
+        />
+      )}
+
+      {connectionTransfer?.mode === 'import' && (
+        <ImportConnectionsDialog
+          connections={connections.connections}
+          collections={connections.collections}
+          drivers={jdbcDrivers.drivers}
+          createCollection={connections.createCollection}
+          createConnection={connections.createConnection}
+          onClose={() => setConnectionTransfer(null)}
+        />
+      )}
+
+      {quickOpen && (
+        <QuickOpen
+          key={quickOpen.query}
+          items={quickOpenItems}
+          initialQuery={quickOpen.query}
+          recent={quickOpenRecent}
+          activeConnectionId={activeConnectionId}
+          columnsOf={(connectionId, schema, table) => completion[connectionId]?.schemas[schema]?.[table] ?? null}
+          badgeOf={(connectionId) => {
+            const info = connectionSafety(connectionById(connectionId)).info;
+            return info ? { label: info.short, color: info.color } : null;
+          }}
+          isActionAvailable={(item, action) => {
+            const mongo = isMongo(connectionById(item.connectionId)?.type);
+            if (mongo && action === 'query') return item.kind === 'table' || item.kind === 'view';
+            if (mongo && action === 'er') return false;
+            return true;
+          }}
+          indexing={indexedConnectionIds.some((id) => completionPending.has(id))}
+          notIndexed={connections.connections
+            .filter((connection) => !indexedConnectionIds.includes(connection.id))
+            .map((connection) => connection.name)}
+          onAction={(item, action) => void runQuickOpenAction(item, action)}
+          onClose={() => setQuickOpen(null)}
+        />
+      )}
 
       {objectDdl && (() => {
         const target = connections.connections.find((item) => item.id === objectDdl.connectionId);

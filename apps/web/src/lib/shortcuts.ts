@@ -19,6 +19,8 @@ export type CommandId =
   | 'settings'
   | 'toggleSidebar'
   | 'queryHistory'
+  | 'quickOpen'
+  | 'commandPalette'
   | 'findInResults';
 
 export interface CommandDefinition {
@@ -44,6 +46,8 @@ export const COMMANDS: CommandDefinition[] = [
   { id: 'settings', label: 'Settings', group: 'Application', shortcut: 'Ctrl+,' },
   { id: 'toggleSidebar', label: 'Toggle sidebar', group: 'Application', shortcut: 'Ctrl+B' },
   { id: 'queryHistory', label: 'Query history & saved', group: 'Application', shortcut: 'Ctrl+H' },
+  { id: 'quickOpen', label: 'Quick Open (search everything)', group: 'Application', shortcut: 'Ctrl+P' },
+  { id: 'commandPalette', label: 'Command palette', group: 'Application', shortcut: 'Ctrl+Shift+P' },
   { id: 'findInResults', label: 'Search in results', group: 'Results', shortcut: 'Ctrl+F' },
 ];
 
