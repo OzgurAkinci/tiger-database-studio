@@ -19,7 +19,7 @@
   "npmRebuild": false,
   "publish": {
     "provider": "github",
-    "owner": "OzgurAkinci",
+    "owner": "tiger-database-studio",
     "repo": "tiger-database-studio",
     "releaseType": "draft"
   },

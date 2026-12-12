@@ -19,7 +19,7 @@ const fs = require('fs');
 const path = require('path');
 
 /** Must match "publish" in electron-builder.json. */
-const OWNER = 'OzgurAkinci';
+const OWNER = 'tiger-database-studio';
 const REPO = 'tiger-database-studio';
 const RELEASES_URL = `https://github.com/${OWNER}/${REPO}/releases`;
 
