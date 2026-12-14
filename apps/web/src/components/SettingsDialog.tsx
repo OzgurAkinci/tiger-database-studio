@@ -595,6 +595,7 @@ export default function SettingsDialog({ settings, onClose, onSave }: SettingsDi
                   options={[
                     ['dark', 'Dark'],
                     ['dimmed', 'Dimmed'],
+                    ['tiger', 'Tiger'],
                     ['light', 'Light'],
                     ['system', 'System'],
                   ]}

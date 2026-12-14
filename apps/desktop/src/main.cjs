@@ -623,11 +623,12 @@ const usesCustomTitleBar = process.platform !== 'darwin';
 const TITLE_BAR_THEMES = {
   dark: { color: '#171a21', symbolColor: '#9ca3af' },
   dimmed: { color: '#262a33', symbolColor: '#9ca2ad' },
+  tiger: { color: '#1f1d1a', symbolColor: '#aaa097' },
   light: { color: '#dfe1e7', symbolColor: '#4b5563' },
 };
 
 /** Window background behind the page, per theme (matches --c-111318). */
-const WINDOW_BACKGROUNDS = { dark: '#111318', dimmed: '#21242c', light: '#e8e9ed' };
+const WINDOW_BACKGROUNDS = { dark: '#111318', dimmed: '#21242c', tiger: '#171513', light: '#e8e9ed' };
 
 const ZOOM_STEP = 0.5;
 

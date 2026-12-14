@@ -1,9 +1,9 @@
 import { createContext, useContext, useEffect, useSyncExternalStore } from 'react';
 
-export type ThemePreference = 'dark' | 'dimmed' | 'light' | 'system';
-export type ResolvedTheme = 'dark' | 'dimmed' | 'light';
+export type ThemePreference = 'dark' | 'dimmed' | 'tiger' | 'light' | 'system';
+export type ResolvedTheme = 'dark' | 'dimmed' | 'tiger' | 'light';
 
-/** Dark and Dimmed share dark syntax colors, scrollbars and window controls. */
+/** Every theme but Light is dark: dark scrollbars, form controls and window controls. */
 export const isDarkTheme = (theme: ResolvedTheme) => theme !== 'light';
 
 const query = '(prefers-color-scheme: dark)';

@@ -776,8 +776,23 @@ const dimmedHighlightStyle = HighlightStyle.define([
   { tag: tags.invalid, color: '#e06c75' },
 ]);
 
+/** Tiger theme: warm syntax colors around the orange accent. */
+const tigerHighlightStyle = HighlightStyle.define([
+  { tag: [tags.keyword, tags.operatorKeyword, tags.modifier, tags.controlKeyword], color: '#fb9a52' },
+  { tag: [tags.string, tags.special(tags.string), tags.regexp], color: '#b9cf8c' },
+  { tag: [tags.number, tags.bool, tags.null, tags.atom], color: '#f2c46d' },
+  { tag: [tags.comment, tags.lineComment, tags.blockComment], color: '#857b70', fontStyle: 'italic' },
+  { tag: [tags.function(tags.variableName), tags.function(tags.propertyName), tags.standard(tags.name)], color: '#8cc4d6' },
+  { tag: [tags.typeName, tags.className, tags.namespace], color: '#e8c58a' },
+  { tag: [tags.propertyName, tags.definition(tags.propertyName)], color: '#dcb995' },
+  { tag: [tags.variableName, tags.name, tags.labelName], color: '#ddd6ce' },
+  { tag: [tags.operator, tags.punctuation, tags.separator, tags.bracket], color: '#b4aaa0' },
+  { tag: [tags.special(tags.variableName), tags.self], color: '#f08a78' },
+  { tag: tags.invalid, color: '#f07178' },
+]);
+
 /**
- * Syntax colors: oneDark in the dark theme, muted colors in Dimmed and CodeMirror
+ * Syntax colors: oneDark in the dark theme, muted colors in Dimmed, warm colors in Tiger and CodeMirror
  * defaults (extended) in the light theme.
  */
 function themeExtension(theme: ResolvedTheme) {
@@ -790,7 +805,10 @@ function themeExtension(theme: ResolvedTheme) {
     },
     { dark },
   );
-  if (theme === 'dimmed') return [oneDarkTheme, base, syntaxHighlighting(dimmedHighlightStyle)];
+  // Earlier extensions win: the app's colors (base) go before oneDark's chrome so the
+  // editor takes the theme's own background, gutter and active line.
+  if (theme === 'dimmed') return [base, oneDarkTheme, syntaxHighlighting(dimmedHighlightStyle)];
+  if (theme === 'tiger') return [base, oneDarkTheme, syntaxHighlighting(tigerHighlightStyle)];
   return dark ? [oneDark, base] : [base, syntaxHighlighting(lightHighlightStyle)];
 }
 

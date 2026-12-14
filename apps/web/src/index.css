@@ -55,6 +55,30 @@
 }
 
 /*
+ * Tiger: the blue accent becomes tiger orange everywhere (buttons, focus,
+ * selection, active tabs). Amber moves toward yellow so warnings and edited
+ * cells stay distinct from the orange selection.
+ */
+:root[data-theme='tiger'] {
+  --color-white: #f3efea;
+  --color-blue-300: #fdba74;
+  --color-blue-400: #fb923c;
+  --color-blue-500: #f97316;
+  --color-blue-600: #ea580c;
+  --color-blue-700: #c2410c;
+  /* Secondary blue (table icons, links) follows the accent in a lighter tone. */
+  --color-sky-300: #fed7aa;
+  --color-sky-400: #fdba74;
+  --color-sky-500: #fb923c;
+  --color-amber-100: #fef9c3;
+  --color-amber-200: #fef08a;
+  --color-amber-300: #fde047;
+  --color-amber-400: #facc15;
+  --color-amber-500: #eab308;
+  --selection: rgba(249, 115, 22, 0.32);
+}
+
+/*
  * Result grid text: softer than the UI's near-white in the dark themes, so
  * large tables are easier on the eyes.
  */
@@ -67,6 +91,11 @@
   --grid-text: #b2b8c2;
   --grid-head: #8c94a0;
   --grid-head-active: #cdd1d8;
+}
+:root[data-theme='tiger'] {
+  --grid-text: #c4bdb5;
+  --grid-head: #9a9189;
+  --grid-head-active: #e2ddd7;
 }
 :root[data-theme='light'] {
   --grid-text: #374151;
@@ -137,7 +166,7 @@ body {
 }
 
 ::selection {
-  background: rgba(59, 130, 246, 0.35);
+  background: var(--selection, rgba(59, 130, 246, 0.35));
 }
 
 ::-webkit-scrollbar {

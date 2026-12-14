@@ -140,3 +140,50 @@
   --c-active-line: #ffffff0a;
   color-scheme: dark;
 }
+
+/* Tiger: warm charcoal surfaces with a tiger-orange accent (blue is remapped in index.css). */
+:root[data-theme='tiger'] {
+  --c-0d0f13: #12100f;
+  --c-111318: #171513;
+  --c-14171d: #1b1917;
+  --c-151820: #1d1b19;
+  --c-171a21: #1f1d1a;
+  --c-171b24: #211e1b;
+  --c-1a1e27: #24211e;
+  --c-1b1f28: #25221f;
+  --c-1c2029: #262320;
+  --c-1f2b3d: #3a2a1d;
+  --c-202530: #2c2925;
+  --c-252a33: #312d29;
+  --c-252a34: #312d29;
+  --c-252b36: #332e2a;
+  --c-264f78: #6b3b1c;
+  --c-292d36: #35302c;
+  --c-292e39: #36322d;
+  --c-2a2140: #2a2140;
+  --c-2b303b: #39342f;
+  --c-303541: #3f3a34;
+  --c-303746: #423c37;
+  --c-334155: #4a3b2e;
+  --c-343946: #443e39;
+  --c-343a46: #443e39;
+  --c-4b5563: #615951;
+  --c-596273: #6d665f;
+  --c-60a5fa: #fb923c;
+  --c-626b7a: #766e66;
+  --c-6b7280: #7e766d;
+  --c-737d8d: #898077;
+  --c-858d9b: #989088;
+  --c-9ca3af: #aaa097;
+  --c-a78bfa: #a78bfa;
+  --c-aab1bd: #b6aea6;
+  --c-c4b5fd: #c4b5fd;
+  --c-d1d5db: #d6d1cc;
+  --c-d5d8df: #d9d5d1;
+  --c-e5e7eb: #e6e3e0;
+  --c-f3f4f6: #f1efee;
+  --c-fbbf24: #fbbf24;
+  --c-fde68a: #fde68a;
+  --c-active-line: #ffffff08;
+  color-scheme: dark;
+}
