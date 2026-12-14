@@ -215,7 +215,7 @@ export default function ObjectDdlDialog({
         {form}
 
         <div>
-          <div className={labelClass}>SQL to run</div>
+          <div className={labelClass}>{type === 'mongodb' ? 'Command to run' : 'SQL to run'}</div>
           <pre className="max-h-48 overflow-auto rounded-md border border-(--c-343a46) bg-(--c-14171d) p-3 font-mono text-[12px] whitespace-pre-wrap text-(--c-d5d8df)">
             {plan.sql ?? '—'}
           </pre>
@@ -348,9 +348,9 @@ function CreateIndexForm({
   const plan = useMemo<Plan>(() => {
     const errors: string[] = [];
     const warnings: string[] = [];
-    if (!table) errors.push('Choose a table.');
+    if (!table) errors.push(type === 'mongodb' ? 'Choose a collection.' : 'Choose a table.');
     else if (current?.error) errors.push(current.error);
-    if (table && selected.length === 0) errors.push('Choose at least one column.');
+    if (table && selected.length === 0) errors.push(type === 'mongodb' ? 'Choose at least one field.' : 'Choose at least one column.');
     const nameError = validateObjectName(type, finalName);
     if (nameError) errors.push(nameError);
 
@@ -369,7 +369,15 @@ function CreateIndexForm({
         warnings.push(`Index ${duplicate.name} already covers the same columns in the same order; another one only slows down writes.`);
       }
     }
-    if (unique) warnings.push('A unique index fails to build if the table already has duplicate values in these columns.');
+    const mongo = type === 'mongodb';
+    if (unique) {
+      warnings.push(
+        mongo
+          ? 'A unique index fails to build if documents already share values in these fields (a missing field counts as null).'
+          : 'A unique index fails to build if the table already has duplicate values in these columns.',
+      );
+    }
+    if (mongo) warnings.push('Building an index on a large collection can take a while and adds load on the server.');
     if (type === 'postgresql' && !concurrently) {
       warnings.push('Without CONCURRENTLY, writes to the table are blocked while the index is built.');
     }
@@ -383,6 +391,10 @@ function CreateIndexForm({
         : null;
     return { sql, errors, warnings };
   }, [table, current, selected, type, finalName, existingIndexes, unique, concurrently, schema]);
+
+  // MongoDB words: collections and fields.
+  const tableWord = type === 'mongodb' ? 'Collection' : 'Table';
+  const columnWord = type === 'mongodb' ? 'Fields' : 'Columns';
 
   useEffect(() => onPlan(plan), [plan, onPlan]);
 
@@ -401,7 +413,7 @@ function CreateIndexForm({
       <div className="grid grid-cols-2 gap-3">
         <div>
           <label className={labelClass} htmlFor="index-table">
-            Table
+            {tableWord}
           </label>
           <select
             id="index-table"
@@ -412,7 +424,7 @@ function CreateIndexForm({
             }}
             className={inputClass}
           >
-            <option value="">Choose a table…</option>
+            <option value="">Choose a {tableWord.toLowerCase()}…</option>
             {tables.map((name) => (
               <option key={name} value={name}>
                 {name}
@@ -440,14 +452,14 @@ function CreateIndexForm({
       {table && (
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <div className={labelClass}>Columns (click to add)</div>
+            <div className={labelClass}>{columnWord} (click to add)</div>
             <div className="h-44 overflow-auto rounded-md border border-(--c-343a46) bg-(--c-171b24) p-1">
               {!current ? (
                 <p className="flex items-center gap-2 p-2 text-xs text-gray-500">
-                  <Loader2 size={12} className="animate-spin" /> Loading columns…
+                  <Loader2 size={12} className="animate-spin" /> Loading {columnWord.toLowerCase()}…
                 </p>
               ) : available.length === 0 ? (
-                <p className="p-2 text-xs text-gray-600">No more columns.</p>
+                <p className="p-2 text-xs text-gray-600">No more {columnWord.toLowerCase()}.</p>
               ) : (
                 available.map((column) => (
                   <button
@@ -465,7 +477,7 @@ function CreateIndexForm({
             </div>
           </div>
           <div>
-            <div className={labelClass}>Index columns (in order)</div>
+            <div className={labelClass}>Index {columnWord.toLowerCase()} (in order)</div>
             <div className="h-44 overflow-auto rounded-md border border-(--c-343a46) bg-(--c-171b24) p-1">
               {selected.length === 0 ? (
                 <p className="p-2 text-xs text-gray-600">None yet.</p>
@@ -586,13 +598,17 @@ function IndexActionForm({
 
     if (action === 'drop') {
       if (details.index?.primary) {
-        errors.push('This index backs the primary key. Drop the constraint with ALTER TABLE … DROP CONSTRAINT instead.');
+        errors.push(
+          type === 'mongodb'
+            ? 'The _id index cannot be dropped.'
+            : 'This index backs the primary key. Drop the constraint with ALTER TABLE … DROP CONSTRAINT instead.',
+        );
       } else if (indexNamesPerTable(type) && !index.table) {
         errors.push('The table of this index is not known.');
       } else {
         sql = dropIndexSql(type, ref, { concurrently });
       }
-      if (details.index?.unique && !details.index.primary) {
+      if (details.index?.unique && !details.index.primary && type !== 'mongodb') {
         warnings.push('This is a unique index. If it backs a UNIQUE constraint the database refuses to drop it; drop the constraint instead.');
       }
       warnings.push('Queries that use this index may become slower.');

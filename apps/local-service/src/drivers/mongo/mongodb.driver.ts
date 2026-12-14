@@ -21,6 +21,7 @@ import {
   DatabaseIndex,
   DatabaseRoutine,
   DatabaseSchema,
+  DatabaseSchemaObject,
   DatabaseTable,
   ExplainResult,
   ParameterizedStatement,
@@ -808,6 +809,45 @@ export class MongoDbDriver implements DatabaseDriver {
       lines.push(`db.getCollection(${name}).createIndex(${JSON.stringify(key)}, ${JSON.stringify(indexOptions)});`);
     }
     return lines.join('\n');
+  }
+
+  /** Indexes of every collection in the database (views have none). */
+  async getSchemaObjects(
+    connection: ConnectionProfile,
+    password: string | null,
+    schema: string,
+  ): Promise<DatabaseSchemaObject[]> {
+    const db = await this.db(connection, password, schema);
+    const collections = (await this.getTables(connection, password, schema)).filter((table) => table.type === 'table');
+    const objects: DatabaseSchemaObject[] = [];
+    // A few collections at a time: one listIndexes round trip each.
+    for (let start = 0; start < collections.length; start += 8) {
+      const batch = collections.slice(start, start + 8);
+      const lists = await Promise.all(
+        batch.map((collection) => db.collection(collection.name).indexes().catch(() => [])),
+      );
+      batch.forEach((collection, position) => {
+        for (const index of lists[position]) {
+          if (index.name) objects.push({ name: index.name, schema, type: 'index', table: collection.name });
+        }
+      });
+    }
+    return objects.sort((a, b) => (a.table ?? '').localeCompare(b.table ?? '') || a.name.localeCompare(b.name));
+  }
+
+  /** mongosh command that recreates the index. */
+  async getObjectDefinition(
+    connection: ConnectionProfile,
+    password: string | null,
+    schema: string,
+    object: Pick<DatabaseSchemaObject, 'name' | 'type' | 'table'>,
+  ): Promise<string> {
+    if (object.type !== 'index' || !object.table) throw new Error('MongoDB only has indexes on collections.');
+    const db = await this.db(connection, password, schema);
+    const index = (await db.collection(object.table).indexes()).find((item) => item.name === object.name);
+    if (!index) throw new Error(`Index ${object.name} not found on ${object.table}.`);
+    const { key, v: _version, ns: _namespace, ...indexOptions } = index as Document;
+    return `db.getSiblingDB(${JSON.stringify(schema)}).getCollection(${JSON.stringify(object.table)}).createIndex(${JSON.stringify(key)}, ${JSON.stringify(indexOptions)});`;
   }
 
   async getRoutines(): Promise<DatabaseRoutine[]> {

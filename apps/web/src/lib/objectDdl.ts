@@ -9,7 +9,10 @@ import { qualifiedName, quoteIdentifier } from './databases.ts';
  * new object can later be referenced without quotes.
  */
 
-/** Databases whose indexes can be created and dropped here (ClickHouse skip indexes differ; MongoDB has no SQL). */
+/**
+ * Databases whose indexes can be created and dropped here (ClickHouse skip indexes differ).
+ * MongoDB gets mongosh commands instead of SQL.
+ */
 const INDEX_DDL: ReadonlySet<DatabaseType> = new Set([
   'postgresql',
   'mysql',
@@ -19,6 +22,7 @@ const INDEX_DDL: ReadonlySet<DatabaseType> = new Set([
   'db2',
   'db2i',
   'sqlite',
+  'mongodb',
 ]);
 
 /** Databases with sequences shown in the explorer. */
@@ -29,7 +33,7 @@ export const supportsSequenceDdl = (type: DatabaseType) => SEQUENCE_DDL.has(type
 
 /** Index names are unique per table (not per schema) on these databases. */
 export const indexNamesPerTable = (type: DatabaseType) =>
-  type === 'mysql' || type === 'mariadb' || type === 'mssql';
+  type === 'mysql' || type === 'mariadb' || type === 'mssql' || type === 'mongodb';
 
 /** Maximum identifier length (null: no practical limit). */
 const MAX_NAME_LENGTH: Partial<Record<DatabaseType, number>> = {
@@ -92,7 +96,16 @@ export interface CreateIndexOptions {
   ifNotExists?: boolean;
 }
 
+/** `db.getSiblingDB("shop").getCollection("orders")`: works whatever database the editor uses. */
+const mongoCollection = (database: string, collection: string) =>
+  `db.getSiblingDB(${JSON.stringify(database)}).getCollection(${JSON.stringify(collection)})`;
+
 export function createIndexSql(type: DatabaseType, options: CreateIndexOptions): string {
+  if (type === 'mongodb') {
+    const keys = options.columns.map((column) => `${JSON.stringify(column.name)}: ${column.descending ? -1 : 1}`).join(', ');
+    const indexOptions = [`name: ${JSON.stringify(options.name)}`, ...(options.unique ? ['unique: true'] : [])].join(', ');
+    return `${mongoCollection(options.schema, options.table)}.createIndex({ ${keys} }, { ${indexOptions} });`;
+  }
   const q = (name: string) => quoteIdentifier(type, name);
   const columns = options.columns.map((column) => `${q(column.name)}${column.descending ? ' DESC' : ''}`).join(', ');
   const head = `CREATE ${options.unique ? 'UNIQUE ' : ''}INDEX`;
@@ -124,6 +137,10 @@ export interface IndexRef {
 }
 
 export function dropIndexSql(type: DatabaseType, index: IndexRef, options: { concurrently?: boolean } = {}): string {
+  if (type === 'mongodb') {
+    if (!index.table) throw new Error('The collection of the index is not known.');
+    return `${mongoCollection(index.schema, index.table)}.dropIndex(${JSON.stringify(index.name)});`;
+  }
   if (indexNamesPerTable(type)) {
     if (!index.table) throw new Error('The table of the index is not known.');
     return `DROP INDEX ${quoteIdentifier(type, index.name)} ON ${qualifiedName(type, index.schema, index.table)};`;

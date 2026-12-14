@@ -21,6 +21,18 @@ const columns = [
 ];
 
 describe('index DDL', () => {
+  it('builds mongosh commands for MongoDB indexes', () => {
+    assert.equal(
+      createIndexSql('mongodb', { schema: 'shop', table: 'orders', name: 'ix_orders', columns, unique: true }),
+      'db.getSiblingDB("shop").getCollection("orders").createIndex({ "customer_id": 1, "created_at": -1 }, { name: "ix_orders", unique: true });',
+    );
+    assert.equal(
+      dropIndexSql('mongodb', { schema: 'shop', name: 'ix_orders', table: 'orders' }),
+      'db.getSiblingDB("shop").getCollection("orders").dropIndex("ix_orders");',
+    );
+    assert.equal(rebuildIndexSql('mongodb', { schema: 'shop', name: 'ix_orders', table: 'orders' }), null);
+  });
+
   it('uses each database syntax for CREATE INDEX', () => {
     assert.equal(
       createIndexSql('postgresql', { schema: 'public', table: 'orders', name: 'ix', columns, unique: false, concurrently: true }),

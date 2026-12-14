@@ -148,6 +148,7 @@ const SCHEMA_FOLDERS: Partial<Record<DatabaseType, SchemaFolder[]>> = {
   db2: ['tables', 'views', 'indexes', 'functions', 'procedures', 'sequences', 'triggers', 'synonyms'],
   sqlite: ['tables', 'views', 'indexes', 'triggers'],
   clickhouse: ['tables', 'views'],
+  mongodb: ['tables', 'views', 'indexes'],
 };
 const schemaFolders = (type: DatabaseType) => SCHEMA_FOLDERS[type] ?? ['tables', 'views'];
 
