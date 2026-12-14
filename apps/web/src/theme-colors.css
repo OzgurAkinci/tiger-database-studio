@@ -93,3 +93,50 @@
   --c-active-line: #0000000a;
   color-scheme: light;
 }
+
+/* Dimmed: the dark theme with lifted mid-gray surfaces and softer text, for long sessions. */
+:root[data-theme='dimmed'] {
+  --c-0d0f13: #1e2128;
+  --c-111318: #21242c;
+  --c-14171d: #242830;
+  --c-151820: #242833;
+  --c-171a21: #262a33;
+  --c-171b24: #262b36;
+  --c-1a1e27: #292d38;
+  --c-1b1f28: #2a2e39;
+  --c-1c2029: #2a2f39;
+  --c-1f2b3d: #2c384b;
+  --c-202530: #2e333f;
+  --c-252a33: #323841;
+  --c-252a34: #323842;
+  --c-252b36: #323844;
+  --c-264f78: #264f78;
+  --c-292d36: #363a43;
+  --c-292e39: #363b46;
+  --c-2a2140: #372e4d;
+  --c-2b303b: #383d47;
+  --c-303541: #3c414c;
+  --c-303746: #3c4251;
+  --c-334155: #3e4b5d;
+  --c-343946: #3f4450;
+  --c-343a46: #3f4550;
+  --c-4b5563: #535b67;
+  --c-596273: #636b7b;
+  --c-60a5fa: #60a5fa;
+  --c-626b7a: #6c7482;
+  --c-6b7280: #757b88;
+  --c-737d8d: #7f8793;
+  --c-858d9b: #9097a2;
+  --c-9ca3af: #9ca2ad;
+  --c-a78bfa: #a78bfa;
+  --c-aab1bd: #a8aeb8;
+  --c-c4b5fd: #c4b5fd;
+  --c-d1d5db: #bdc2c9;
+  --c-d5d8df: #c1c4cd;
+  --c-e5e7eb: #d0d3d9;
+  --c-f3f4f6: #dee0e5;
+  --c-fbbf24: #fbbf24;
+  --c-fde68a: #fde68a;
+  --c-active-line: #ffffff0a;
+  color-scheme: dark;
+}

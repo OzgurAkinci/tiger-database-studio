@@ -47,6 +47,13 @@
   --tree-muted: #6b7280;
 }
 
+/* Dimmed: pure white text is too bright on its mid-gray surfaces. */
+:root[data-theme='dimmed'] {
+  --color-white: #e2e5ea;
+  --color-gray-100: #d9dce2;
+  --color-gray-200: #c9ced6;
+}
+
 /* Document tree (MongoDB) value colors; the light theme overrides them above. */
 :root {
   --tree-key: #7dd3fc;

@@ -219,7 +219,7 @@ export function normalizeSettings(raw: unknown): AppSettings {
     maxRows: number(source.maxRows, d.maxRows, LIMITS.maxRows),
     timeoutSeconds: number(source.timeoutSeconds, d.timeoutSeconds, LIMITS.timeoutSeconds),
     pageSize: number(source.pageSize, d.pageSize, LIMITS.pageSize),
-    theme: oneOf(source.theme, ['dark', 'light', 'system'] as const, d.theme),
+    theme: oneOf(source.theme, ['dark', 'dimmed', 'light', 'system'] as const, d.theme),
     fonts: {
       ui: cleanFontFamily(fonts.ui),
       editor: cleanFontFamily(fonts.editor),

@@ -622,8 +622,12 @@ const usesCustomTitleBar = process.platform !== 'darwin';
 
 const TITLE_BAR_THEMES = {
   dark: { color: '#171a21', symbolColor: '#9ca3af' },
+  dimmed: { color: '#262a33', symbolColor: '#9ca2ad' },
   light: { color: '#dfe1e7', symbolColor: '#4b5563' },
 };
+
+/** Window background behind the page, per theme (matches --c-111318). */
+const WINDOW_BACKGROUNDS = { dark: '#111318', dimmed: '#21242c', light: '#e8e9ed' };
 
 const ZOOM_STEP = 0.5;
 
@@ -742,7 +746,7 @@ ipcMain.on('tiger:set-theme', (event, theme) => {
 
   if (!window || !colors) return;
 
-  window.setBackgroundColor(theme === 'light' ? '#e8e9ed' : '#111318');
+  window.setBackgroundColor(WINDOW_BACKGROUNDS[theme]);
 
   if (usesCustomTitleBar) {
     window.setTitleBarOverlay({ ...colors, height: TITLE_BAR_HEIGHT });

@@ -50,7 +50,7 @@ import {
   snippetCompletion,
   type CompletionSource,
 } from '@codemirror/autocomplete';
-import { oneDark } from '@codemirror/theme-one-dark';
+import { oneDark, oneDarkTheme } from '@codemirror/theme-one-dark';
 import type { CompletionMetadata, DatabaseType } from '@tiger-database-studio/contracts';
 
 import { useAppSettings } from '../hooks/useSettings';
@@ -70,7 +70,7 @@ import { aliasTarget, tableReferenceAt, type TableReference } from '../lib/table
 import { formatSql } from '../lib/sqlFormat';
 import { hasFiles, pickSqlFile, readSqlFile } from '../lib/sqlFile';
 import type { StatementMarks, StatementStatus } from '../lib/scriptRun';
-import { useTheme, type ResolvedTheme } from '../lib/theme';
+import { isDarkTheme, useTheme, type ResolvedTheme } from '../lib/theme';
 import ContextMenu from './ContextMenu';
 
 export interface CursorPosition {
@@ -761,9 +761,27 @@ const lightHighlightStyle = HighlightStyle.define([
   { tag: [tags.null, tags.self], color: '#708' },
 ]);
 
-/** oneDark syntax colors in the dark theme, CodeMirror defaults (extended) in the light theme. */
+/** Dimmed theme: muted syntax colors for long sessions on a mid-gray background. */
+const dimmedHighlightStyle = HighlightStyle.define([
+  { tag: [tags.keyword, tags.operatorKeyword, tags.modifier, tags.controlKeyword], color: '#c09ad8' },
+  { tag: [tags.string, tags.special(tags.string), tags.regexp], color: '#a8c590' },
+  { tag: [tags.number, tags.bool, tags.null, tags.atom], color: '#d8a874' },
+  { tag: [tags.comment, tags.lineComment, tags.blockComment], color: '#7d8594', fontStyle: 'italic' },
+  { tag: [tags.function(tags.variableName), tags.function(tags.propertyName), tags.standard(tags.name)], color: '#7fb6d9' },
+  { tag: [tags.typeName, tags.className, tags.namespace], color: '#d6c07e' },
+  { tag: [tags.propertyName, tags.definition(tags.propertyName)], color: '#91bdd3' },
+  { tag: [tags.variableName, tags.name, tags.labelName], color: '#c6cbd3' },
+  { tag: [tags.operator, tags.punctuation, tags.separator, tags.bracket], color: '#a3abb8' },
+  { tag: [tags.special(tags.variableName), tags.self], color: '#e09a8a' },
+  { tag: tags.invalid, color: '#e06c75' },
+]);
+
+/**
+ * Syntax colors: oneDark in the dark theme, muted colors in Dimmed and CodeMirror
+ * defaults (extended) in the light theme.
+ */
 function themeExtension(theme: ResolvedTheme) {
-  const dark = theme === 'dark';
+  const dark = isDarkTheme(theme);
   const base = EditorView.theme(
     {
       ...editorThemeSpec,
@@ -772,6 +790,7 @@ function themeExtension(theme: ResolvedTheme) {
     },
     { dark },
   );
+  if (theme === 'dimmed') return [oneDarkTheme, base, syntaxHighlighting(dimmedHighlightStyle)];
   return dark ? [oneDark, base] : [base, syntaxHighlighting(lightHighlightStyle)];
 }
 

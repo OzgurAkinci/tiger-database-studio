@@ -594,6 +594,7 @@ export default function SettingsDialog({ settings, onClose, onSave }: SettingsDi
                   onChange={(theme) => set({ theme })}
                   options={[
                     ['dark', 'Dark'],
+                    ['dimmed', 'Dimmed'],
                     ['light', 'Light'],
                     ['system', 'System'],
                   ]}

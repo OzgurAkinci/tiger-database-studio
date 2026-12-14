@@ -101,7 +101,7 @@ declare global {
       /** Window command from the title bar menu. */
       windowCommand?: (command: DesktopWindowCommand) => Promise<void>;
       /** Matches the window control (minimize/maximize/close) colors to the theme. */
-      setTheme?: (theme: 'dark' | 'light') => void;
+      setTheme?: (theme: 'dark' | 'dimmed' | 'light') => void;
       /** Memory usage of the Electron processes (RAM indicator). */
       memory?: () => Promise<DesktopProcessMemory[]>;
       /** Extra app windows (tabs moved to a new window). */
