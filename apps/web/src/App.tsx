@@ -4,7 +4,6 @@ import {
   Columns2,
   Cpu,
   FolderPlus,
-  Info,
   History,
   PanelLeftClose,
   PanelLeftOpen,
@@ -30,11 +29,11 @@ import { queriesApi } from './api/queries';
 import AppMenuBar from './components/AppMenuBar';
 import ChangePasswordDialog from './components/ChangePasswordDialog';
 import PasswordPromptDialog from './components/PasswordPromptDialog';
-import { UpdateIndicator, UpdatePanel } from './components/UpdateIndicator';
+import { UpdateIndicator } from './components/UpdateIndicator';
+import AboutDialog from './components/AboutDialog';
 import { useAppUpdates } from './hooks/useAppUpdates';
 import CollectionDialog from './components/CollectionDialog';
 import ConnectionTree from './components/ConnectionTree';
-import Modal, { secondaryButtonClass } from './components/Modal';
 import ConnectionDialog, {
   type ConnectionConfig,
 } from './components/ConnectionDialog';
@@ -2034,34 +2033,7 @@ function App() {
         />
       )}
 
-      {aboutOpen && (
-        <Modal
-          title="Tiger Database Studio"
-          subtitle={`Version ${__APP_VERSION__}`}
-          icon={<Info size={18} />}
-          onClose={() => setAboutOpen(false)}
-          footer={
-            <button
-              type="button"
-              onClick={() => setAboutOpen(false)}
-              className={secondaryButtonClass}
-            >
-              Close
-            </button>
-          }
-        >
-          <div className="space-y-1.5 p-5 text-xs text-(--c-9ca3af)">
-            <p>A desktop database studio for SQL databases.</p>
-            {desktop && (
-              <p className="text-(--c-737d8d)">
-                Platform: {desktop.platform}
-                {import.meta.env.DEV ? ' · development build' : ''}
-              </p>
-            )}
-            <UpdatePanel updates={appUpdates} />
-          </div>
-        </Modal>
-      )}
+      {aboutOpen && <AboutDialog updates={appUpdates} onClose={() => setAboutOpen(false)} />}
 
       {queriesPanel && (
         <QueriesPanel

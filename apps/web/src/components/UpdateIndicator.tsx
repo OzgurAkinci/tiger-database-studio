@@ -53,7 +53,13 @@ export function UpdateIndicator({ updates }: { updates: AppUpdates }) {
 }
 
 /** Update section of the About dialog: current state and the next action. */
-export function UpdatePanel({ updates }: { updates: AppUpdates }) {
+export function UpdatePanel({
+  updates,
+  className = 'mt-3 space-y-2 border-t border-(--c-2b303b) pt-3',
+}: {
+  updates: AppUpdates;
+  className?: string;
+}) {
   const { state } = updates;
   if (!state) return null;
 
@@ -114,7 +120,7 @@ export function UpdatePanel({ updates }: { updates: AppUpdates }) {
   }
 
   return (
-    <div className="mt-3 space-y-2 border-t border-(--c-2b303b) pt-3">
+    <div className={className}>
       <p className="text-(--c-d5d8df)">{message}</p>
       <div className="flex items-center gap-2">
         {action}
