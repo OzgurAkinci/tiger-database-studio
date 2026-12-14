@@ -122,12 +122,8 @@ const OBJECT_FOLDERS: Record<DatabaseSchemaObject['type'], SchemaFolder> = {
   trigger: 'triggers',
   synonym: 'synonyms',
 };
-const OBJECT_COLORS = {
-  index: 'text-teal-400',
-  sequence: 'text-amber-400',
-  trigger: 'text-orange-400',
-  synonym: 'text-cyan-400',
-};
+/** Tree icons stay neutral; names, not colors, tell objects apart. */
+const treeIcon = 'shrink-0 text-(--c-737d8d) group-hover/item:text-(--c-9ca3af)';
 
 export type SchemaFolder =
   | 'tables'
@@ -173,7 +169,7 @@ const toolButton =
   'flex size-6 items-center justify-center rounded text-(--c-858d9b) transition hover:bg-white/10 hover:text-(--c-e5e7eb) disabled:opacity-50';
 /** Hover toolbar: floats over the end of the row, so names are not shortened while it is hidden. */
 const hoverToolbar =
-  'pointer-events-none absolute right-1 top-1/2 flex -translate-y-1/2 items-center gap-0.5 rounded-md border border-(--c-343a46) bg-(--c-202530) p-0.5 opacity-0 shadow-lg transition-opacity focus-within:pointer-events-auto focus-within:opacity-100';
+  'pointer-events-none absolute right-1 top-1/2 flex -translate-y-1/2 items-center gap-px rounded-md bg-(--c-202530) opacity-0 transition-opacity focus-within:pointer-events-auto focus-within:opacity-100';
 /** One row of an object list. */
 const itemRow =
   'group/item relative flex h-[26px] w-full items-center gap-2 rounded-md px-2 text-left text-[11.5px] transition-colors';
@@ -503,7 +499,6 @@ export default function DatabaseExplorer({
         const schemasError = explorer.errors[connection.id];
         const safety = connectionSafety(connection);
         const active = activeConnectionId === connection.id;
-        const typeColor = databases[connection.type]?.color ?? 'text-gray-400';
 
         return (
           <div key={connection.id}>
@@ -547,14 +542,17 @@ export default function DatabaseExplorer({
                 />
 
                 <span
-                  className={`relative flex h-[22px] w-[24px] shrink-0 items-center justify-center rounded-[5px] text-[9.5px] font-bold tracking-tight ${typeColor}`}
-                  style={{ background: 'color-mix(in srgb, currentColor 13%, transparent)' }}
+                  className={`relative flex h-[20px] w-[24px] shrink-0 items-center justify-center rounded-[4px] border text-[9px] font-semibold tracking-wide ${
+                    active || connected
+                      ? 'border-(--c-343a46) text-(--c-d5d8df)'
+                      : 'border-(--c-2b303b) text-(--c-858d9b)'
+                  }`}
                 >
                   {connectionMonogram(connection.type)}
                   {connected && (
                     <span
                       aria-hidden
-                      className="absolute -right-[3px] -bottom-[3px] size-[7px] rounded-full bg-emerald-400 ring-2 ring-(--c-171a21)"
+                      className="absolute -right-[3px] -bottom-[3px] size-[6px] rounded-full bg-emerald-500 ring-2 ring-(--c-171a21)"
                     />
                   )}
                 </span>
@@ -571,8 +569,8 @@ export default function DatabaseExplorer({
                 {safety.readOnly && <Lock size={10} className="shrink-0 text-(--c-737d8d)" />}
                 {safety.info && (
                   <span
-                    className="shrink-0 text-[9px] font-semibold tracking-wide"
-                    style={{ color: safety.info.color }}
+                    className="shrink-0 text-[9px] font-medium tracking-wide text-(--c-737d8d)"
+                    style={safety.environment === 'production' ? { color: safety.info.color } : undefined}
                   >
                     {safety.info.short}
                   </span>
@@ -678,7 +676,7 @@ export default function DatabaseExplorer({
                             size={11}
                             className={`shrink-0 text-(--c-626b7a) transition-transform ${schemaExpanded ? 'rotate-90' : ''}`}
                           />
-                          <FolderTree size={13} className="shrink-0 text-amber-400" />
+                          <FolderTree size={13} className="shrink-0 text-(--c-737d8d)" />
                           <span className="truncate text-[11.5px] font-medium">{schema.name}</span>
                           {tables && explorer.loading[key] ? (
                             <Loader2 size={11} className="ml-auto shrink-0 animate-spin text-(--c-626b7a)" />
@@ -770,17 +768,11 @@ export default function DatabaseExplorer({
                                     title={`${table.type}: ${table.name}`}
                                     className={`${itemRow} ${
                                       isActive
-                                        ? 'bg-blue-500/15 text-white'
+                                        ? 'bg-blue-500/12 text-(--c-e5e7eb)'
                                         : 'text-(--c-9ca3af) hover:bg-white/[0.05] hover:text-gray-100'
                                     }`}
                                   >
-                                    {isActive && (
-                                      <span aria-hidden className="absolute left-0 top-1 bottom-1 w-[2px] rounded-full bg-blue-400" />
-                                    )}
-                                    <Table2
-                                      size={12}
-                                      className={`shrink-0 ${table.type === 'view' ? 'text-purple-400' : 'text-sky-400'}`}
-                                    />
+                                    <Table2 size={12} className={isActive ? 'shrink-0 text-blue-300' : treeIcon} />
                                     <span className="truncate">{table.name}</span>
                                   </button>
                                 );
@@ -797,10 +789,7 @@ export default function DatabaseExplorer({
                                   }`}
                                   className={`${itemRow} text-(--c-9ca3af) hover:bg-white/[0.05] hover:text-gray-100`}
                                 >
-                                  <SquareFunction
-                                    size={12}
-                                    className={`shrink-0 ${routine.type === 'procedure' ? 'text-pink-400' : 'text-emerald-400'}`}
-                                  />
+                                  <SquareFunction size={12} className={treeIcon} />
                                   <span className="truncate">{routine.name}</span>
                                   {routine.arguments !== null && (
                                     <span className="ml-auto truncate pl-2 font-mono text-[10px] text-(--c-626b7a)">
@@ -843,7 +832,7 @@ export default function DatabaseExplorer({
                                     title={`${object.type}: ${object.name}${object.table ? ` (${object.table})` : ''}`}
                                     className={`${itemRow} text-(--c-9ca3af) hover:bg-white/[0.05] hover:text-gray-100`}
                                   >
-                                    <Icon size={12} className={`shrink-0 ${OBJECT_COLORS[object.type]}`} />
+                                    <Icon size={12} className={treeIcon} />
                                     <span className="truncate">{object.name}</span>
                                     {object.table && (
                                       <span className="ml-auto truncate pl-2 text-[10px] text-(--c-626b7a)">
@@ -933,10 +922,10 @@ export default function DatabaseExplorer({
                                               items: folderMenu(connection, schema.name, folder),
                                             });
                                           }}
-                                          className={`flex h-[22px] items-center gap-1 rounded-full border px-2 text-[10.5px] transition-colors ${
+                                          className={`flex h-[22px] items-center gap-1 rounded-md px-1.5 text-[10.5px] transition-colors ${
                                             selected
-                                              ? 'border-blue-500/40 bg-blue-500/15 text-blue-300'
-                                              : `border-(--c-2b303b) text-(--c-9ca3af) hover:border-(--c-343a46) hover:text-gray-200 ${
+                                              ? 'bg-(--c-2b303b) text-(--c-e5e7eb)'
+                                              : `text-(--c-858d9b) hover:bg-white/[0.05] hover:text-(--c-d5d8df) ${
                                                   empty ? 'opacity-55' : ''
                                                 }`
                                           }`}
@@ -944,7 +933,7 @@ export default function DatabaseExplorer({
                                           {folderLabel(folder, connection.type)}
                                           <span
                                             className={`tabular-nums text-[9.5px] ${
-                                              error ? 'text-red-400' : selected ? 'text-blue-300/80' : 'text-(--c-626b7a)'
+                                              error ? 'text-red-400' : selected ? 'text-(--c-9ca3af)' : 'text-(--c-626b7a)'
                                             }`}
                                           >
                                             {count}

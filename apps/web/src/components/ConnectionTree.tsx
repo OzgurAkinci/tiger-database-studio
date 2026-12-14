@@ -241,7 +241,7 @@ export default function ConnectionTree({
                   size={11}
                   className={`shrink-0 text-(--c-626b7a) transition-transform ${open ? 'rotate-90' : ''}`}
                 />
-                <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ background: color }} />
+                <span aria-hidden className="size-1.5 shrink-0 rounded-full opacity-80" style={{ background: color }} />
                 <span className="truncate text-[10.5px] font-semibold uppercase tracking-[0.08em] text-(--c-9ca3af)">
                   {collection.name}
                 </span>
@@ -303,7 +303,7 @@ export default function ConnectionTree({
         >
           <div className="flex h-7 items-center gap-2 px-1.5">
             <span aria-hidden className="w-[11px] shrink-0" />
-            <span aria-hidden className="size-2 shrink-0 rounded-full border border-(--c-4b5563)" />
+            <span aria-hidden className="size-1.5 shrink-0 rounded-full border border-(--c-4b5563)" />
             <span className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-(--c-737d8d)">
               Ungrouped
             </span>
