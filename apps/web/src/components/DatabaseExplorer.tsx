@@ -80,6 +80,8 @@ export interface DatabaseExplorerProps {
   onDisconnect: (connection: ConnectionProfile) => void;
   onReconnect: (connection: ConnectionProfile) => void;
   onRefresh: (connectionId: string) => void;
+  /** Called when one schema is refreshed, so caches such as autocomplete can be dropped. */
+  onSchemaRefresh?: (connectionId: string) => void;
   /** Opens the search palette limited to the connection's objects. */
   onFind: (connectionId: string) => void;
   onOpenTable: (
@@ -192,6 +194,7 @@ export default function DatabaseExplorer({
   onDisconnect,
   onReconnect,
   onRefresh,
+  onSchemaRefresh,
   onFind,
   onOpenTable,
   onOpenErDiagram,
@@ -456,6 +459,32 @@ export default function DatabaseExplorer({
     ];
   };
 
+  const schemaMenu = (connection: ConnectionProfile, schema: string): MenuEntry[] => {
+    const withRoutines = databases[connection.type]?.supports.routines ?? false;
+    const sql = !isMongo(connection.type);
+    return [
+      {
+        label: 'Refresh',
+        onSelect: () => {
+          void explorer.refreshSchema(connection.id, schema, withRoutines);
+          onSchemaRefresh?.(connection.id);
+        },
+      },
+      ...(sql
+        ? ([
+            { separator: true },
+            { label: 'New Table…', onSelect: () => onCreateTable(connection.id, schema) },
+            { label: 'ER Diagram', onSelect: () => onOpenErDiagram(connection.id, schema) },
+            ...(onCompareSchema
+              ? [{ label: 'Compare with Another Schema…', onSelect: () => onCompareSchema(connection.id, schema) }]
+              : []),
+          ] satisfies MenuEntry[])
+        : []),
+      { separator: true },
+      { label: 'Copy Name', onSelect: () => void navigator.clipboard?.writeText(schema) },
+    ];
+  };
+
   const openMenuAt = (element: HTMLElement, items: MenuEntry[]) => {
     const rect = element.getBoundingClientRect();
     setMenu({ x: rect.left, y: rect.bottom + 4, items });
@@ -639,6 +668,10 @@ export default function DatabaseExplorer({
                           data-reveal={revealKey(connection.id, schema.name)}
                           aria-expanded={schemaExpanded}
                           onClick={() => explorer.toggleSchema(connection.id, schema.name, supportsRoutines)}
+                          onContextMenu={(event) => {
+                            event.preventDefault();
+                            setMenu({ x: event.clientX, y: event.clientY, items: schemaMenu(connection, schema.name) });
+                          }}
                           className="flex h-7 w-full min-w-0 items-center gap-1.5 px-1.5 text-left text-(--c-9ca3af) hover:text-gray-200"
                         >
                           <ChevronRight
@@ -647,10 +680,14 @@ export default function DatabaseExplorer({
                           />
                           <FolderTree size={13} className="shrink-0 text-amber-400" />
                           <span className="truncate text-[11.5px] font-medium">{schema.name}</span>
-                          {tables && (
-                            <span className="ml-auto shrink-0 text-[10px] tabular-nums text-(--c-626b7a)">
-                              {tables.length}
-                            </span>
+                          {tables && explorer.loading[key] ? (
+                            <Loader2 size={11} className="ml-auto shrink-0 animate-spin text-(--c-626b7a)" />
+                          ) : (
+                            tables && (
+                              <span className="ml-auto shrink-0 text-[10px] tabular-nums text-(--c-626b7a)">
+                                {tables.length}
+                              </span>
+                            )
                           )}
                         </button>
                         {/* Table design, ER diagrams and schema comparison are SQL tools. */}

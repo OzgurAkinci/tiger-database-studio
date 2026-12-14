@@ -1635,6 +1635,7 @@ function App() {
                 onDisconnect={(connection) => void handleDisconnect(connection)}
                 onReconnect={(connection) => void handleReconnect(connection)}
                 onRefresh={handleExplorerRefresh}
+                onSchemaRefresh={invalidateCompletion}
                 onFind={(connectionId) => {
                   // Schemas are listed even before the database is opened in the explorer.
                   void explorer.loadSchemas(connectionId);

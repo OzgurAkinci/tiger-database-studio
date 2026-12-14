@@ -197,6 +197,20 @@ export function useExplorer() {
     [expandedSchemas, loadSchemas, loadTables, loadRoutines, loadObjects],
   );
 
+  /** Reloads everything listed under one schema (tables, views, routines and other objects) and shows it. */
+  const refreshSchema = useCallback(
+    async (connectionId: string, schema: string, withRoutines = false) => {
+      const key = schemaKey(connectionId, schema);
+      setExpandedSchemas((previous) => (previous.has(key) ? previous : new Set(previous).add(key)));
+      await Promise.all([
+        loadTables(connectionId, schema, true),
+        loadObjects(connectionId, schema, true),
+        ...(withRoutines ? [loadRoutines(connectionId, schema, true)] : []),
+      ]);
+    },
+    [loadTables, loadObjects, loadRoutines],
+  );
+
   /** Collapses the connection and drops its loaded objects (e.g. after disconnecting). */
   const collapseConnection = useCallback((connectionId: string) => {
     const prefix = `${connectionId}::`;
@@ -234,6 +248,7 @@ export function useExplorer() {
       toggleConnection,
       toggleSchema,
       refreshConnection,
+      refreshSchema,
       collapseConnection,
       expandTo,
     }),
@@ -253,6 +268,7 @@ export function useExplorer() {
       toggleConnection,
       toggleSchema,
       refreshConnection,
+      refreshSchema,
       collapseConnection,
       expandTo,
     ],
