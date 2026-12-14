@@ -54,6 +54,26 @@
   --color-gray-200: #c9ced6;
 }
 
+/*
+ * Result grid text: softer than the UI's near-white in the dark themes, so
+ * large tables are easier on the eyes.
+ */
+:root {
+  --grid-text: #b8bec8;
+  --grid-head: #8f97a4;
+  --grid-head-active: #d3d7de;
+}
+:root[data-theme='dimmed'] {
+  --grid-text: #b2b8c2;
+  --grid-head: #8c94a0;
+  --grid-head-active: #cdd1d8;
+}
+:root[data-theme='light'] {
+  --grid-text: #374151;
+  --grid-head: #4b5563;
+  --grid-head-active: #0f172a;
+}
+
 /* Document tree (MongoDB) value colors; the light theme overrides them above. */
 :root {
   --tree-key: #7dd3fc;

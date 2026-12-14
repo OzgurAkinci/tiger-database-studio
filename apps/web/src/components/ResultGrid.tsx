@@ -927,7 +927,7 @@ export default function ResultGrid({
                         scrollRef.current?.focus({ preventScroll: true });
                         setHeaderMenu({ x: event.clientX, y: event.clientY, column });
                       }}
-                      className="group/th relative px-(--app-grid-pad-x) py-0 border-b border-r border-(--c-303541) text-[0.92em] font-semibold text-gray-400 whitespace-nowrap overflow-hidden"
+                      className="group/th relative px-(--app-grid-pad-x) py-0 border-b border-r border-(--c-303541) text-[0.92em] font-semibold text-(--grid-head) whitespace-nowrap overflow-hidden"
                     >
                       <button
                         type="button"
@@ -936,7 +936,7 @@ export default function ResultGrid({
                           changeSort(nextSort(activeSort, column));
                         }}
                         aria-label={`Sort by ${column}`}
-                        className={`flex w-full min-w-0 items-center gap-1.5 py-(--app-grid-head-pad-y) hover:text-white ${active ? 'text-white' : ''}`}
+                        className={`flex w-full min-w-0 items-center gap-1.5 py-(--app-grid-head-pad-y) hover:text-(--grid-head-active) ${active ? 'text-(--grid-head-active)' : ''}`}
                       >
                         {label}
                         {active ? (
@@ -1035,7 +1035,7 @@ export default function ResultGrid({
                               ? undefined
                               : formatCellValue(value)
                           }
-                          className={`${width === undefined ? 'max-w-[420px]' : ''} truncate border-b border-r border-(--c-292d36) text-gray-300 whitespace-nowrap ${
+                          className={`${width === undefined ? 'max-w-[420px]' : ''} truncate border-b border-r border-(--c-292d36) text-(--grid-text) whitespace-nowrap ${
                             editing ? 'p-0 select-text' : 'px-(--app-grid-pad-x) py-(--app-grid-pad-y)'
                           } ${changed ? 'bg-amber-500/15 text-amber-100' : selected ? 'bg-blue-500/20' : ''} ${
                             focused ? 'outline outline-1 -outline-offset-1 outline-blue-500' : ''
