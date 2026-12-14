@@ -1,5 +1,4 @@
 import {
-  Activity,
   ArrowLeftRight,
   ArrowUpDown,
   ChevronRight,
@@ -11,13 +10,11 @@ import {
   Loader2,
   Lock,
   Network,
-  Pencil,
   Plus,
   SquareFunction,
   RefreshCw,
   Search,
   Table2,
-  X,
   Zap,
 } from '../icons';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -41,7 +38,6 @@ import { connectionSafety } from '../lib/environments';
 import { connectionMonogram, connectionSubtitle } from '../lib/connectionDisplay';
 import { CONNECTION_DRAG_TYPE } from '../lib/dragTypes';
 import type { MenuEntry } from '../lib/menu';
-import { nameMatcher } from '../lib/treeFilter';
 import { rebuildIndexSql, supportsIndexDdl, supportsSequenceDdl } from '../lib/objectDdl';
 import ContextMenu from './ContextMenu';
 import type { ObjectDdlRequest } from './ObjectDdlDialog';
@@ -84,6 +80,8 @@ export interface DatabaseExplorerProps {
   onDisconnect: (connection: ConnectionProfile) => void;
   onReconnect: (connection: ConnectionProfile) => void;
   onRefresh: (connectionId: string) => void;
+  /** Opens the search palette limited to the connection's objects. */
+  onFind: (connectionId: string) => void;
   onOpenTable: (
     connectionId: string,
     schema: string,
@@ -172,7 +170,7 @@ const toolButton =
   'flex size-6 items-center justify-center rounded text-(--c-858d9b) transition hover:bg-white/10 hover:text-(--c-e5e7eb) disabled:opacity-50';
 /** Hover toolbar: floats over the end of the row, so names are not shortened while it is hidden. */
 const hoverToolbar =
-  'pointer-events-none absolute right-1 top-1/2 flex -translate-y-1/2 items-center gap-0.5 rounded-md border border-(--c-343a46) bg-(--c-1f232c) p-0.5 opacity-0 shadow-lg transition-opacity focus-within:pointer-events-auto focus-within:opacity-100';
+  'pointer-events-none absolute right-1 top-1/2 flex -translate-y-1/2 items-center gap-0.5 rounded-md border border-(--c-343a46) bg-(--c-202530) p-0.5 opacity-0 shadow-lg transition-opacity focus-within:pointer-events-auto focus-within:opacity-100';
 /** One row of an object list. */
 const itemRow =
   'group/item relative flex h-[26px] w-full items-center gap-2 rounded-md px-2 text-left text-[11.5px] transition-colors';
@@ -193,6 +191,7 @@ export default function DatabaseExplorer({
   onDisconnect,
   onReconnect,
   onRefresh,
+  onFind,
   onOpenTable,
   onOpenErDiagram,
   onCompareSchema,
@@ -212,16 +211,12 @@ export default function DatabaseExplorer({
     null,
   );
   const closeMenu = useCallback(() => setMenu(null), []);
-  // Object filter text per connection.
-  const [filters, setFilters] = useState<Record<string, string>>({});
-  const setFilter = (connectionId: string, value: string) =>
-    setFilters((previous) => ({ ...previous, [connectionId]: value }));
   // Object category shown under each schema (Tables by default).
   const [folderChoice, setFolderChoice] = useState<Record<string, SchemaFolder>>({});
   const chooseFolder = (key: string, folder: SchemaFolder) =>
     setFolderChoice((previous) => ({ ...previous, [key]: folder }));
 
-  // Reveal: open the folder, clear a filter that would hide the item, then
+  // Reveal: open the folder, then
   // scroll to it once the tree has loaded it (connection and schema are expanded by the caller).
   const ownsReveal = reveal !== null && connections.some((connection) => connection.id === reveal.connectionId);
   const [revealApplied, setRevealApplied] = useState<number | null>(null);
@@ -234,7 +229,6 @@ export default function DatabaseExplorer({
         setFolderChoice({ ...folderChoice, [key]: reveal.folder });
       }
     }
-    if (filters[reveal.connectionId]) setFilters({ ...filters, [reveal.connectionId]: '' });
   }
 
   const handledReveal = useRef<number | null>(null);
@@ -291,6 +285,7 @@ export default function DatabaseExplorer({
 
     return [
       { label: 'New Query', onSelect: () => onNewQuery(connection.id) },
+      { label: 'Find in Database…', onSelect: () => onFind(connection.id) },
       ...(onOpenActivity && supportsActivity(connection.type)
         ? [{ label: 'Activity Monitor', onSelect: () => onOpenActivity(connection.id) }]
         : []),
@@ -477,14 +472,12 @@ export default function DatabaseExplorer({
         const schemasLoading = explorer.loading[connection.id];
         const schemasError = explorer.errors[connection.id];
         const safety = connectionSafety(connection);
-        const filterText = filters[connection.id] ?? '';
-        const match = nameMatcher(filterText);
         const active = activeConnectionId === connection.id;
         const typeColor = databases[connection.type]?.color ?? 'text-gray-400';
 
         return (
-          <div key={connection.id} className="mb-0.5">
-            {/* Connection row */}
+          <div key={connection.id}>
+            {/* Connection row: one line, details in the tooltip so long host names never crowd it. */}
             <div
               draggable
               onDragStart={(event) => {
@@ -497,100 +490,98 @@ export default function DatabaseExplorer({
                 event.stopPropagation();
                 setMenu({ x: event.clientX, y: event.clientY, items: connectionMenu(connection) });
               }}
-              className={`group relative rounded-lg transition-colors ${
-                active ? 'bg-(--c-252a34)' : 'hover:bg-(--c-1f232c)'
+              className={`group relative rounded-md transition-colors ${
+                active ? 'bg-(--c-252a34)' : 'hover:bg-(--c-202530)'
               }`}
             >
-              {safety.info && (
-                <span
-                  aria-hidden
-                  className="absolute left-0 top-2 bottom-2 w-[3px] rounded-full"
-                  style={{ background: safety.info.color }}
-                />
-              )}
-
               <button
                 type="button"
                 data-reveal={revealKey(connection.id)}
                 aria-expanded={expanded}
                 onClick={() => explorer.toggleConnection(connection.id)}
                 onDoubleClick={() => onNewQuery(connection.id)}
-                title={`${connection.name}\n${databases[connection.type]?.label ?? connection.type} · ${
-                  connected ? 'connected' : 'not connected'
-                }\nDouble-click for a new query`}
-                className="flex w-full min-w-0 items-center gap-2 py-1.5 pl-2 pr-2 text-left"
+                title={[
+                  connection.name,
+                  connectionSubtitle(connection),
+                  `${databases[connection.type]?.label ?? connection.type} · ${connected ? 'connected' : 'not connected'}`,
+                  safety.info ? `${safety.info.label} environment${safety.readOnly ? ' · read-only' : ''}` : '',
+                  'Double-click for a new query',
+                ]
+                  .filter(Boolean)
+                  .join('\n')}
+                className="flex h-8 w-full min-w-0 items-center gap-2 px-1.5 text-left"
               >
                 <ChevronRight
-                  size={12}
+                  size={11}
                   className={`shrink-0 text-(--c-626b7a) transition-transform ${expanded ? 'rotate-90' : ''}`}
                 />
 
                 <span
-                  className={`relative flex size-7 shrink-0 items-center justify-center rounded-md text-[10px] font-bold tracking-tight ${typeColor}`}
-                  style={{ background: 'color-mix(in srgb, currentColor 14%, transparent)' }}
+                  className={`relative flex h-[22px] w-[24px] shrink-0 items-center justify-center rounded-[5px] text-[9.5px] font-bold tracking-tight ${typeColor}`}
+                  style={{ background: 'color-mix(in srgb, currentColor 13%, transparent)' }}
                 >
                   {connectionMonogram(connection.type)}
-                  <span
-                    aria-hidden
-                    className={`absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2 ring-(--c-171a21) ${
-                      connected ? 'bg-emerald-400' : 'bg-(--c-4b5563)'
-                    }`}
-                  />
-                </span>
-
-                <span className="min-w-0 flex-1">
-                  <span className="flex items-center gap-1.5">
-                    <span className={`truncate text-[12.5px] ${active ? 'text-white' : 'text-(--c-d5d8df)'}`}>
-                      {connection.name}
-                    </span>
-                    {safety.info && (
-                      <span
-                        className="shrink-0 rounded px-1 text-[8.5px] font-bold leading-[14px] tracking-wide"
-                        style={{ color: safety.info.color, background: `${safety.info.color}22` }}
-                        title={`${safety.info.label} environment`}
-                      >
-                        {safety.info.short}
-                      </span>
-                    )}
-                    {safety.readOnly && (
-                      <span title="Read-only connection" className="shrink-0 text-(--c-858d9b)">
-                        <Lock size={10} />
-                      </span>
-                    )}
-                    {status?.loading && <Loader2 size={11} className="shrink-0 animate-spin text-blue-400" />}
-                  </span>
-
-                  {status?.message && !status.loading ? (
+                  {connected && (
                     <span
-                      className={`block truncate text-[10.5px] ${status.success ? 'text-emerald-400' : 'text-red-400'}`}
-                      title={status.message}
-                    >
-                      {status.message}
-                    </span>
-                  ) : (
-                    <span className="block truncate font-mono text-[10px] text-(--c-737d8d)">
-                      {connectionSubtitle(connection)}
-                    </span>
+                      aria-hidden
+                      className="absolute -right-[3px] -bottom-[3px] size-[7px] rounded-full bg-emerald-400 ring-2 ring-(--c-171a21)"
+                    />
                   )}
                 </span>
+
+                <span
+                  className={`min-w-0 flex-1 truncate text-[12.5px] ${
+                    active ? 'text-white' : connected ? 'text-(--c-e5e7eb)' : 'text-(--c-d5d8df)'
+                  }`}
+                >
+                  {connection.name}
+                </span>
+
+                {status?.loading && <Loader2 size={11} className="shrink-0 animate-spin text-blue-400" />}
+                {safety.readOnly && <Lock size={10} className="shrink-0 text-(--c-737d8d)" />}
+                {safety.info && (
+                  <span
+                    className="shrink-0 text-[9px] font-semibold tracking-wide"
+                    style={{ color: safety.info.color }}
+                  >
+                    {safety.info.short}
+                  </span>
+                )}
               </button>
 
-              <div className={`${hoverToolbar} group-hover:pointer-events-auto group-hover:opacity-100`}>
+              {status?.message && !status.loading && (
+                <p
+                  className={`-mt-1 truncate pb-1.5 pl-[51px] pr-2 text-[10.5px] ${
+                    status.success ? 'text-emerald-400' : 'text-red-400'
+                  }`}
+                  title={status.message}
+                >
+                  {status.message}
+                </p>
+              )}
+
+              <div className="pointer-events-none absolute right-1 top-1 flex items-center gap-px bg-inherit pl-1 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100">
+                <button
+                  type="button"
+                  title="Find in database…"
+                  onClick={() => onFind(connection.id)}
+                  className={toolButton}
+                >
+                  <Search size={13} />
+                </button>
                 <button type="button" title="New query" onClick={() => onNewQuery(connection.id)} className={toolButton}>
                   <FilePlus2 size={13} />
                 </button>
-                <button
-                  type="button"
-                  title={status?.loading ? 'Testing connection…' : 'Test connection'}
-                  disabled={status?.loading}
-                  onClick={() => onTest(connection.id)}
-                  className={toolButton}
-                >
-                  {status?.loading ? <Loader2 size={13} className="animate-spin" /> : <Activity size={13} />}
-                </button>
-                <button type="button" title="Edit connection" onClick={() => onEdit(connection)} className={toolButton}>
-                  <Pencil size={12} />
-                </button>
+                {expanded && (
+                  <button
+                    type="button"
+                    title="Refresh database objects"
+                    onClick={() => onRefresh(connection.id)}
+                    className={toolButton}
+                  >
+                    <RefreshCw size={12} className={schemasLoading ? 'animate-spin' : ''} />
+                  </button>
+                )}
                 <button
                   type="button"
                   title="More actions"
@@ -605,44 +596,7 @@ export default function DatabaseExplorer({
 
             {/* Database objects */}
             {expanded && (
-              <div className="mb-1.5 ml-[21px] border-l border-(--c-2b303b) pl-1.5 pt-0.5">
-                {(schemas?.length ?? 0) > 0 && (
-                  <div className="mb-1 flex items-center gap-1">
-                    <div className="flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-md border border-transparent bg-(--c-1c2029) px-2 focus-within:border-blue-500/70">
-                      <Search size={11} className="shrink-0 text-(--c-626b7a)" />
-                      <input
-                        value={filterText}
-                        onChange={(event) => setFilter(connection.id, event.target.value)}
-                        onKeyDown={(event) => {
-                          if (event.key === 'Escape') setFilter(connection.id, '');
-                        }}
-                        placeholder={`Filter ${connection.name}…`}
-                        title="Filters schema names and the objects of opened schemas. * and % match any text, ? and _ one character."
-                        spellCheck={false}
-                        className="min-w-0 flex-1 bg-transparent text-[11px] text-gray-200 outline-none placeholder:text-(--c-626b7a)"
-                      />
-                      {filterText && (
-                        <button
-                          type="button"
-                          title="Clear filter (Esc)"
-                          onClick={() => setFilter(connection.id, '')}
-                          className="shrink-0 rounded p-0.5 text-(--c-858d9b) hover:text-gray-200"
-                        >
-                          <X size={11} />
-                        </button>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => onRefresh(connection.id)}
-                      title="Refresh database objects"
-                      className={toolButton}
-                    >
-                      <RefreshCw size={12} className={schemasLoading ? 'animate-spin' : ''} />
-                    </button>
-                  </div>
-                )}
-
+              <div className="mb-1 ml-[12px] border-l border-(--c-2b303b) pl-1.5 pt-0.5">
                 {schemasLoading && !schemas && (
                   <div className="flex items-center gap-2 px-2 py-1.5 text-[11px] text-(--c-858d9b)">
                     <Loader2 size={12} className="animate-spin" />
@@ -676,19 +630,6 @@ export default function DatabaseExplorer({
                   const supportsRoutines = databases[connection.type]?.supports.routines ?? false;
                   const sql = !isMongo(connection.type);
 
-                  // With a filter: the schema stays if its name or a loaded object matches. Objects are
-                  // narrowed down only when some match, so a schema found by name still shows its contents.
-                  const objectMatches = match
-                    ? [tables, routines, objects].reduce(
-                        (count, list) => count + (list?.filter((item) => match(item.name)).length ?? 0),
-                        0,
-                      )
-                    : 0;
-                  if (match && !match(schema.name) && objectMatches === 0) return null;
-                  const narrowed = match !== null && objectMatches > 0;
-                  const keep = <T extends { name: string }>(list: T[]) =>
-                    narrowed ? list.filter((item) => match(item.name)) : list;
-
                   return (
                     <div key={key}>
                       <div className="group/schema relative rounded-md hover:bg-white/[0.04]">
@@ -705,19 +646,10 @@ export default function DatabaseExplorer({
                           />
                           <FolderTree size={13} className="shrink-0 text-amber-400" />
                           <span className="truncate text-[11.5px] font-medium">{schema.name}</span>
-                          {narrowed ? (
-                            <span
-                              className="ml-auto shrink-0 rounded-full bg-blue-500/20 px-1.5 text-[9.5px] text-blue-300"
-                              title="Matching objects"
-                            >
-                              {objectMatches}
+                          {tables && (
+                            <span className="ml-auto shrink-0 text-[10px] tabular-nums text-(--c-626b7a)">
+                              {tables.length}
                             </span>
-                          ) : (
-                            tables && (
-                              <span className="ml-auto shrink-0 text-[10px] tabular-nums text-(--c-626b7a)">
-                                {tables.length}
-                              </span>
-                            )
                           )}
                         </button>
                         {/* Table design, ER diagrams and schema comparison are SQL tools. */}
@@ -885,14 +817,14 @@ export default function DatabaseExplorer({
                               };
 
                               const ofType = (type: DatabaseSchemaObject['type']) =>
-                                objects ? keep(objects.filter((object) => object.type === type)).map(renderObject) : null;
+                                objects ? (objects.filter((object) => object.type === type)).map(renderObject) : null;
                               const ofRoutine = (type: DatabaseRoutine['type']) =>
-                                routines ? keep(routines.filter((routine) => routine.type === type)).map(renderRoutine) : null;
+                                routines ? (routines.filter((routine) => routine.type === type)).map(renderRoutine) : null;
                               const routineError = explorer.errors[`${key}::routines`];
                               const objectError = explorer.errors[`${key}::objects`];
                               const contents: Record<SchemaFolder, { items: ReactNode[] | null; error?: string }> = {
-                                tables: { items: keep(tables.filter((table) => table.type === 'table')).map(renderTable) },
-                                views: { items: keep(tables.filter((table) => table.type === 'view')).map(renderTable) },
+                                tables: { items: (tables.filter((table) => table.type === 'table')).map(renderTable) },
+                                views: { items: (tables.filter((table) => table.type === 'view')).map(renderTable) },
                                 indexes: { items: ofType('index'), error: objectError },
                                 functions: { items: ofRoutine('function'), error: routineError },
                                 procedures: { items: ofRoutine('procedure'), error: routineError },
@@ -901,11 +833,8 @@ export default function DatabaseExplorer({
                                 synonyms: { items: ofType('synonym'), error: objectError },
                               };
 
-                              // Every category the database supports gets a chip (even when empty); while
-                              // filtering, only categories with matches, listed one after another.
-                              const visible = schemaFolders(connection.type).filter(
-                                (folder) => !narrowed || (contents[folder].items?.length ?? 0) > 0,
-                              );
+                              // Every category the database supports gets a chip, even when empty.
+                              const visible = schemaFolders(connection.type);
                               const chosen = visible.includes(folderChoice[key] ?? 'tables')
                                 ? (folderChoice[key] ?? 'tables')
                                 : visible[0];
@@ -948,7 +877,7 @@ export default function DatabaseExplorer({
                                   <div role="tablist" aria-label={`${schema.name} objects`} className="flex flex-wrap gap-1 px-0.5 py-1">
                                     {visible.map((folder) => {
                                       const { items, error } = contents[folder];
-                                      const selected = !narrowed && folder === chosen;
+                                      const selected = folder === chosen;
                                       const count = error ? '!' : (items?.length ?? '…');
                                       const empty = !error && items?.length === 0;
                                       return (
@@ -957,10 +886,7 @@ export default function DatabaseExplorer({
                                           type="button"
                                           role="tab"
                                           aria-selected={selected}
-                                          onClick={() => {
-                                            if (narrowed) setFilter(connection.id, '');
-                                            chooseFolder(key, folder);
-                                          }}
+                                          onClick={() => chooseFolder(key, folder)}
                                           onContextMenu={(event) => {
                                             event.preventDefault();
                                             setMenu({
@@ -990,21 +916,12 @@ export default function DatabaseExplorer({
                                     })}
                                   </div>
 
-                                  {narrowed
-                                    ? visible.map((folder) => (
-                                        <div key={folder} className="mb-1">
-                                          <div className="px-2 pt-1 pb-0.5 text-[9px] font-semibold uppercase tracking-wider text-(--c-626b7a)">
-                                            {folderLabel(folder, connection.type)}
-                                          </div>
-                                          {renderList(folder)}
-                                        </div>
-                                      ))
-                                    : chosen && (
-                                        <div role="tabpanel">
-                                          {renderList(chosen)}
-                                          {createRow(chosen)}
-                                        </div>
-                                      )}
+                                  {chosen && (
+                                    <div role="tabpanel">
+                                      {renderList(chosen)}
+                                      {createRow(chosen)}
+                                    </div>
+                                  )}
                                 </>
                               );
                             })()}

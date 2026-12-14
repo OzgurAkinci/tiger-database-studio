@@ -182,7 +182,7 @@ export default function ConnectionTree({
     : collections;
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-1.5">
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={closeMenu} />}
 
       {visibleCollections.map((collection) => {
@@ -235,26 +235,22 @@ export default function ConnectionTree({
                 onClick={() => toggle(collection.id)}
                 aria-expanded={open}
                 title={open ? 'Collapse collection' : 'Expand collection'}
-                className="flex h-7 min-w-0 flex-1 items-center gap-2 px-2 text-left"
+                className="flex h-7 min-w-0 flex-1 items-center gap-2 px-1.5 text-left"
               >
-                <span
-                  aria-hidden
-                  className="size-2.5 shrink-0 rounded-[3px]"
-                  style={{ background: color, boxShadow: `0 0 0 3px color-mix(in srgb, ${color} 22%, transparent)` }}
+                <ChevronRight
+                  size={11}
+                  className={`shrink-0 text-(--c-626b7a) transition-transform ${open ? 'rotate-90' : ''}`}
                 />
+                <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ background: color }} />
                 <span className="truncate text-[10.5px] font-semibold uppercase tracking-[0.08em] text-(--c-9ca3af)">
                   {collection.name}
                 </span>
                 <span className="shrink-0 text-[10px] tabular-nums text-(--c-626b7a)">
                   {connectedCount > 0 ? `${connectedCount}/${items.length}` : items.length}
                 </span>
-                <ChevronRight
-                  size={12}
-                  className={`ml-auto shrink-0 text-(--c-626b7a) transition-transform ${open ? 'rotate-90' : ''}`}
-                />
               </button>
 
-              <div className="pointer-events-none absolute right-6 top-1/2 flex -translate-y-1/2 items-center gap-0.5 opacity-0 transition-opacity group-hover/collection:pointer-events-auto group-hover/collection:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100">
+              <div className="pointer-events-none absolute right-1 top-1/2 flex -translate-y-1/2 items-center gap-0.5 opacity-0 transition-opacity group-hover/collection:pointer-events-auto group-hover/collection:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100">
                 <button
                   type="button"
                   title="New connection in this collection"
@@ -283,16 +279,11 @@ export default function ConnectionTree({
             </div>
 
             {open && (
-              <div className="relative mt-0.5 pl-2">
-                <span
-                  aria-hidden
-                  className="absolute left-[11px] top-0 bottom-1 w-px"
-                  style={{ background: `color-mix(in srgb, ${color} 35%, transparent)` }}
-                />
+              <div className="mt-0.5">
                 {items.length > 0 ? (
                   <DatabaseExplorer connections={items} {...explorerProps} />
                 ) : (
-                  <p className="px-3 py-2 text-[10.5px] text-(--c-626b7a)">
+                  <p className="py-1.5 pl-[33px] text-[10.5px] text-(--c-626b7a)">
                     Drag connections here
                   </p>
                 )}
@@ -310,19 +301,18 @@ export default function ConnectionTree({
             dropTarget === UNGROUPED ? 'bg-blue-500/10 ring-1 ring-blue-500/40' : ''
           }`}
         >
-          <div className="flex h-7 items-center gap-2 px-2">
-            <span aria-hidden className="size-2.5 shrink-0 rounded-[3px] border border-dashed border-(--c-4b5563)" />
+          <div className="flex h-7 items-center gap-2 px-1.5">
+            <span aria-hidden className="w-[11px] shrink-0" />
+            <span aria-hidden className="size-2 shrink-0 rounded-full border border-(--c-4b5563)" />
             <span className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-(--c-737d8d)">
               Ungrouped
             </span>
             <span className="text-[10px] tabular-nums text-(--c-626b7a)">{ungrouped.length}</span>
           </div>
           {ungrouped.length > 0 ? (
-            <div className="pl-2">
-              <DatabaseExplorer connections={ungrouped} {...explorerProps} />
-            </div>
+            <DatabaseExplorer connections={ungrouped} {...explorerProps} />
           ) : (
-            <p className="px-3 pb-2 text-[10.5px] text-(--c-626b7a)">
+            <p className="pb-2 pl-[33px] pr-2 text-[10.5px] text-(--c-626b7a)">
               Drop a connection here to remove it from its collection
             </p>
           )}

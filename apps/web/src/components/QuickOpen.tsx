@@ -13,6 +13,7 @@ import {
   SquareFunction,
   Table2,
   Terminal,
+  X,
   Zap,
 } from '../icons';
 
@@ -183,10 +184,24 @@ export interface QuickOpenBadge {
   color: string;
 }
 
+/** Connection a search is limited to (Find in Database). */
+export interface QuickOpenScope {
+  connectionId: string;
+  name: string;
+  /** Short type label ("PG") and its text color class. */
+  monogram: string;
+  color: string;
+}
+
+/** Filters that make sense inside one database. */
+const SCOPED_FILTERS = new Set<QuickOpenFilter>(['all', 'tables', 'columns', 'code']);
+
 interface QuickOpenProps {
   items: QuickOpenItem[];
   /** Text the palette opens with (">" for commands). */
   initialQuery?: string;
+  /** Limits the search to one connection; the user can remove it. */
+  scope?: QuickOpenScope | null;
   recent: string[];
   activeConnectionId: string | null;
   /** Columns of a table (for the preview); null when not known. */
@@ -213,6 +228,7 @@ const KEY_LABELS: Record<ActionDefinition['keys'], string> = {
 export default function QuickOpen({
   items,
   initialQuery = '',
+  scope: initialScope = null,
   recent,
   activeConnectionId,
   columnsOf,
@@ -224,6 +240,8 @@ export default function QuickOpen({
   onClose,
 }: QuickOpenProps) {
   const [query, setQuery] = useState(initialQuery);
+  const [scope, setScope] = useState(initialScope);
+  const filters = scope ? QUICK_OPEN_FILTERS.filter((item) => SCOPED_FILTERS.has(item.id)) : QUICK_OPEN_FILTERS;
   const [filter, setFilter] = useState<QuickOpenFilter>('all');
   const [selected, setSelected] = useState(0);
   const deferredQuery = useDeferredValue(query);
@@ -233,8 +251,15 @@ export default function QuickOpen({
   const pointerMoved = useRef(false);
 
   const results = useMemo(
-    () => searchQuickOpen(items, deferredQuery, { filter, recent, activeConnectionId, limit: 80 }),
-    [items, deferredQuery, filter, recent, activeConnectionId],
+    () =>
+      searchQuickOpen(items, deferredQuery, {
+        filter,
+        recent,
+        activeConnectionId,
+        scopeConnectionId: scope?.connectionId ?? null,
+        limit: scope ? 200 : 80,
+      }),
+    [items, deferredQuery, filter, recent, activeConnectionId, scope],
   );
   const index = Math.min(selected, Math.max(0, results.length - 1));
   const current = results[index] ?? null;
@@ -274,8 +299,8 @@ export default function QuickOpen({
   };
 
   const cycleFilter = (step: number) => {
-    const position = QUICK_OPEN_FILTERS.findIndex((item) => item.id === filter);
-    const next = QUICK_OPEN_FILTERS[(position + step + QUICK_OPEN_FILTERS.length) % QUICK_OPEN_FILTERS.length];
+    const position = filters.findIndex((item) => item.id === filter);
+    const next = filters[(position + step + filters.length) % filters.length];
     setFilter(next.id);
     setSelected(0);
   };
@@ -302,6 +327,14 @@ export default function QuickOpen({
       case 'Tab':
         event.preventDefault();
         cycleFilter(event.shiftKey ? -1 : 1);
+        return;
+      case 'Backspace':
+        // Backspace in an empty box removes the connection scope.
+        if (scope && event.currentTarget.selectionStart === 0 && event.currentTarget.selectionEnd === 0) {
+          event.preventDefault();
+          setScope(null);
+          setSelected(0);
+        }
         return;
       case 'Escape':
         event.preventDefault();
@@ -342,6 +375,32 @@ export default function QuickOpen({
       >
         <div className="flex items-center gap-3 border-b border-(--c-2b303b) px-4">
           <Search size={16} className="shrink-0 text-(--c-737d8d)" />
+          {scope && (
+            <span
+              className="flex h-7 max-w-[45%] shrink-0 items-center gap-1.5 rounded-md bg-(--c-252a34) pl-1 pr-1 text-xs text-(--c-d5d8df)"
+              title={`Searching only ${scope.name} (Backspace to search everywhere)`}
+            >
+              <span
+                className={`flex h-5 min-w-5 items-center justify-center rounded px-0.5 text-[9px] font-bold ${scope.color}`}
+                style={{ background: 'color-mix(in srgb, currentColor 14%, transparent)' }}
+              >
+                {scope.monogram}
+              </span>
+              <span className="truncate">{scope.name}</span>
+              <button
+                type="button"
+                aria-label="Search everywhere"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => {
+                  setScope(null);
+                  setSelected(0);
+                }}
+                className="flex size-5 shrink-0 items-center justify-center rounded text-(--c-858d9b) hover:bg-white/10 hover:text-(--c-e5e7eb)"
+              >
+                <X size={12} />
+              </button>
+            </span>
+          )}
           <input
             ref={inputRef}
             autoFocus
@@ -351,7 +410,11 @@ export default function QuickOpen({
               setSelected(0);
             }}
             onKeyDown={onKeyDown}
-            placeholder="Search tables, columns, functions, tabs, saved queries…   (> for commands)"
+            placeholder={
+              scope
+                ? 'Search schemas, tables, columns, functions…'
+                : 'Search tables, columns, functions, tabs, saved queries…   (> for commands)'
+            }
             spellCheck={false}
             aria-label="Search"
             aria-controls="quick-open-results"
@@ -367,7 +430,7 @@ export default function QuickOpen({
 
         {!commandMode && (
           <div className="flex items-center gap-1 border-b border-(--c-2b303b) px-3 py-1.5" role="tablist" aria-label="Filter">
-            {QUICK_OPEN_FILTERS.map((item) => (
+            {filters.map((item) => (
               <button
                 key={item.id}
                 type="button"
@@ -402,13 +465,14 @@ export default function QuickOpen({
           >
             {emptyQuery && results.length > 0 && (
               <div className="px-4 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wider text-(--c-626b7a)">
-                {recent.length ? 'Recent and open' : 'Open tabs'}
+                {scope ? 'Recent, schemas and tables' : recent.length ? 'Recent and open' : 'Open tabs'}
               </div>
             )}
             {results.map((result, position) => {
               const { item } = result;
               const active = position === index;
-              const badge = badgeOf(item.connectionId);
+              // Inside one connection its name and badge would repeat on every row.
+              const badge = scope ? null : badgeOf(item.connectionId);
               return (
                 <div
                   key={item.key}
@@ -440,7 +504,7 @@ export default function QuickOpen({
                     </span>
                     <ParentPath result={result} active={active} />
                   </span>
-                  {item.connectionName && item.kind !== 'connection' && (
+                  {!scope && item.connectionName && item.kind !== 'connection' && (
                     <span className={`max-w-[150px] shrink-0 truncate text-[11px] ${active ? 'text-[white]/75' : 'text-(--c-737d8d)'}`}>
                       {item.connectionName}
                     </span>
@@ -471,7 +535,13 @@ export default function QuickOpen({
             })}
             {results.length === 0 && (
               <div className="px-6 py-8 text-center text-xs text-(--c-737d8d)">
-                {emptyQuery ? (
+                {scope && indexing ? (
+                  <span className="inline-flex items-center gap-2">
+                    <Loader2 size={13} className="animate-spin" /> Loading {scope.name}…
+                  </span>
+                ) : scope ? (
+                  <>Nothing found in {scope.name}{emptyQuery ? '' : ` for “${query.trim()}”`}.</>
+                ) : emptyQuery ? (
                   <>Type to search every connected database, open tabs, saved queries and commands.</>
                 ) : (
                   <>
@@ -544,12 +614,16 @@ export default function QuickOpen({
             <span>
               Tips: <code className="text-(--c-aab1bd)">orders.cust</code> column in table ·{' '}
               <code className="text-(--c-aab1bd)">sales.</code> inside schema ·{' '}
-              <code className="text-(--c-aab1bd)">@prod</code> connection ·{' '}
-              <code className="text-(--c-aab1bd)">#email</code> columns ·{' '}
-              <code className="text-(--c-aab1bd)">&gt;</code> commands
+              <code className="text-(--c-aab1bd)">#email</code> columns
+              {!scope && (
+                <>
+                  {' '}· <code className="text-(--c-aab1bd)">@prod</code> connection ·{' '}
+                  <code className="text-(--c-aab1bd)">&gt;</code> commands
+                </>
+              )}
             </span>
           )}
-          {notIndexed.length > 0 && !emptyQuery && results.length > 0 && (
+          {!scope && notIndexed.length > 0 && !emptyQuery && results.length > 0 && (
             <span className="ml-auto" title={`Not connected: ${notIndexed.join(', ')}`}>
               {notIndexed.length} connection{notIndexed.length === 1 ? '' : 's'} not searched
             </span>

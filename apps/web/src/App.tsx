@@ -98,7 +98,7 @@ import {
 import { tabsToClose } from './lib/tabOrder';
 import type { ParameterValue, QueryParameter } from './lib/queryParameters';
 import { connectionSafety } from './lib/environments';
-import { matchesConnection } from './lib/connectionDisplay';
+import { connectionMonogram, matchesConnection } from './lib/connectionDisplay';
 import { formatShortcut, useMenuShortcuts, type MenuDefinition, type MenuEntry } from './lib/menu';
 import { resolveTableReference, type TableReference } from './lib/tableReference';
 import { ThemeContext, useResolvedTheme } from './lib/theme';
@@ -251,7 +251,8 @@ function App() {
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
   /** Quick Open palette (Ctrl+P), with the text it opens with (">" = commands). */
-  const [quickOpen, setQuickOpen] = useState<{ query: string } | null>(null);
+  // `scope`: Find in Database (the palette searches one connection's objects).
+  const [quickOpen, setQuickOpen] = useState<{ query: string; scope?: string } | null>(null);
   const [quickOpenRecent, setQuickOpenRecent] = useState<string[]>(readRecentKeys);
   const [quickOpenSaved, setQuickOpenSaved] = useState<SavedQuery[]>([]);
   const [explorerReveal, setExplorerReveal] = useState<ExplorerReveal | null>(null);
@@ -340,7 +341,13 @@ function App() {
   const indexedConnectionIds = useMemo(
     () =>
       quickOpen
-        ? [...new Set([...openConnections.open, ...explorer.expandedConnections])].filter((id) =>
+        ? [
+            ...new Set([
+              ...openConnections.open,
+              ...explorer.expandedConnections,
+              ...(quickOpen.scope ? [quickOpen.scope] : []),
+            ]),
+          ].filter((id) =>
             connections.connections.some((connection) => connection.id === id),
           )
         : [],
@@ -1628,6 +1635,11 @@ function App() {
                 onDisconnect={(connection) => void handleDisconnect(connection)}
                 onReconnect={(connection) => void handleReconnect(connection)}
                 onRefresh={handleExplorerRefresh}
+                onFind={(connectionId) => {
+                  // Schemas are listed even before the database is opened in the explorer.
+                  void explorer.loadSchemas(connectionId);
+                  setQuickOpen({ query: '', scope: connectionId });
+                }}
                 onOpenTable={workspace.openTableTab}
                 onOpenErDiagram={workspace.openErTab}
                 onCompareSchema={(connectionId, schema) => workspace.openCompareTab({ connectionId, schema })}
@@ -2130,9 +2142,20 @@ function App() {
 
       {quickOpen && (
         <QuickOpen
-          key={quickOpen.query}
+          key={`${quickOpen.query}|${quickOpen.scope ?? ''}`}
           items={quickOpenItems}
           initialQuery={quickOpen.query}
+          scope={(() => {
+            const target = connectionById(quickOpen.scope ?? null);
+            return target
+              ? {
+                  connectionId: target.id,
+                  name: target.name,
+                  monogram: connectionMonogram(target.type),
+                  color: databases[target.type]?.color ?? 'text-gray-400',
+                }
+              : null;
+          })()}
           recent={quickOpenRecent}
           activeConnectionId={activeConnectionId}
           columnsOf={(connectionId, schema, table) => completion[connectionId]?.schemas[schema]?.[table] ?? null}

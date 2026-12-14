@@ -10,6 +10,9 @@
  *   @prod orders    only connections whose name matches "prod"
  *   #email          columns only
  *   >new query      commands only
+ *
+ * A search scoped to one connection (Find in Database) lists only its schemas
+ * and objects; without text it lists the schemas, tables and views.
  */
 import type {
   CompletionMetadata,
@@ -33,6 +36,9 @@ export type QuickOpenKind =
   | 'connection'
   | 'saved'
   | 'command';
+
+/** Kinds searched when the palette is scoped to one connection. */
+const SCOPED_KINDS: ReadonlySet<QuickOpenKind> = new Set(['schema', 'table', 'view', 'column', 'routine', 'object']);
 
 /** Filter chips of the palette (Tab cycles through them). */
 export type QuickOpenFilter = 'all' | 'tables' | 'columns' | 'code' | 'queries' | 'commands';
@@ -376,6 +382,8 @@ export interface SearchOptions {
   /** Keys of recently opened items, most recent first. */
   recent?: string[];
   activeConnectionId?: string | null;
+  /** Only this connection's database objects. */
+  scopeConnectionId?: string | null;
   limit?: number;
 }
 
@@ -387,7 +395,9 @@ export function searchQuickOpen(items: QuickOpenItem[], raw: string, options: Se
   const recentRank = new Map((options.recent ?? []).map((key, index) => [key, index]));
   const limit = options.limit ?? 80;
 
+  const scope = options.scopeConnectionId ?? null;
   const allowed = (item: QuickOpenItem) => {
+    if (scope && (item.connectionId !== scope || !SCOPED_KINDS.has(item.kind))) return false;
     if (kinds && !kinds.includes(item.kind)) return false;
     if (query.connection) {
       if (!item.connectionName || !fuzzyMatch(query.connection, item.connectionName)) return false;
@@ -406,6 +416,11 @@ export function searchQuickOpen(items: QuickOpenItem[], raw: string, options: Se
     };
     for (const key of options.recent ?? []) push(byKey.get(key));
     for (const item of items) if (item.kind === 'tab') push(item);
+    // Scoped without text: the database's outline (schemas, then tables and views).
+    if (scope && !kinds) {
+      for (const item of items) if (item.kind === 'schema') push(item);
+      for (const item of items) if (item.kind === 'table' || item.kind === 'view') push(item);
+    }
     // A chosen filter or connection without text lists its items.
     if (kinds || query.connection) for (const item of items) if (results.length < limit) push(item);
     return results.slice(0, limit);

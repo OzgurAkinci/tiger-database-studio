@@ -125,6 +125,24 @@ describe('quick open index', () => {
     );
   });
 
+  it('limits a scoped search to the connection\'s objects', () => {
+    const scoped = searchQuickOpen(index, 'e', { scopeConnectionId: 'c2' });
+    assert.ok(scoped.length > 0);
+    assert.ok(scoped.every((result) => result.item.connectionId === 'c2'));
+    assert.ok(!scoped.some((result) => result.item.kind === 'connection' || result.item.kind === 'tab'));
+  });
+
+  it('lists schemas, tables and views of a scoped search without text', () => {
+    assert.deepEqual(names(searchQuickOpen(index, '', { scopeConnectionId: 'c1' })), [
+      'schema:public',
+      'schema:archive',
+      'view:public.customers',
+      'table:public.orders',
+      'table:public.order_lines',
+      'table:archive.orders',
+    ]);
+  });
+
   it('parses the query syntax', () => {
     assert.deepEqual(parseQuickOpenQuery(' @prod  orders.id '), { terms: ['orders.id'], connection: 'prod', only: null });
     assert.deepEqual(parseQuickOpenQuery('>@x'), { terms: ['@x'], connection: null, only: ['command'] });
