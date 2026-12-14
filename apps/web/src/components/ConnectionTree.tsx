@@ -1,9 +1,6 @@
 import { useCallback, useState, type DragEvent } from 'react';
 import {
-  ChevronDown,
   ChevronRight,
-  Folder,
-  FolderOpen,
   Pencil,
   Plus,
   Trash2,
@@ -40,8 +37,7 @@ interface ConnectionTreeProps
 const hasType = (event: DragEvent, type: string) =>
   event.dataTransfer.types.includes(type);
 
-const headerAction =
-  'p-1 rounded text-gray-500 opacity-0 transition group-hover/collection:opacity-100 focus:opacity-100';
+const headerAction = 'rounded p-1 text-(--c-858d9b) hover:bg-white/10';
 
 /**
  * Groups connections by collection. Connections are moved between collections
@@ -186,21 +182,22 @@ export default function ConnectionTree({
     : collections;
 
   return (
-    <div className="space-y-1">
+    <div className="space-y-2">
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={closeMenu} />}
 
       {visibleCollections.map((collection) => {
         const items = byCollection.get(collection.id) ?? [];
         const open = searching || !collapsed.has(collection.id);
         const isTarget = dropTarget === collection.id;
-        const FolderIcon = open ? FolderOpen : Folder;
+        const color = collection.color ?? 'var(--c-858d9b)';
+        const connectedCount = items.filter((item) => props.openConnections.has(item.id)).length;
 
         return (
           <section
             key={collection.id}
             aria-label={collection.name}
             {...dropProps(collection.id)}
-            className={`rounded-md transition-colors ${
+            className={`rounded-lg transition-colors ${
               isTarget ? 'bg-blue-500/10 ring-1 ring-blue-500/40' : ''
             }`}
           >
@@ -231,65 +228,71 @@ export default function ConnectionTree({
                   items: collectionMenu(collection, open),
                 });
               }}
-              className="group/collection flex items-center rounded-md hover:bg-(--c-252a34)"
+              className="group/collection relative flex items-center rounded-md hover:bg-white/[0.04]"
             >
               <button
                 type="button"
                 onClick={() => toggle(collection.id)}
                 aria-expanded={open}
                 title={open ? 'Collapse collection' : 'Expand collection'}
-                className="flex-1 min-w-0 flex items-center gap-1.5 pl-1.5 pr-1 py-1.5 text-left"
+                className="flex h-7 min-w-0 flex-1 items-center gap-2 px-2 text-left"
               >
-                {open ? (
-                  <ChevronDown size={13} className="shrink-0 text-gray-500" />
-                ) : (
-                  <ChevronRight size={13} className="shrink-0 text-gray-500" />
-                )}
-                <FolderIcon
-                  size={14}
-                  className="shrink-0"
-                  style={{ color: collection.color ?? 'var(--c-858d9b)' }}
+                <span
+                  aria-hidden
+                  className="size-2.5 shrink-0 rounded-[3px]"
+                  style={{ background: color, boxShadow: `0 0 0 3px color-mix(in srgb, ${color} 22%, transparent)` }}
                 />
-                <span className="truncate text-[11.5px] font-semibold text-gray-300">
+                <span className="truncate text-[10.5px] font-semibold uppercase tracking-[0.08em] text-(--c-9ca3af)">
                   {collection.name}
                 </span>
-                <span className="ml-1 shrink-0 rounded bg-(--c-292e39) px-1.5 text-[9.5px] leading-4 text-gray-500">
-                  {items.length}
+                <span className="shrink-0 text-[10px] tabular-nums text-(--c-626b7a)">
+                  {connectedCount > 0 ? `${connectedCount}/${items.length}` : items.length}
                 </span>
+                <ChevronRight
+                  size={12}
+                  className={`ml-auto shrink-0 text-(--c-626b7a) transition-transform ${open ? 'rotate-90' : ''}`}
+                />
               </button>
 
-              <button
-                type="button"
-                title="New connection in this collection"
-                onClick={() => onAddConnection(collection.id)}
-                className={`${headerAction} hover:text-emerald-400`}
-              >
-                <Plus size={13} />
-              </button>
-              <button
-                type="button"
-                title="Edit collection"
-                onClick={() => onEditCollection(collection)}
-                className={`${headerAction} hover:text-blue-400`}
-              >
-                <Pencil size={12} />
-              </button>
-              <button
-                type="button"
-                title="Delete collection"
-                onClick={() => onDeleteCollection(collection)}
-                className={`${headerAction} mr-1 hover:text-red-400`}
-              >
-                <Trash2 size={12} />
-              </button>
+              <div className="pointer-events-none absolute right-6 top-1/2 flex -translate-y-1/2 items-center gap-0.5 opacity-0 transition-opacity group-hover/collection:pointer-events-auto group-hover/collection:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100">
+                <button
+                  type="button"
+                  title="New connection in this collection"
+                  onClick={() => onAddConnection(collection.id)}
+                  className={`${headerAction} hover:text-emerald-400`}
+                >
+                  <Plus size={13} />
+                </button>
+                <button
+                  type="button"
+                  title="Edit collection"
+                  onClick={() => onEditCollection(collection)}
+                  className={`${headerAction} hover:text-blue-400`}
+                >
+                  <Pencil size={12} />
+                </button>
+                <button
+                  type="button"
+                  title="Delete collection"
+                  onClick={() => onDeleteCollection(collection)}
+                  className={`${headerAction} hover:text-red-400`}
+                >
+                  <Trash2 size={12} />
+                </button>
+              </div>
             </div>
 
             {open && (
-              <div className="ml-3 pl-1 border-l border-(--c-2b303b)">
+              <div className="relative mt-0.5 pl-2">
+                <span
+                  aria-hidden
+                  className="absolute left-[11px] top-0 bottom-1 w-px"
+                  style={{ background: `color-mix(in srgb, ${color} 35%, transparent)` }}
+                />
                 {items.length > 0 ? (
                   <DatabaseExplorer connections={items} {...explorerProps} />
                 ) : (
-                  <p className="px-2 py-2 text-[10.5px] text-gray-600">
+                  <p className="px-3 py-2 text-[10.5px] text-(--c-626b7a)">
                     Drag connections here
                   </p>
                 )}
@@ -303,17 +306,23 @@ export default function ConnectionTree({
         <section
           aria-label="Ungrouped connections"
           {...dropProps(UNGROUPED)}
-          className={`rounded-md pt-1 transition-colors ${
+          className={`rounded-lg transition-colors ${
             dropTarget === UNGROUPED ? 'bg-blue-500/10 ring-1 ring-blue-500/40' : ''
           }`}
         >
-          <div className="px-2 py-1 text-[9.5px] font-semibold uppercase tracking-wider text-gray-600">
-            Ungrouped
+          <div className="flex h-7 items-center gap-2 px-2">
+            <span aria-hidden className="size-2.5 shrink-0 rounded-[3px] border border-dashed border-(--c-4b5563)" />
+            <span className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-(--c-737d8d)">
+              Ungrouped
+            </span>
+            <span className="text-[10px] tabular-nums text-(--c-626b7a)">{ungrouped.length}</span>
           </div>
           {ungrouped.length > 0 ? (
-            <DatabaseExplorer connections={ungrouped} {...explorerProps} />
+            <div className="pl-2">
+              <DatabaseExplorer connections={ungrouped} {...explorerProps} />
+            </div>
           ) : (
-            <p className="px-2 pb-2 text-[10.5px] text-gray-600">
+            <p className="px-3 pb-2 text-[10.5px] text-(--c-626b7a)">
               Drop a connection here to remove it from its collection
             </p>
           )}

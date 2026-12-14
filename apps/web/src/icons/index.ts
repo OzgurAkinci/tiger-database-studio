@@ -34,6 +34,7 @@ export const Copy = createIcon(data.Copy, 'Copy');
 export const Cpu = createIcon(data.Cpu, 'Cpu');
 export const Database = createIcon(data.Database, 'Database');
 export const Download = createIcon(data.Download, 'Download');
+export const Ellipsis = createIcon(data.Ellipsis, 'Ellipsis');
 export const Eraser = createIcon(data.Eraser, 'Eraser');
 export const ExternalLink = createIcon(data.ExternalLink, 'ExternalLink');
 export const FileArchive = createIcon(data.FileArchive, 'FileArchive');

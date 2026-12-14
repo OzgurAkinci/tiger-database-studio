@@ -98,6 +98,7 @@ import {
 import { tabsToClose } from './lib/tabOrder';
 import type { ParameterValue, QueryParameter } from './lib/queryParameters';
 import { connectionSafety } from './lib/environments';
+import { matchesConnection } from './lib/connectionDisplay';
 import { formatShortcut, useMenuShortcuts, type MenuDefinition, type MenuEntry } from './lib/menu';
 import { resolveTableReference, type TableReference } from './lib/tableReference';
 import { ThemeContext, useResolvedTheme } from './lib/theme';
@@ -264,6 +265,8 @@ function App() {
   const [splitDrop, setSplitDrop] = useState<Group | null>(null);
   const sidebarRef = useRef<HTMLElement>(null);
   const [search, setSearch] = useState('');
+  /** Explorer scope: every connection, or only those with an open pool. */
+  const [connectionScope, setConnectionScope] = useState<'all' | 'open'>('all');
   const [connectionDialog, setConnectionDialog] =
     useState<ConnectionDialogState>(null);
   const [queriesPanel, setQueriesPanel] = useState<QueriesPanelTab | null>(
@@ -952,10 +955,11 @@ function App() {
     );
     return connections.connections.filter(
       (item) =>
-        item.name.toLowerCase().includes(needle) ||
-        (item.collection_id !== null && matchingCollections.has(item.collection_id)),
+        matchesConnection(item, needle, matchingCollections) &&
+        (connectionScope === 'all' || openConnections.open.has(item.id)),
     );
-  }, [connections.collections, connections.connections, needle]);
+  }, [connections.collections, connections.connections, needle, connectionScope, openConnections.open]);
+  const openConnectionCount = connections.connections.filter((item) => openConnections.open.has(item.id)).length;
 
   const activeTabTitle =
     activeTab?.kind === 'query'
@@ -1495,51 +1499,86 @@ function App() {
             style={{ width: layout.sidebarWidth }}
             className="shrink-0 border-r border-(--c-292d36) bg-(--c-171a21) flex flex-col"
           >
-            <div className="p-4 flex items-center justify-between">
-              <span className="text-[11px] font-semibold uppercase tracking-widest text-gray-500">
-                Database Explorer
-              </span>
-
-              <div className="flex items-center gap-0.5">
-                <button
-                  type="button"
-                  className="p-1.5 rounded hover:bg-(--c-292e39) text-gray-400"
-                  title="New collection"
-                  onClick={() => setCollectionDialog({ mode: 'create' })}
-                >
-                  <FolderPlus size={15} />
-                </button>
-                <button
-                  type="button"
-                  className="p-1.5 rounded hover:bg-(--c-292e39) text-gray-400"
-                  title="Add connection"
-                  onClick={() => setConnectionDialog({ mode: 'create' })}
-                >
-                  <Plus size={16} />
-                </button>
+            <div className="px-3 pt-3 pb-2 space-y-2">
+              <div className="flex items-center justify-between pl-1">
+                <span className="text-[11px] font-semibold uppercase tracking-widest text-(--c-858d9b)">
+                  Explorer
+                </span>
+                <div className="flex items-center gap-0.5">
+                  <button
+                    type="button"
+                    className="p-1.5 rounded-md hover:bg-(--c-292e39) text-gray-400"
+                    title="New collection"
+                    onClick={() => setCollectionDialog({ mode: 'create' })}
+                  >
+                    <FolderPlus size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    className="flex items-center gap-1 rounded-md bg-blue-500/15 px-2 py-1 text-[11px] font-medium text-blue-300 hover:bg-blue-500/25"
+                    title="Add connection"
+                    onClick={() => setConnectionDialog({ mode: 'create' })}
+                  >
+                    <Plus size={13} />
+                    New
+                  </button>
+                </div>
               </div>
-            </div>
 
-            <div className="px-3 pb-3">
-              <div className="flex items-center gap-2 px-2.5 h-9 rounded-md border border-(--c-303541) bg-(--c-111318)">
-                <Search size={14} className="text-gray-500" />
+              <div className="flex items-center gap-2 px-2.5 h-8 rounded-lg border border-(--c-2b303b) bg-(--c-111318) focus-within:border-blue-500/70">
+                <Search size={13} className="shrink-0 text-gray-500" />
                 <input
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
-                  placeholder="Search connections and collections..."
+                  onKeyDown={(event) => {
+                    if (event.key === 'Escape') setSearch('');
+                  }}
+                  placeholder="Name, host, database…"
                   aria-label="Search connections"
-                  className="w-full bg-transparent outline-none text-xs text-gray-200 placeholder:text-gray-600"
+                  className="w-full min-w-0 bg-transparent outline-none text-xs text-gray-200 placeholder:text-gray-600"
                 />
+                {search && (
+                  <button
+                    type="button"
+                    title="Clear search (Esc)"
+                    onClick={() => setSearch('')}
+                    className="shrink-0 rounded p-0.5 text-gray-500 hover:text-gray-200"
+                  >
+                    <X size={12} />
+                  </button>
+                )}
               </div>
-            </div>
 
-            <div className="px-3 pb-2 flex items-center justify-between">
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-600">
-                Connections
-              </span>
-              <span className="text-[10px] text-gray-600">
-                {filteredConnections.length} items
-              </span>
+              <div role="radiogroup" aria-label="Show connections" className="flex items-center gap-1">
+                {([
+                  ['all', 'All', connections.connections.length],
+                  ['open', 'Connected', openConnectionCount],
+                ] as const).map(([scope, label, count]) => (
+                  <button
+                    key={scope}
+                    type="button"
+                    role="radio"
+                    aria-checked={connectionScope === scope}
+                    onClick={() => setConnectionScope(scope)}
+                    className={`flex h-[22px] items-center gap-1.5 rounded-full border px-2.5 text-[10.5px] transition-colors ${
+                      connectionScope === scope
+                        ? 'border-blue-500/40 bg-blue-500/15 text-blue-300'
+                        : 'border-(--c-2b303b) text-(--c-9ca3af) hover:text-gray-200'
+                    }`}
+                  >
+                    {scope === 'open' && (
+                      <span className={`size-1.5 rounded-full ${count > 0 ? 'bg-emerald-400' : 'bg-(--c-4b5563)'}`} />
+                    )}
+                    {label}
+                    <span className="tabular-nums text-[9.5px] opacity-70">{count}</span>
+                  </button>
+                ))}
+                {needle && (
+                  <span className="ml-auto text-[10px] text-(--c-626b7a)">
+                    {filteredConnections.length} found
+                  </span>
+                )}
+              </div>
             </div>
 
             <div className="flex-1 overflow-y-auto px-2">
@@ -1552,7 +1591,7 @@ function App() {
               <ConnectionTreePane
                 collections={connections.collections}
                 connections={filteredConnections}
-                searching={needle.length > 0}
+                searching={needle.length > 0 || connectionScope === 'open'}
                 onAddConnection={(collectionId) =>
                   setConnectionDialog({ mode: 'create', collectionId })
                 }
@@ -1624,38 +1663,28 @@ function App() {
 
               {!connections.loading && filteredConnections.length === 0 && (
                 <p className="text-xs text-gray-500 text-center py-6">
-                  No connections found
+                  {connectionScope === 'open' && !needle ? 'No open connections' : 'No connections found'}
                 </p>
               )}
             </div>
 
-            <div className="border-t border-(--c-292d36) p-3 space-y-1">
-              <button
-                type="button"
-                onClick={() => setQueriesPanel('history')}
-                className="w-full flex items-center gap-3 px-2 py-2 rounded hover:bg-(--c-252a34) text-gray-400"
-              >
-                <History size={15} />
-                <span className="text-xs">Query History & Saved</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setDriversDialog({})}
-                className="w-full flex items-center gap-3 px-2 py-2 rounded hover:bg-(--c-252a34) text-gray-400"
-              >
-                <Cpu size={15} />
-                <span className="text-xs">Drivers</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setSettingsOpen(true)}
-                className="w-full flex items-center gap-3 px-2 py-2 rounded hover:bg-(--c-252a34) text-gray-400"
-              >
-                <Settings size={15} />
-                <span className="text-xs">Settings</span>
-              </button>
+            <div className="grid grid-cols-3 gap-1 border-t border-(--c-292d36) p-1.5">
+              {([
+                [History, 'History', 'Query history & saved queries', () => setQueriesPanel('history')],
+                [Cpu, 'Drivers', 'JDBC drivers', () => setDriversDialog({})],
+                [Settings, 'Settings', 'Settings', () => setSettingsOpen(true)],
+              ] as const).map(([Icon, label, title, onClick]) => (
+                <button
+                  key={label}
+                  type="button"
+                  title={title}
+                  onClick={onClick}
+                  className="flex flex-col items-center gap-0.5 rounded-md py-1.5 text-gray-500 hover:bg-(--c-252a34) hover:text-gray-200"
+                >
+                  <Icon size={15} />
+                  <span className="text-[10px]">{label}</span>
+                </button>
+              ))}
             </div>
           </aside>
         )}
