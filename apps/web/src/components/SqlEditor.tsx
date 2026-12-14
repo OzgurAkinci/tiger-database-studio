@@ -60,6 +60,7 @@ import type { EditorSettings, FormatSettings } from '../lib/settings';
 import { codeMirrorKey, shortcutFor, type ShortcutOverrides } from '../lib/shortcuts';
 import { findSnippet, snippetPreview, type Snippet } from '../lib/snippets';
 import { findParameters } from '../lib/queryParameters';
+import { findWidget } from '../lib/editorSearch';
 import {
   connectionMetadata,
   sqlCompletionSource,
@@ -1070,6 +1071,7 @@ export default function SqlEditor({
         tableLinks,
         tableLinkHover,
         basicSetup,
+        findWidget(),
         statementGutter,
         languageCompartment.current.of(
           languageExtension(databaseType, objectCompletion.current, snippetCompletionSource.current, mongoCompletion.current),
@@ -1305,6 +1307,7 @@ export function SqlViewer({ value, databaseType }: SqlViewerProps) {
         doc,
         extensions: [
           basicSetup,
+          findWidget(),
           EditorState.readOnly.of(true),
           languageCompartment.current.of(readOnlyLanguage(type)),
           themeCompartment.current.of(themeExtension(initialTheme)),

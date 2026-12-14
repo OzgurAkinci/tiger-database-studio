@@ -35,6 +35,12 @@ export class ConnectionsController {
     return this.connectionsService.findOne(id);
   }
 
+  /** Copies the connection (with its saved secrets); returns the copy. */
+  @Post(':id/clone')
+  clone(@Param('id', new ParseUUIDPipe()) id: string) {
+    return this.connectionsService.clone(id);
+  }
+
   @Patch(':id')
   update(
     @Param('id', new ParseUUIDPipe()) id: string,

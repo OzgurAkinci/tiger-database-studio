@@ -78,6 +78,8 @@ export interface DatabaseExplorerProps {
   activeTable: ActiveTableRef | null;
   onNewQuery: (connectionId: string) => void;
   onEdit: (connection: ConnectionProfile) => void;
+  /** Copies the connection (with its saved secrets) and opens the copy for editing. */
+  onClone?: (connection: ConnectionProfile) => void;
   /** Opens the password change dialog (every database with users, i.e. not SQLite). */
   onChangePassword?: (connection: ConnectionProfile) => void;
   onDelete: (connection: ConnectionProfile) => void;
@@ -180,6 +182,7 @@ export default function DatabaseExplorer({
   activeTable,
   onNewQuery,
   onEdit,
+  onClone,
   onChangePassword,
   onDelete,
   onTest,
@@ -322,6 +325,7 @@ export default function DatabaseExplorer({
       },
       { separator: true },
       { label: 'Edit Connection…', onSelect: () => onEdit(connection) },
+      ...(onClone ? [{ label: 'Clone Connection…', onSelect: () => onClone(connection) }] : []),
       ...(onChangePassword && connection.type !== 'sqlite' && connection.type !== 'mongodb'
         ? [{ label: 'Change Password…', onSelect: () => onChangePassword(connection) }]
         : []),

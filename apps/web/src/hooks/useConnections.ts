@@ -108,6 +108,17 @@ export function useConnections() {
     return saved;
   }, []);
 
+  const cloneConnection = useCallback(async (id: string) => {
+    setError(null);
+    const copy = await connectionsApi.clone(id);
+    setConnections((previous) =>
+      [...previous, copy].sort((a, b) =>
+        a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }),
+      ),
+    );
+    return copy;
+  }, []);
+
   const updateConnection = useCallback(
     async (id: string, config: ConnectionConfig) => {
       setError(null);
@@ -285,6 +296,7 @@ export function useConnections() {
     setError,
     testStatuses,
     createConnection,
+    cloneConnection,
     updateConnection,
     removeConnection,
     testConnection,

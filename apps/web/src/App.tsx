@@ -372,6 +372,16 @@ function App() {
     }
   };
 
+  /** Clones the connection, then opens the copy in the connection dialog. */
+  const handleConnectionClone = async (connection: ConnectionProfile) => {
+    try {
+      const copy = await connections.cloneConnection(connection.id);
+      setConnectionDialog({ mode: 'edit', connection: copy });
+    } catch (error) {
+      connections.setError(errorMessage(error, 'The connection could not be cloned.'));
+    }
+  };
+
   const handleConnectionDelete = async (connection: ConnectionProfile) => {
     if (
       !window.confirm(
@@ -1568,6 +1578,7 @@ function App() {
                 onEdit={(connection) =>
                   setConnectionDialog({ mode: 'edit', connection })
                 }
+                onClone={(connection) => void handleConnectionClone(connection)}
                 onChangePassword={setPasswordConnection}
                 onDelete={(connection) => void handleConnectionDelete(connection)}
                 onTest={(connectionId) => {

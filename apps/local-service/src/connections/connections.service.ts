@@ -46,6 +46,18 @@ export function mergeOptions(
     return merged;
 }
 
+/**
+ * Name for a copy: "Name (copy)", then "Name (copy 2)"… skipping names in use
+ * (compared case-insensitively). A copy of a copy does not stack suffixes.
+ */
+export function cloneName(name: string, taken: ReadonlySet<string>): string {
+    const base = name.replace(/ \(copy(?: \d+)?\)$/, '');
+    for (let index = 1; ; index++) {
+        const candidate = `${base} (copy${index > 1 ? ` ${index}` : ''})`;
+        if (!taken.has(candidate.toLowerCase())) return candidate;
+    }
+}
+
 @Injectable()
 export class ConnectionsService {
     constructor(
@@ -212,6 +224,44 @@ export class ConnectionsService {
         this.connectionEvents.invalidate(id);
 
         return this.findOne(id);
+    }
+
+    /**
+     * Copies a connection profile with its saved password and SSH secret. The
+     * copy gets a free "<name> (copy)" name and stays in the same collection.
+     */
+    clone(id: string): ConnectionProfile {
+        const source = this.findOne(id);
+        const database = this.databaseService.getDatabase();
+        const names = new Set(
+            (database.prepare('SELECT name FROM connection_profiles').all() as Array<{ name: string }>)
+                .map((row) => row.name.toLowerCase()),
+        );
+        const name = cloneName(source.name, names);
+        const cloneId = randomUUID();
+
+        database
+            .prepare(`
+      INSERT INTO connection_profiles (
+        id, name, type, host, port, database, username, ssl_mode, options_json, collection_id, driver_id
+      )
+      SELECT @cloneId, @name, type, host, port, database, username, ssl_mode, options_json, collection_id, driver_id
+      FROM connection_profiles
+      WHERE id = @id
+    `)
+            .run({ cloneId, name, id });
+
+        try {
+            const password = this.credentialService.getPassword(id);
+            if (password !== null) this.credentialService.savePassword(cloneId, password);
+            const sshSecret = this.credentialService.getSshSecret(id);
+            if (sshSecret !== null) this.credentialService.saveSshSecret(cloneId, sshSecret);
+        } catch (error) {
+            this.remove(cloneId);
+            throw error;
+        }
+
+        return this.findOne(cloneId);
     }
 
     remove(id: string): void {

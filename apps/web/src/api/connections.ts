@@ -61,6 +61,10 @@ export const connectionsApi = {
       ...jsonBody(payload),
     }),
 
+  /** Copies the connection with its saved password and SSH secret. */
+  clone: (id: string) =>
+    request<ConnectionProfile>(`/connections/${id}/clone`, { method: 'POST' }),
+
   remove: (id: string) =>
     request<ApiMessage>(`/connections/${id}`, { method: 'DELETE' }),
 
