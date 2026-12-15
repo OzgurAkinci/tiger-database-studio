@@ -423,7 +423,8 @@ export default function EditableQueryResult({
             isCellChanged: editing.isCellChanged,
             editingCell: editing.editingCell,
             onCellDoubleClick: (rowIndex: number, column: string) => {
-              if (isWritable(column)) editing.startEdit(rowIndex, column);
+              if (!isWritable(column)) return false;
+              editing.startEdit(rowIndex, column);
             },
             renderEditor: (rowIndex: number, column: string) => (
               <CellEditor

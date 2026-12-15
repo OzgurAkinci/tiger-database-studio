@@ -82,8 +82,11 @@ interface ResultGridProps {
   isCellDefault?: (rowIndex: number, column: string) => boolean;
   editingCell?: { rowIndex: number; column: string } | null;
   renderEditor?: (rowIndex: number, column: string) => ReactNode;
-  /** When set, double-click / Enter / F2 edits the cell; otherwise the detail panel opens. */
-  onCellDoubleClick?: (rowIndex: number, column: string) => void;
+  /**
+   * When set, double-click / Enter / F2 edits the cell in place; otherwise the detail
+   * panel opens. Return `false` when the cell is not editable to fall back to the panel.
+   */
+  onCellDoubleClick?: (rowIndex: number, column: string) => boolean | void;
   onRowNumberClick?: (rowIndex: number, event: React.MouseEvent) => void;
 
   // --- Relationships (foreign key navigation) ---
@@ -96,8 +99,8 @@ interface ResultGridProps {
 
   // --- Row panel (editing query results) ---
   /**
-   * When set, double-click / Enter opens this panel on the right (instead of the
-   * detail panel); it follows the focused row. F2 still edits the cell via `onCellDoubleClick`.
+   * Side panel for the focused row, opened from the context menu, the status bar or
+   * Shift+Enter (and by double-click when the cell cannot be edited in place).
    */
   rowPanel?: (rowIndex: number, column: string, panel: RowPanelControls) => ReactNode;
   /** Label of the row panel button in the status bar. */
@@ -552,13 +555,25 @@ export default function ResultGrid({
     setFocus(pos);
   };
 
-  const editOrDetail = (row: number, col: number, inline = false) => {
-    if (rowPanel && !inline) {
+  const openPanel = () => {
+    if (rowPanel) {
       setDetailOpen(false);
       setRowPanelOpen(true);
       setPanelFocus(true);
-    } else if (onCellDoubleClick) onCellDoubleClick(sourceIndex(row), columns[col]);
-    else setDetailOpen(true);
+    } else {
+      setRowPanelOpen(false);
+      setDetailOpen(true);
+    }
+  };
+
+  /** Edits the cell in place when possible, otherwise opens the side panel. */
+  const editOrDetail = (row: number, col: number) => {
+    if (onCellDoubleClick && onCellDoubleClick(sourceIndex(row), columns[col]) !== false) {
+      setRowPanelOpen(false);
+      setDetailOpen(false);
+      return;
+    }
+    openPanel();
   };
 
   const closeRowPanel = () => {
@@ -603,9 +618,14 @@ export default function ResultGrid({
       }
       return;
     }
+    if (key === 'Enter' && event.shiftKey && f) {
+      event.preventDefault();
+      openPanel();
+      return;
+    }
     if ((key === 'Enter' || key === 'F2') && f) {
       event.preventDefault();
-      editOrDetail(f.row, f.col, key === 'F2');
+      editOrDetail(f.row, f.col);
       return;
     }
 
@@ -770,9 +790,27 @@ export default function ResultGrid({
       { label: 'Copy Selection As', submenu: copyFormatsMenu(false), onSelect: () => undefined },
       { label: 'Copy Rows As (all columns)', submenu: copyFormatsMenu(true), onSelect: () => undefined },
       { separator: true },
+      ...(onCellDoubleClick && f
+        ? ([
+            {
+              label: 'Edit Cell',
+              shortcut: 'F2',
+              onSelect: () => editOrDetail(f.row, f.col),
+            },
+          ] satisfies MenuEntry[])
+        : []),
+      ...(rowPanel && f
+        ? ([
+            {
+              label: onCellDoubleClick ? 'Edit Row in Panel' : 'View Row',
+              shortcut: 'Shift+Enter',
+              onSelect: openPanel,
+            },
+          ] satisfies MenuEntry[])
+        : []),
       {
         label: 'Show Value',
-        shortcut: rowPanel ? undefined : 'Enter',
+        shortcut: rowPanel ? undefined : onCellDoubleClick ? 'Shift+Enter' : 'Enter',
         disabled: !f,
         onSelect: () => {
           setRowPanelOpen(false);
@@ -1035,7 +1073,7 @@ export default function ResultGrid({
                               ? undefined
                               : formatCellValue(value)
                           }
-                          className={`${width === undefined ? 'max-w-[420px]' : ''} truncate border-b border-r border-(--c-292d36) text-(--grid-text) whitespace-nowrap ${
+                          className={`${width === undefined ? 'max-w-[420px]' : ''} ${editing ? 'relative overflow-visible' : 'truncate'} border-b border-r border-(--c-292d36) text-(--grid-text) whitespace-nowrap ${
                             editing ? 'p-0 select-text' : 'px-(--app-grid-pad-x) py-(--app-grid-pad-y)'
                           } ${changed ? 'bg-amber-500/15 text-amber-100' : selected ? 'bg-blue-500/20' : ''} ${
                             focused ? 'outline outline-1 -outline-offset-1 outline-blue-500' : ''
@@ -1192,7 +1230,7 @@ export default function ResultGrid({
                   setDetailOpen(false);
                   setRowPanelOpen((open) => !open);
                 }}
-                title="Edit the selected row in a side panel (double-click a cell or press Enter; F2 edits in place)"
+                title="Show the selected row in a side panel (Shift+Enter or right-click)"
                 className={`flex items-center gap-1 hover:text-white ${panelOpen ? 'text-blue-400' : ''}`}
               >
                 <Pencil size={11} />
@@ -1205,7 +1243,7 @@ export default function ResultGrid({
                 setRowPanelOpen(false);
                 setDetailOpen((open) => !open);
               }}
-              title="Show the selected cell's full value (double-click a cell or press Enter)"
+              title="Show the selected cell's full value"
               className={`flex items-center gap-1 hover:text-white ${detailOpen ? 'text-blue-400' : ''}`}
             >
               <ScrollText size={11} />
