@@ -5,6 +5,7 @@
 
 export type CommandId =
   | 'runQuery'
+  | 'runScript'
   | 'explainQuery'
   | 'formatSql'
   | 'indentMore'
@@ -32,7 +33,8 @@ export interface CommandDefinition {
 }
 
 export const COMMANDS: CommandDefinition[] = [
-  { id: 'runQuery', label: 'Run query / selection', group: 'Editor', shortcut: 'Ctrl+Enter' },
+  { id: 'runQuery', label: 'Run statement at cursor / selection', group: 'Editor', shortcut: 'Ctrl+Enter' },
+  { id: 'runScript', label: 'Run script (whole editor)', group: 'Editor', shortcut: 'Alt+X' },
   { id: 'explainQuery', label: 'Explain query plan', group: 'Editor', shortcut: 'Ctrl+Shift+Enter' },
   { id: 'formatSql', label: 'Format SQL', group: 'Editor', shortcut: 'Shift+Alt+F' },
   { id: 'indentMore', label: 'Indent line / selection', group: 'Editor', shortcut: 'Tab' },

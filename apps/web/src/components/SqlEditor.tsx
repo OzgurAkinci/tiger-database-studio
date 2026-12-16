@@ -70,6 +70,7 @@ import { aliasTarget, tableReferenceAt, type TableReference } from '../lib/table
 import { formatSql } from '../lib/sqlFormat';
 import { hasFiles, pickSqlFile, readSqlFile } from '../lib/sqlFile';
 import type { StatementMarks, StatementStatus } from '../lib/scriptRun';
+import { statementAt } from '../lib/sqlStatements';
 import { isDarkTheme, useTheme, type ResolvedTheme } from '../lib/theme';
 import ContextMenu from './ContextMenu';
 
@@ -82,8 +83,11 @@ export interface CursorPosition {
 
 /** Editor operations used from outside (e.g. the Run button). */
 export interface SqlEditorHandle {
-  /** Selected text and its start position in the editor; null without a selection. */
-  selection: () => { text: string; from: number } | null;
+  /**
+   * What Run and Explain act on: the selection, else the statement at the
+   * cursor, with its start position in the editor; null when the whole editor runs.
+   */
+  runTarget: () => RunTarget | null;
   focus: () => void;
   /** Moves the cursor to a position and scrolls it into view (e.g. an error position). */
   reveal: (from: number, to?: number) => void;
@@ -310,8 +314,9 @@ interface SqlEditorProps {
    */
   defaultSchemas?: Array<string | null | undefined>;
   /**
-   * Cmd/Ctrl+Enter: runs the selected text, or the whole editor without a selection.
-   * offset: start of the selection in the editor (for marking the error position).
+   * Cmd/Ctrl+Enter: runs the selected text, or the statement at the cursor
+   * without a selection; null: the whole editor (Run Script).
+   * offset: start of the text in the editor (for marking the error position).
    */
   onRun?: (selectedSql: string | null, offset?: number) => void;
   /** Cmd/Ctrl+Shift+Enter: query plan (EXPLAIN). */
@@ -675,11 +680,22 @@ const selectedText = (view: EditorView) => {
   return selection.empty ? null : view.state.sliceDoc(selection.from, selection.to);
 };
 
-/** Start of the main selection (0 without a selection: the whole editor runs). */
-const selectionStart = (view: EditorView) => {
+export interface RunTarget {
+  text: string;
+  /** Start of the text in the editor (for marking statements and errors). */
+  from: number;
+}
+
+/**
+ * Text that Run / Explain act on: the selection (several statements in it run
+ * as a script), else the statement at the cursor. null: the whole editor.
+ */
+function runTarget(view: EditorView, type: DatabaseType | null | undefined): RunTarget | null {
   const selection = view.state.selection.main;
-  return selection.empty ? 0 : selection.from;
-};
+  if (!selection.empty) return { text: view.state.sliceDoc(selection.from, selection.to), from: selection.from };
+  const range = statementAt(view.state.doc.toString(), selection.head, type);
+  return range ? { text: view.state.sliceDoc(range.from, range.to), from: range.from } : null;
+}
 
 /**
  * Formats the selected SQL (or the whole editor without a selection). Applied
@@ -820,8 +836,10 @@ function buildMenuItems(
   setNotice: (message: string) => void,
   overrides: ShortcutOverrides,
   insertFile: () => void,
+  databaseType: DatabaseType | null | undefined,
 ): MenuEntry[] {
   const selected = selectedText(view);
+  const target = runTarget(view, databaseType);
   const hasSelection = selected !== null;
   const desktop = window.desktopAPI;
 
@@ -851,16 +869,22 @@ function buildMenuItems(
 
   return [
     {
-      label: hasSelection ? 'Run Selection' : 'Run Query',
+      label: hasSelection ? 'Run Selection' : 'Run Statement',
       shortcut: shortcutFor('runQuery', overrides) || undefined,
       disabled: !handlers.onRun,
-      onSelect: () => handlers.onRun?.(selected, selectionStart(view)),
+      onSelect: () => handlers.onRun?.(target?.text ?? null, target?.from ?? 0),
+    },
+    {
+      label: 'Run Script',
+      shortcut: shortcutFor('runScript', overrides) || undefined,
+      disabled: !handlers.onRun || !view.state.doc.length,
+      onSelect: () => handlers.onRun?.(null, 0),
     },
     {
       label: hasSelection ? 'Explain Selection' : 'Explain Query',
       shortcut: shortcutFor('explainQuery', overrides) || undefined,
       disabled: !handlers.onExplain,
-      onSelect: () => handlers.onExplain?.(selected),
+      onSelect: () => handlers.onExplain?.(target?.text ?? null),
     },
     { separator: true },
     {
@@ -1017,14 +1041,22 @@ export default function SqlEditor({
         [
           shortcutFor('explainQuery', overrides),
           (view) => {
-            handlers.current.onExplain?.(selectedText(view));
+            handlers.current.onExplain?.(runTarget(view, databaseTypeRef.current)?.text ?? null);
             return true;
           },
         ],
         [
           shortcutFor('runQuery', overrides),
           (view) => {
-            handlers.current.onRun?.(selectedText(view), selectionStart(view));
+            const target = runTarget(view, databaseTypeRef.current);
+            handlers.current.onRun?.(target?.text ?? null, target?.from ?? 0);
+            return true;
+          },
+        ],
+        [
+          shortcutFor('runScript', overrides),
+          () => {
+            handlers.current.onRun?.(null, 0);
             return true;
           },
         ],
@@ -1143,7 +1175,15 @@ export default function SqlEditor({
             setMenu({
               x: event.clientX,
               y: event.clientY,
-              items: buildMenuItems(view, handlers.current, runFormat, setNotice, shortcutOverridesRef.current, insertFile),
+              items: buildMenuItems(
+                view,
+                handlers.current,
+                runFormat,
+                setNotice,
+                shortcutOverridesRef.current,
+                insertFile,
+                databaseTypeRef.current,
+              ),
             });
             return true;
           },
@@ -1270,10 +1310,9 @@ export default function SqlEditor({
   useImperativeHandle(
     editorRef,
     () => ({
-      selection: () => {
+      runTarget: () => {
         const view = viewRef.current;
-        const text = view ? selectedText(view) : null;
-        return view && text !== null ? { text, from: selectionStart(view) } : null;
+        return view ? runTarget(view, databaseTypeRef.current) : null;
       },
       focus: () => viewRef.current?.focus(),
       reveal: (from, to) => {

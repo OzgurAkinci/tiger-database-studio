@@ -10,6 +10,7 @@ import {
   Play,
   RefreshCw,
   Save,
+  ScrollText,
   Square,
   Table2,
   Terminal,
@@ -28,6 +29,9 @@ import { connectionSafety } from '../lib/environments';
 import { lineAndColumn } from '../lib/errorLocation';
 import { DEFAULT_LAYOUT, setLayout, useLayoutSizes } from '../lib/layout';
 import { guessTableName } from '../lib/resultFormats';
+import { formatShortcut } from '../lib/menu';
+import { shortcutFor } from '../lib/shortcuts';
+import { useAppSettings } from '../hooks/useSettings';
 import type { TableReference } from '../lib/tableReference';
 import DocumentTree from './DocumentTree';
 import DocumentViewToggle from './DocumentViewToggle';
@@ -98,6 +102,7 @@ export default function QueryTabView({
   onRollback,
 }: QueryTabViewProps) {
   const connection = connections.find((item) => item.id === tab.connectionId);
+  const { shortcuts } = useAppSettings();
   const result = tab.result;
   const safety = connectionSafety(connection);
 
@@ -147,7 +152,7 @@ export default function QueryTabView({
     [onRun],
   );
 
-  // The buttons also run the editor selection (the whole editor if nothing is selected).
+  // The buttons act like the shortcuts: the selection, else the statement at the cursor.
   const editorRef = useRef<SqlEditorHandle>(null);
   // Splitter between the editor and the results (ratio shared by all tabs).
   const { resultsRatio } = useLayoutSizes();
@@ -175,10 +180,11 @@ export default function QueryTabView({
     [onChange, savedQueryId],
   );
   const runFromButton = () => {
-    const selection = editorRef.current?.selection();
-    onRun(selection?.text, selection?.from);
+    const target = editorRef.current?.runTarget();
+    onRun(target?.text, target?.from ?? 0);
   };
-  const explainFromButton = () => onExplain(editorRef.current?.selection()?.text);
+  const runScriptFromButton = () => onRun(undefined);
+  const explainFromButton = () => onExplain(editorRef.current?.runTarget()?.text);
 
   const handleEditorExplain = useCallback(
     (selected: string | null) => onExplain(selected ?? undefined),
@@ -344,7 +350,8 @@ export default function QueryTabView({
 
         <div className="ml-2 flex shrink-0 items-center gap-2">
           <span className="hidden xl:inline whitespace-nowrap text-[10px] text-gray-600 mr-1">
-            ⌘/Ctrl + Enter to run · selection runs alone
+            {formatShortcut(shortcutFor('runQuery', shortcuts))} runs the statement at the cursor or the selection ·{' '}
+            {formatShortcut(shortcutFor('runScript', shortcuts))} runs the script
           </span>
 
           {tab.running ? (
@@ -362,11 +369,23 @@ export default function QueryTabView({
             <button
               type="button"
               onClick={runFromButton}
-              title="Run the selected SQL, or the whole editor when nothing is selected"
+              title={`Run the selected SQL, or the statement at the cursor when nothing is selected (${formatShortcut(shortcutFor('runQuery', shortcuts))})`}
               className="flex items-center gap-2 whitespace-nowrap px-3 py-1.5 rounded bg-blue-600 hover:bg-blue-500 text-[white] text-xs font-medium"
             >
               <Play size={13} fill="currentColor" />
               {hasSelection ? 'Run Selection' : 'Run'}
+            </button>
+          )}
+
+          {!tab.running && (
+            <button
+              type="button"
+              onClick={runScriptFromButton}
+              title={`Run the whole editor as a script (${formatShortcut(shortcutFor('runScript', shortcuts))})`}
+              className="flex items-center gap-1.5 whitespace-nowrap px-2.5 py-1.5 rounded border border-(--c-303541) text-xs text-gray-300 hover:bg-(--c-292e39)"
+            >
+              <ScrollText size={13} />
+              Run Script
             </button>
           )}
 

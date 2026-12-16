@@ -206,3 +206,93 @@ function skipLine(tokens: Token[], index: number, stop: number): number {
   while (index + 1 < tokens.length && tokens[index + 1].from < stop) index++;
   return index;
 }
+
+/** Words that start a statement; a blank line before one of them ends the previous statement. */
+const STATEMENT_START = new Set([
+  'SELECT', 'WITH', 'INSERT', 'UPDATE', 'DELETE', 'MERGE', 'UPSERT', 'REPLACE', 'VALUES', 'TABLE',
+  'CREATE', 'ALTER', 'DROP', 'TRUNCATE', 'RENAME', 'COMMENT', 'GRANT', 'REVOKE',
+  'EXEC', 'EXECUTE', 'CALL', 'SHOW', 'DESCRIBE', 'DESC', 'EXPLAIN', 'USE', 'SET', 'PRAGMA',
+  'BEGIN', 'COMMIT', 'ROLLBACK', 'SAVEPOINT', 'RELEASE', 'START', 'LOCK', 'UNLOCK',
+  'ANALYZE', 'VACUUM', 'OPTIMIZE', 'REFRESH', 'REINDEX', 'COPY', 'KILL', 'DECLARE', 'PRINT',
+]);
+/** A statement ending in one of these continues after the blank line (`SELECT 1 UNION ⏎⏎ SELECT 2`). */
+const CONTINUES = new Set(['UNION', 'ALL', 'DISTINCT', 'INTERSECT', 'EXCEPT', 'MINUS', 'AS', 'AND', 'OR', 'NOT', 'THEN', 'ELSE']);
+/** Statements that are incomplete until a query body follows (`INSERT INTO t ⏎⏎ SELECT …`). */
+const NEEDS_BODY = new Set(['WITH', 'INSERT', 'REPLACE', 'UPSERT', 'EXPLAIN']);
+const BODY = new Set(['SELECT', 'VALUES', 'TABLE', 'UPDATE', 'DELETE', 'INSERT', 'MERGE']);
+
+/** Routines and blocks keep their blank lines: their bodies are never split. */
+function isBlock(words: string[]): boolean {
+  const [first] = words;
+  if (first === 'DECLARE' || first === 'BEGIN' || first === 'DO') return true;
+  return (first === 'CREATE' || first === 'ALTER') && words.slice(1, 5).some((word) => ROUTINE.has(word));
+}
+
+/**
+ * Splits one statement further at blank lines, so that queries written one
+ * after another without `;` can be run separately. A blank line separates only
+ * when the text after it starts a new statement and the text before it is
+ * complete (outside parentheses, not ending in `UNION`, `,`, an operator…).
+ */
+function splitAtBlankLines(sql: string, range: StatementRange, type: DatabaseType | null | undefined): StatementRange[] {
+  const tokens = tokenize(sql.slice(range.from, range.to), tokenizerOptions(type))
+    .filter(significant)
+    .map((token) => ({ ...token, from: token.from + range.from, to: token.to + range.from }));
+  const words = tokens.slice(0, 5).map((token) => upper(token) ?? '');
+  if (tokens.length < 2 || isBlock(words)) return [range];
+
+  const parts: StatementRange[] = [];
+  let start = tokens[0].from;
+  let head = words[0];
+  let hasBody = false;
+  let depth = 0;
+
+  for (let index = 0; index < tokens.length - 1; index++) {
+    const token = tokens[index];
+    const next = tokens[index + 1];
+    if (token.type === 'punct') {
+      if (token.text === '(') depth++;
+      else if (token.text === ')') depth = Math.max(0, depth - 1);
+    }
+    const word = upper(token);
+    if (word && depth === 0 && token.from > start && BODY.has(word)) hasBody = true;
+
+    const nextWord = upper(next);
+    const complete =
+      depth === 0 &&
+      !(token.type === 'punct' && token.text !== ')' && token.text !== ';') &&
+      !(word && CONTINUES.has(word)) &&
+      !(NEEDS_BODY.has(head) && !hasBody);
+    if (complete && nextWord && STATEMENT_START.has(nextWord) && /\n[ \t]*\r?\n/.test(sql.slice(token.to, next.from))) {
+      parts.push({ from: start, to: token.to });
+      start = next.from;
+      head = nextWord;
+      hasBody = false;
+    }
+  }
+  parts.push({ from: start, to: range.to });
+  return parts;
+}
+
+/**
+ * The statement to run for a cursor at `pos` (Ctrl+Enter without a selection).
+ * Statements end at `;` (see splitStatements) or at a blank line before the
+ * next statement. A cursor between statements takes the one on its line, else
+ * the closest one above it (below it at the top of the text). Returns null when
+ * the text has no statement, and for MongoDB, whose commands run together.
+ */
+export function statementAt(sql: string, pos: number, type: DatabaseType | null | undefined): StatementRange | null {
+  if (type === 'mongodb') return null;
+  const ranges = splitStatements(sql, type).flatMap((range) => splitAtBlankLines(sql, range, type));
+  if (ranges.length === 0) return null;
+
+  const inside = ranges.find((range) => range.from <= pos && pos <= range.to);
+  if (inside) return inside;
+
+  const sameLine = (from: number, to: number) => !sql.slice(from, to).includes('\n');
+  const before = ranges.filter((range) => range.to < pos).at(-1);
+  const after = ranges.find((range) => range.from > pos);
+  if (before && sameLine(before.to, pos)) return before;
+  if (after && sameLine(pos, after.from)) return after;
+  return before ?? after ?? null;
+}

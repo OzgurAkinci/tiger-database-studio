@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 
 import type { DatabaseType } from '@tiger-database-studio/contracts';
 
-import { splitStatements } from './sqlStatements.ts';
+import { splitStatements, statementAt } from './sqlStatements.ts';
 
 const split = (sql: string, type: DatabaseType | null = null) =>
   splitStatements(sql, type).map(({ from, to }) => sql.slice(from, to));
@@ -107,5 +107,51 @@ describe('splitStatements', () => {
       'CREATE PROCEDURE p IS x NUMBER; BEGIN x := 1; END;',
       'SELECT 1 FROM dual;',
     ]);
+  });
+});
+
+describe('statementAt', () => {
+  /** The statement for the cursor at the `|` mark. */
+  const at = (marked: string, type: DatabaseType | null = 'postgresql') => {
+    const pos = marked.indexOf('|');
+    const sql = marked.slice(0, pos) + marked.slice(pos + 1);
+    const range = statementAt(sql, pos, type);
+    return range ? sql.slice(range.from, range.to) : null;
+  };
+
+  it('picks the statement around the cursor', () => {
+    assert.equal(at('SELECT 1;\nSELECT |2;\nSELECT 3;'), 'SELECT 2;');
+    assert.equal(at('SELECT 1;|\nSELECT 2;'), 'SELECT 1;');
+    assert.equal(at('SELECT 1;  |\nSELECT 2;'), 'SELECT 1;');
+    assert.equal(at('|SELECT 1;\nSELECT 2;'), 'SELECT 1;');
+  });
+
+  it('separates statements without semicolons at blank lines', () => {
+    const sql = 'SELECT *\nFROM a\nWHERE x = 1\n\nSELECT * FROM b\n\n\nUPDATE c SET y = 2';
+    assert.equal(at(sql.replace('FROM a', 'FROM |a')), 'SELECT *\nFROM a\nWHERE x = 1');
+    assert.equal(at(sql.replace('FROM b', 'FROM |b')), 'SELECT * FROM b');
+    assert.equal(at(sql.replace('SET y', 'SET |y')), 'UPDATE c SET y = 2');
+  });
+
+  it('keeps blank lines that do not end a statement', () => {
+    assert.equal(at('SELECT 1\n\nUNION ALL\n\nSELECT |2'), 'SELECT 1\n\nUNION ALL\n\nSELECT 2');
+    assert.equal(at('INSERT INTO t\n\nSELECT |1'), 'INSERT INTO t\n\nSELECT 1');
+    assert.equal(at('WITH a AS (\n\n  SELECT 1\n\n)\n\nSELECT * FROM |a'), 'WITH a AS (\n\n  SELECT 1\n\n)\n\nSELECT * FROM a');
+    assert.equal(at('SELECT a,\n\n  b FROM |t'), 'SELECT a,\n\n  b FROM t');
+    const fn = 'CREATE FUNCTION f() RETURNS void AS $$\nBEGIN\n\n  UPDATE t SET x = 1;\n\nEND;\n$$ LANGUAGE plpgsql;';
+    assert.equal(at(fn.replace('SET x', 'SET |x')), fn);
+    const proc = 'CREATE PROCEDURE p AS\nBEGIN\n  SELECT 1\n\n  SELECT 2\nEND';
+    assert.equal(at(proc.replace('SELECT 2', 'SELECT |2'), 'mssql'), proc);
+  });
+
+  it('takes the closest statement for a cursor between statements', () => {
+    assert.equal(at('SELECT 1;\n\n|\n\nSELECT 2;'), 'SELECT 1;');
+    assert.equal(at('\n|\nSELECT 1;'), 'SELECT 1;');
+    assert.equal(at('SELECT 1;\nSELECT 2;\n|'), 'SELECT 2;');
+    assert.equal(at('  |  '), null);
+  });
+
+  it('leaves MongoDB commands together', () => {
+    assert.equal(at('db.a.find()\n\ndb.|b.find()', 'mongodb'), null);
   });
 });
