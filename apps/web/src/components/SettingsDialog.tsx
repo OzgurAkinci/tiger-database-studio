@@ -13,7 +13,6 @@ import {
   Terminal,
   Trash2,
   Upload,
-  X,
   Zap,
 } from '../icons';
 
@@ -53,6 +52,7 @@ import {
 } from '../lib/dateFormat';
 import ShortcutsSettings from './ShortcutsSettings';
 import SnippetsSettings from './SnippetsSettings';
+import FontCombobox from './FontCombobox';
 import Modal, {
   inputClass,
   labelClass,
@@ -91,12 +91,12 @@ const hintClass = 'mt-1.5 text-[11px] text-(--c-737d8d)';
 const sectionTitleClass = 'text-sm font-semibold text-(--c-e5e7eb)';
 
 const SAMPLES: Record<'sans' | 'mono', string> = {
-  sans: 'Müşteri siparişleri — Quick brown fox 0123456789',
-  mono: "SELECT c.id, c.name FROM customers c WHERE c.city <> 'İzmir'; -- != => 0O 1lI",
+  sans: 'Customer orders — The quick brown fox 0123456789',
+  mono: "SELECT c.id, c.name FROM customers c WHERE c.city <> 'London'; -- != => 0O 1lI",
 };
 
 const FORMAT_SAMPLE =
-  "select c.id, c.name, count(o.id) as orders, cast(sum(o.total) as decimal(12,2)) total from customers c left join orders o on o.customer_id=c.id and o.status<>'cancelled' where c.city in ('İzmir','Ankara') or c.vip=true group by c.id, c.name having count(o.id)>3 order by total desc; update customers set vip=true where id=42;";
+  "select c.id, c.name, count(o.id) as orders, cast(sum(o.total) as decimal(12,2)) total from customers c left join orders o on o.customer_id=c.id and o.status<>'cancelled' where c.city in ('London','Paris') or c.vip=true group by c.id, c.name having count(o.id)>3 order by total desc; update customers set vip=true where id=42;";
 
 const CASE_OPTIONS: Array<[LetterCase, string]> = [
   ['upper', 'UPPER'],
@@ -249,7 +249,6 @@ function FontRoleRow({
   choices: string[];
   size?: { value: number; onChange: (value: number) => void; min: number; max: number };
 }) {
-  const listId = `font-choices-${role}`;
   const kind = roleKind(role);
   const trimmed = family.trim();
   const available = isFontAvailable(trimmed);
@@ -264,33 +263,15 @@ function FontRoleRow({
       </div>
 
       <div className="flex items-center gap-2">
-        <div className="relative flex-1">
-          <input
-            id={`font-${role}`}
-            list={listId}
-            value={family}
-            placeholder={`Default (${kind === 'mono' ? 'monospace' : 'system UI'})`}
-            onChange={(event) => onFamilyChange(event.target.value)}
-            className={`${inputClass} pr-8`}
-            spellCheck={false}
-            autoComplete="off"
-          />
-          {family && (
-            <button
-              type="button"
-              onClick={() => onFamilyChange('')}
-              title="Use the default font"
-              className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-(--c-737d8d) hover:text-white"
-            >
-              <X size={13} />
-            </button>
-          )}
-          <datalist id={listId}>
-            {choices.map((choice) => (
-              <option key={choice} value={choice} />
-            ))}
-          </datalist>
-        </div>
+        <FontCombobox
+          id={`font-${role}`}
+          value={family}
+          onChange={onFamilyChange}
+          choices={choices}
+          placeholder={`Default (${kind === 'mono' ? 'monospace' : 'system UI'})`}
+          previewFallback={kind === 'mono' ? 'monospace' : 'sans-serif'}
+          className={inputClass}
+        />
         {size && (
           <NumberField
             value={size.value}
