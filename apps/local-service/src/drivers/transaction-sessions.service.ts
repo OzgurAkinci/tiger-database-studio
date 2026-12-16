@@ -13,6 +13,7 @@ import type { ConnectionContext } from './connection-context.service';
 import type { DriverSession, QueryOptions } from './database-driver.interface';
 import { MAX_DEDICATED_CONNECTIONS } from './connection-limits';
 import { transactionEffect } from './read-only';
+import { attachMessages, messagesOf } from './server-messages';
 
 /** Sessions unused for this long are rolled back and closed. */
 export const SESSION_IDLE_MS = 60 * 60 * 1000;
@@ -37,6 +38,12 @@ interface SessionEntry {
  * commits; rollback, a change to the connection profile, long inactivity or a
  * service shutdown roll them back.
  */
+/** The replacement error keeps the server output attached to the original one. */
+function keepMessages<T>(original: unknown, replacement: T): T {
+  attachMessages(replacement, messagesOf(original) ?? []);
+  return replacement;
+}
+
 @Injectable()
 export class TransactionSessionsService implements OnModuleDestroy {
   private readonly logger = new Logger(TransactionSessionsService.name);
@@ -133,15 +140,21 @@ export class TransactionSessionsService implements OnModuleDestroy {
         entry.writeCount = 0;
         entry.pendingSince = null;
         entry.pinned = false;
-        throw new BadRequestException(
-          `${errorText(error)}\nThe database rolled back the open transaction after this error; uncommitted changes were lost.`,
+        throw keepMessages(
+          error,
+          new BadRequestException(
+            `${errorText(error)}\nThe database rolled back the open transaction after this error; uncommitted changes were lost.`,
+          ),
         );
       }
       if (isConnectionLost(error)) {
         const lost = entry.writeCount > 0;
         await this.close(sessionId, 'connection lost');
-        throw new BadRequestException(
-          `${errorText(error)}\nThe connection was lost${lost ? ' and the open transaction was rolled back' : ''}.`,
+        throw keepMessages(
+          error,
+          new BadRequestException(
+            `${errorText(error)}\nThe connection was lost${lost ? ' and the open transaction was rolled back' : ''}.`,
+          ),
         );
       }
       throw error;

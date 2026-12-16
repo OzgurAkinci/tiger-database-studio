@@ -47,6 +47,7 @@ export const Key: IconData = {"name":"key","node":[["path",{"d":"m2 21 9.6-9.6"}
 export const Loader2: IconData = {"name":"loader-circle","node":[["path",{"d":"M21 12a9 9 0 1 1-6.219-8.56"}]]};
 export const Lock: IconData = {"name":"lock","node":[["rect",{"width":"18","height":"11","x":"3","y":"11","rx":"2","ry":"2"}],["path",{"d":"M7 11V7a5 5 0 0 1 10 0v4"}]]};
 export const Maximize2: IconData = {"name":"maximize-2","node":[["path",{"d":"M15 3h6v6"}],["path",{"d":"m21 3-7 7"}],["path",{"d":"m3 21 7-7"}],["path",{"d":"M9 21H3v-6"}]]};
+export const MessageSquareText: IconData = {"name":"message-square-text","node":[["path",{"d":"M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"}],["path",{"d":"M13 8H7"}],["path",{"d":"M17 12H7"}]]};
 export const Minimize2: IconData = {"name":"minimize-2","node":[["path",{"d":"m14 10 7-7"}],["path",{"d":"M20 10h-6V4"}],["path",{"d":"m3 21 7-7"}],["path",{"d":"M4 14h6v6"}]]};
 export const Network: IconData = {"name":"network","node":[["rect",{"x":"16","y":"16","width":"6","height":"6","rx":"1"}],["rect",{"x":"2","y":"16","width":"6","height":"6","rx":"1"}],["rect",{"x":"9","y":"2","width":"6","height":"6","rx":"1"}],["path",{"d":"M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"}],["path",{"d":"M12 12V8"}]]};
 export const PanelLeftClose: IconData = {"name":"panel-left-close","node":[["rect",{"width":"18","height":"18","x":"3","y":"3","rx":"2"}],["path",{"d":"M9 3v18"}],["path",{"d":"m16 15-3-3 3-3"}]]};

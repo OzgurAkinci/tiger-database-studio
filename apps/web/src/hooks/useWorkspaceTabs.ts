@@ -25,6 +25,7 @@ import { splitStatements } from '../lib/sqlStatements';
 import { ScriptProgress, type StatementMarks } from '../lib/scriptRun';
 import { ENVIRONMENTS, type EnvironmentInfo } from '../lib/environments';
 import { readStorage, writeStorageText } from '../lib/storage';
+import { errorOutput, panelAfterRun, type OutputMessage } from '../lib/serverOutput';
 import { moveTabTo, pinnedFirst } from '../lib/tabOrder';
 import { isExtraWindow, newWindowId, takeWindowTabs, workspaceKey } from '../lib/appWindow';
 import {
@@ -40,7 +41,7 @@ import {
 } from '../lib/editorGroups';
 import type { AppSettings } from './useSettings';
 
-export type ResultPanel = 'results' | 'messages' | 'plan';
+export type ResultPanel = 'results' | 'messages' | 'output' | 'plan';
 
 export interface QueryTab {
   kind: 'query';
@@ -64,6 +65,8 @@ export interface QueryTab {
   result: ExecuteQueryResponse | null;
   error: string | null;
   notice: string | null;
+  /** Server output of the last run (notices, PRINT, DBMS_OUTPUT, warnings). */
+  output: OutputMessage[];
   panel: ResultPanel;
   explaining: boolean;
   plan: ExplainResponse | null;
@@ -193,6 +196,7 @@ function createQueryTab(
     result: null,
     error: null,
     notice: null,
+    output: [],
     panel: 'results',
     explaining: false,
     plan: null,
@@ -802,6 +806,7 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
         lastRunSql: sql,
         error: null,
         notice: null,
+        output: [],
         errorRange: null,
         statementMarks: ranges.length > 1 ? { epoch: queryId, sql: editorText, items: [] } : singleMark('running'),
         progress: ranges.length > 1 ? { done: 0, total: ranges.length, failed: 0 } : null,
@@ -816,11 +821,15 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
 
         // Events arrive often: the editor and panel update at most ~8 times per second.
         let timer: ReturnType<typeof setTimeout> | null = null;
+        let shownOutput = 0;
         const flush = () => {
           timer = null;
+          const output = progress.output.length !== shownOutput ? [...progress.output] : null;
+          shownOutput = progress.output.length;
           updateQueryTab(tabId, {
             statementMarks: marksFor(true),
             progress: { done: progress.executed, total: progress.total, failed: progress.failed },
+            ...(output && { output }),
           });
         };
 
@@ -867,7 +876,12 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
           errorRange: range && current?.sql === editorText ? range : null,
           statementMarks: marksFor(false),
           progress: null,
-          panel: !errorText && result && result.columns.length > 0 ? 'results' : 'messages',
+          output: [...progress.output],
+          panel: panelAfterRun({
+            hasRows: Boolean(result && result.columns.length > 0),
+            failed: Boolean(errorText),
+            output: progress.output.length,
+          }),
           ...(transaction && { tx: transaction }),
         });
 
@@ -890,10 +904,12 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
           timeoutMs: settings.timeoutSeconds * 1000,
         });
 
+        const output = result.messages ?? [];
         updateQueryTab(tabId, {
           result,
           error: null,
-          panel: result.columns.length > 0 ? 'results' : 'messages',
+          output,
+          panel: panelAfterRun({ hasRows: result.columns.length > 0, failed: false, output: output.length }),
           statementMarks: singleMark(
             'ok',
             result.columns.length > 0
@@ -917,6 +933,7 @@ export function useWorkspaceTabs(settings: AppSettings, options: WorkspaceOption
         updateQueryTab(tabId, {
           result: null,
           error: errorMessage(error, 'Query execution failed.'),
+          output: error instanceof ApiError ? errorOutput(error.details) : [],
           errorRange,
           statementMarks: singleMark('error', errorMessage(error, 'Query execution failed.').slice(0, 500)),
           panel: 'messages',

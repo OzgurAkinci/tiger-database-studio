@@ -10,7 +10,7 @@ import type {
 } from 'mysql2/promise';
 
 import { ConnectionProfile } from '../connections/connections.service';
-import type { ActivityAction, ActivitySnapshot } from '@tiger-database-studio/contracts';
+import type { ActivityAction, ActivitySnapshot, ServerMessage } from '@tiger-database-studio/contracts';
 import {
   type ActivityRow,
   integerId,
@@ -42,6 +42,7 @@ import {
 } from './database-driver.interface';
 import { mysqlTypeName, typeList } from './column-types';
 import { readSet, withResultSets, writeSet } from './result-sets';
+import { MAX_SERVER_MESSAGES, ServerMessageCollector, withMessages } from './server-messages';
 import { buildIndexDdl } from './ddl-builders';
 import { describeMySqlPasswordError, PasswordChangeError } from './password-change';
 import { mysqlDialect } from './sql-dialects';
@@ -66,6 +67,26 @@ function isResultSetHeader(value: unknown): value is { affectedRows: number } {
     !Array.isArray(value) &&
     'affectedRows' in value
   );
+}
+
+/** Warnings reported by the statements' OK packets (`SHOW WARNINGS` lists them). */
+export function warningCount(result: unknown): number {
+  const items = Array.isArray(result) ? result : [result];
+  return items.reduce<number>((sum, item) => {
+    if (!isResultSetHeader(item) || !('warningStatus' in item)) return sum;
+    return sum + (Number((item as { warningStatus?: unknown }).warningStatus) || 0);
+  }, 0);
+}
+
+/** A `SHOW WARNINGS` row as a server message (Error rows belong to the failure itself). */
+export function mysqlWarningMessage(row: Record<string, unknown>): ServerMessage | null {
+  const level = String(row.Level ?? '');
+  if (level === 'Error') return null;
+  return {
+    level: level === 'Note' ? 'notice' : 'warning',
+    text: String(row.Message ?? ''),
+    ...(row.Code != null && { code: String(row.Code) }),
+  };
 }
 
 /**
@@ -523,6 +544,18 @@ export class MySqlDriver implements DatabaseDriver {
 
       const durationMs = Math.round(performance.now() - startedAt);
 
+      // Warnings (also from SIGNAL SQLSTATE '01…' in routines) are listed only when reported.
+      const output = new ServerMessageCollector();
+      if (warningCount(result) > 0) {
+        const [rows] = await poolConnection
+          .query(`SHOW WARNINGS LIMIT ${MAX_SERVER_MESSAGES}`)
+          .catch(() => [[]] as unknown as [unknown]);
+        for (const row of (Array.isArray(rows) ? rows : []) as Record<string, unknown>[]) {
+          const message = mysqlWarningMessage(row);
+          if (message) output.add(message);
+        }
+      }
+
       const results = normalizeResults(result, fields);
 
       const statement =
@@ -532,7 +565,7 @@ export class MySqlDriver implements DatabaseDriver {
       const isRead = Boolean(statement.fields?.length);
       const rows = statement.rows.slice(0, options.maxRows);
 
-      return withResultSets(
+      const summary = withResultSets(
         {
           columns: statement.fields?.map((field) => field.name) ?? [],
           ...(isRead && { columnTypes: typeList(statement.fields!.map(mysqlTypeName)) }),
@@ -553,6 +586,7 @@ export class MySqlDriver implements DatabaseDriver {
             : writeSet(item.affectedRows),
         ),
       );
+      return withMessages(summary, output.list());
     } catch (error) {
       const { code } = error as { code?: string };
 

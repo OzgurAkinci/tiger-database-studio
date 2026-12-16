@@ -11,6 +11,7 @@ import { ExecuteQueryDto } from './dto/execute-query.dto';
 import { errorPosition } from './error-position';
 import { assertReadOnlySql } from './read-only';
 import { RunningQueriesService } from './running-queries.service';
+import { messagesOf } from './server-messages';
 import { TransactionSessionsService } from './transaction-sessions.service';
 
 @Injectable()
@@ -123,11 +124,14 @@ export class ConnectionQueryService {
       const position = handle?.cancelRequested
         ? null
         : errorPosition(error, dto.sql);
+      // Server output sent before the failure (e.g. RAISE NOTICE before RAISE EXCEPTION).
+      const messages = messagesOf(error);
       throw new BadRequestException({
         statusCode: 400,
         error: 'Bad Request',
         message,
         ...(position && { errorPosition: position }),
+        ...(messages && { messages }),
       });
     } finally {
       handle?.finish();

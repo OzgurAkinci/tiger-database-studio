@@ -7,6 +7,7 @@ import type {
 } from '@tiger-database-studio/contracts';
 
 import { locateError, type TextRange } from './errorLocation.ts';
+import type { OutputMessage } from './serverOutput.ts';
 import type { StatementRange } from './sqlStatements.ts';
 
 /** Statement state in the editor gutter. */
@@ -55,6 +56,8 @@ export class ScriptProgress {
   private batch: QueryResult | null = null;
   done: DoneEvent | null = null;
   notice: string | null = null;
+  /** Server output of the statements, in arrival order. */
+  readonly output: OutputMessage[] = [];
   private firstError: { index: number; message: string; position?: ErrorPosition } | null = null;
 
   /**
@@ -127,6 +130,11 @@ export class ScriptProgress {
           this.statuses[index] = 'rolledBack';
           this.details[index] = `Statement ${index + 1}: ${event.message}`;
         }
+        break;
+
+      case 'messages':
+        for (const message of event.messages)
+          this.output.push(event.index >= 0 ? { ...message, statement: event.index } : message);
         break;
 
       case 'batch':

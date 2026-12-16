@@ -7,6 +7,7 @@ import {
   GitBranch,
   Loader2,
   Lock,
+  MessageSquareText,
   Play,
   RefreshCw,
   Save,
@@ -42,6 +43,7 @@ import ExportAllDialog from './ExportAllDialog';
 import ExportMenu from './ExportMenu';
 import ResizeHandle from './ResizeHandle';
 import ResultGrid from './ResultGrid';
+import ServerOutputPanel from './ServerOutputPanel';
 import SqlEditor, { type CursorPosition, type SqlEditorHandle } from './SqlEditor';
 import { stableComponent } from '../lib/latestCallbacks';
 import { buildColumnInfo } from '../lib/columnInfo';
@@ -475,6 +477,7 @@ export default function QueryTabView({
               [
                 ['results', 'Results', Table2],
                 ['messages', 'Messages', Terminal],
+                ['output', 'Output', MessageSquareText],
                 ['plan', 'Plan', GitBranch],
               ] as const
             ).map(([panel, label, Icon]) => (
@@ -492,6 +495,17 @@ export default function QueryTabView({
                 {label}
                 {panel === 'messages' && tab.error && (
                   <span className="h-1.5 w-1.5 rounded-full bg-red-500" />
+                )}
+                {panel === 'output' && tab.output.length > 0 && (
+                  <span
+                    className={`rounded-full px-1.5 text-[10px] leading-4 ${
+                      tab.output.some((message) => message.level === 'warning')
+                        ? 'bg-amber-500/20 text-amber-300'
+                        : 'bg-(--c-292e39) text-gray-300'
+                    }`}
+                  >
+                    {tab.output.length > 999 ? '999+' : tab.output.length}
+                  </span>
                 )}
               </button>
             ))}
@@ -532,7 +546,14 @@ export default function QueryTabView({
           </div>
         </div>
 
-        {tab.panel === 'plan' ? (
+        {tab.panel === 'output' ? (
+          <ServerOutputPanel
+            messages={tab.output}
+            running={tab.running}
+            script={tab.output.some((message) => message.statement !== undefined)}
+            onClear={() => onChange({ output: [] })}
+          />
+        ) : tab.panel === 'plan' ? (
           <div className="relative flex-1 min-h-0">
             {tab.explaining ? (
               <div className="flex h-full items-center justify-center gap-2 text-xs text-gray-400">
@@ -670,6 +691,15 @@ export default function QueryTabView({
           <div className="flex-1 overflow-auto p-4 text-xs">
             {tab.notice && (
               <div className="mb-3 text-amber-400">{tab.notice}</div>
+            )}
+            {!tab.running && tab.output.length > 0 && (
+              <button
+                type="button"
+                onClick={() => onChange({ panel: 'output' })}
+                className="mb-3 block text-sky-400 hover:underline"
+              >
+                The server sent {tab.output.length.toLocaleString()} message{tab.output.length === 1 ? '' : 's'} — see Output
+              </button>
             )}
 
             {tab.running ? (

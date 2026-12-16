@@ -304,12 +304,15 @@ export interface ExecuteScriptPayload {
  * - rolledBack: changes of the successful statements in this range were lost
  *   (the database rolled back the transaction or the commit failed).
  * - batch: the batch-run script succeeded; `result` is the last statement's result.
+ * - messages: server output of the statement at `index` (-1: the whole
+ *   batch-run script), sent before its result or error event.
  * - done: the final event.
  */
 export type ScriptEvent =
   | { type: 'start'; total: number; mode: 'statements' | 'batch'; reason?: string }
   | { type: 'result'; index: number; rowCounts: number[]; durationMs: number }
   | { type: 'rows'; index: number; set: ResultSet; durationMs: number }
+  | { type: 'messages'; index: number; messages: ServerMessage[] }
   | {
       type: 'error';
       index: number;
@@ -372,6 +375,26 @@ export interface QueryResult {
    * their JSON type (string, bool, int/double, array, object, null).
    */
   valueTypes?: Array<Record<string, string>>;
+  /** Server output of the run (notices, PRINT, DBMS_OUTPUT, warnings), in order. */
+  messages?: ServerMessage[];
+}
+
+/**
+ * Message the database sent while running a query, apart from its result:
+ * PostgreSQL `RAISE NOTICE`, SQL Server `PRINT` / informational `RAISERROR`,
+ * Oracle `DBMS_OUTPUT`, MySQL warnings. A failed query returns the messages
+ * sent before the error as `messages` in the error body.
+ */
+export interface ServerMessage {
+  /** `output`: DBMS_OUTPUT / PRINT text; the others are the server's own levels. */
+  level: 'output' | 'info' | 'notice' | 'warning' | 'log' | 'debug';
+  text: string;
+  /** Server code (SQLSTATE, SQL Server message number, MySQL warning code). */
+  code?: string;
+  /** Line of the batch or routine the message came from, when known. */
+  line?: number;
+  /** Routine that sent the message, when known. */
+  source?: string;
 }
 
 /** Result of a single statement in a script. */

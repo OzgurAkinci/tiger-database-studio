@@ -16,6 +16,7 @@ import { ExecuteScriptDto } from './dto/execute-script.dto';
 import { errorPosition } from './error-position';
 import { assertReadOnlySql } from './read-only';
 import { RunningQueriesService } from './running-queries.service';
+import { messagesOf } from './server-messages';
 import {
   isBulkDml,
   isTransactionControl,
@@ -226,6 +227,8 @@ export class ScriptRunnerService {
         [],
         options,
       );
+      if (result.messages)
+        await emit({ type: 'messages', index: -1, messages: result.messages });
       const sets = result.resultSets;
       let rowCount = 0;
 
@@ -261,6 +264,8 @@ export class ScriptRunnerService {
       const message = cancelled ? 'Script was cancelled.' : errorText(error);
       if (!cancelled) {
         const position = errorPosition(error, dto.sql);
+        const messages = messagesOf(error);
+        if (messages) await emit({ type: 'messages', index: -1, messages });
         await emit({
           type: 'error',
           index: -1,
@@ -392,6 +397,14 @@ export class ScriptRunnerService {
       }
     };
 
+    /** Server output of the statement (group) at `index`, before its result. */
+    const sendMessages = async (
+      index: number,
+      messages: QueryResult['messages'],
+    ) => {
+      if (messages?.length) await send({ type: 'messages', index, messages });
+    };
+
     const report = async (
       index: number,
       set: ResultSet,
@@ -448,6 +461,7 @@ export class ScriptRunnerService {
                 statements.slice(index, end).map(terminated).join('\n'),
               );
               const each = Math.round((now() - chunkStarted) / count);
+              await sendMessages(index, result.messages);
               const sets = result.resultSets ?? [asSet(result)];
               if (sets.length === count) {
                 for (const [offset, set] of sets.entries())
@@ -499,6 +513,7 @@ export class ScriptRunnerService {
           const result = outside ? await pooled(sql) : await atomic(sql);
           const durationMs = Math.round(now() - started);
           const sets = result.resultSets;
+          await sendMessages(index, result.messages);
 
           if (sets && sets.length > 1) {
             // The range contained several statements (e.g. T-SQL without semicolons).
@@ -537,6 +552,7 @@ export class ScriptRunnerService {
           firstError ??= `Statement ${index + 1}: ${message}`;
           failed++;
           executed++;
+          await sendMessages(index, messagesOf(error));
           await send({
             type: 'error',
             index,

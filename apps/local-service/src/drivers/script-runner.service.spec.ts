@@ -4,12 +4,13 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { Subject } from 'rxjs';
 
-import type { ScriptEvent } from '@tiger-database-studio/contracts';
+import type { QueryResult, ScriptEvent } from '@tiger-database-studio/contracts';
 
 import type { ConnectionEventsService } from '../connections/connection-events.service';
 import type { QueryHistoryService } from '../queries/query-history.service';
 import type { ConnectionContextService } from './connection-context.service';
 import { RunningQueriesService } from './running-queries.service';
+import { attachMessages, withMessages } from './server-messages';
 import { ScriptRunnerService, statementTexts } from './script-runner.service';
 import { SqliteDriver } from './sqlite.driver';
 import { makeProfile } from './test-helpers';
@@ -107,6 +108,46 @@ describe('ScriptRunnerService (SQLite)', () => {
     }
     return result;
   }
+
+  it('sends server output before each statement result or error', async () => {
+    // SQLite has no server output: the driver calls are wrapped to add some.
+    const wrap =
+      <A extends unknown[]>(run: (...args: A) => Promise<QueryResult>) =>
+      async (...args: A) => {
+        const sql = String(args.find((arg) => typeof arg === 'string' && /SELECT/i.test(arg)) ?? '');
+        try {
+          const result = await run(...args);
+          return /SELECT/i.test(sql) ? withMessages(result, [{ level: 'output' as const, text: `ran ${sql.trim()}` }]) : result;
+        } catch (error) {
+          attachMessages(error, [{ level: 'notice', text: 'before failure' }]);
+          throw error;
+        }
+      };
+    const executeQuery = driver.executeQuery.bind(driver);
+    jest.spyOn(driver, 'executeQuery').mockImplementation(wrap(executeQuery));
+    const openSession = driver.openSession.bind(driver);
+    jest.spyOn(driver, 'openSession').mockImplementation(async (...args) => {
+      const session = await openSession(...args);
+      return { ...session, execute: wrap(session.execute.bind(session)) };
+    });
+
+    const events = await run('SELECT 1 AS one; SELECT * FROM missing; SELECT 2 AS two;', { onError: 'continue' });
+    const order = events
+      .filter((event) => event.type !== 'start' && event.type !== 'done')
+      .map((event) =>
+        event.type === 'messages'
+          ? `${event.index}:${event.messages.map((m) => m.text).join('|')}`
+          : `${'index' in event ? event.index : '-'}:${event.type}`,
+      );
+    expect(order).toEqual([
+      '0:ran SELECT 1 AS one;',
+      '0:rows',
+      '1:before failure',
+      '1:error',
+      '2:ran SELECT 2 AS two;',
+      '2:rows',
+    ]);
+  });
 
   it('runs statements one by one and reports each result', async () => {
     const sql =

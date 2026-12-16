@@ -9,7 +9,7 @@ import type {
 } from 'pg';
 
 import { ConnectionProfile } from '../connections/connections.service';
-import type { ActivityAction, ActivitySnapshot } from '@tiger-database-studio/contracts';
+import type { ActivityAction, ActivitySnapshot, ServerMessage } from '@tiger-database-studio/contracts';
 import { APP_NAME, integerId, POSTGRES_ACTIVITY_SQL, postgresActivity } from './activity';
 import { EDIT_LOCK_TIMEOUT_MS, EDIT_STATEMENT_TIMEOUT_MS, POOL_SIZE } from './connection-limits';
 import {
@@ -37,6 +37,7 @@ import { describePostgresPasswordError, PasswordChangeError } from './password-c
 import { md5PasswordHash, scramSha256Verifier } from './password-hash';
 import { pgTypeName, typeList } from './column-types';
 import { readSet, withResultSets, writeSet } from './result-sets';
+import { attachMessages, ServerMessageCollector, withMessages } from './server-messages';
 import { postgresDialect } from './sql-dialects';
 import { stripTrailingSemicolons } from './sql-splitter';
 
@@ -89,6 +90,41 @@ const TEXT_DATE_TYPES = {
 };
 
 /** Cancels a running query through a short-lived connection outside the pool. */
+/** Fields of a pg notice that become a server message. */
+interface PgNotice {
+  severity?: string;
+  code?: string;
+  message?: string;
+  detail?: string;
+  hint?: string;
+  where?: string;
+}
+
+/** `RAISE NOTICE`, warnings and other non-error messages as server messages. */
+export function pgNoticeMessage(notice: PgNotice): ServerMessage {
+  const severity = (notice.severity ?? '').toUpperCase();
+  const level: ServerMessage['level'] = severity.startsWith('DEBUG')
+    ? 'debug'
+    : severity === 'WARNING'
+      ? 'warning'
+      : severity === 'INFO'
+        ? 'info'
+        : severity === 'LOG'
+          ? 'log'
+          : 'notice';
+  const text = [
+    notice.message ?? '',
+    ...(notice.detail ? [`DETAIL: ${notice.detail}`] : []),
+    ...(notice.hint ? [`HINT: ${notice.hint}`] : []),
+  ].join('\n');
+  return {
+    level,
+    text,
+    ...(notice.code && { code: notice.code }),
+    ...(notice.where && { source: notice.where }),
+  };
+}
+
 async function cancelBackend(pool: Pool, backendPid: number): Promise<void> {
   const config = poolConfigs.get(pool);
   if (!config) {
@@ -332,6 +368,10 @@ export class PostgreSqlDriver implements DatabaseDriver {
   ): Promise<QueryResult> {
     const startedAt = performance.now();
     let active = true;
+    // RAISE NOTICE and warnings arrive before the query completes.
+    const output = new ServerMessageCollector();
+    const onNotice = (notice: PgNotice) => output.add(pgNoticeMessage(notice));
+    client.on('notice', onNotice);
 
     try {
       await client.query(
@@ -380,7 +420,7 @@ export class PostgreSqlDriver implements DatabaseDriver {
       const isRead = fields.length > 0;
       const rows = allRows.slice(0, options.maxRows);
 
-      return withResultSets(
+      const summary = withResultSets(
         {
           columns: fields.map((field) => field.name),
           ...(isRead && { columnTypes: typeList(fields.map(pgTypeName)) }),
@@ -401,7 +441,12 @@ export class PostgreSqlDriver implements DatabaseDriver {
             : writeSet(item.rowCount ?? 0),
         ),
       );
+      return withMessages(summary, output.list());
+    } catch (error) {
+      attachMessages(error, output.list());
+      throw error;
     } finally {
+      client.off('notice', onNotice);
       active = false;
     }
   }

@@ -4,7 +4,7 @@ import sql from 'mssql';
 import type { config as MssqlConfig, IRecordSet } from 'mssql';
 
 import { ConnectionProfile } from '../connections/connections.service';
-import type { ActivityAction, ActivitySnapshot } from '@tiger-database-studio/contracts';
+import type { ActivityAction, ActivitySnapshot, ServerMessage } from '@tiger-database-studio/contracts';
 import { type ActivityRow, integerId, MSSQL_ACTIVITY_SQL, mssqlActivity } from './activity';
 import { ACQUIRE_TIMEOUT_MS, EDIT_LOCK_TIMEOUT_MS, POOL_SIZE } from './connection-limits';
 import {
@@ -31,6 +31,7 @@ import { buildIndexDdl, buildSequenceDdl } from './ddl-builders';
 import { describeSqlServerPasswordError, PasswordChangeError } from './password-change';
 import { typeList } from './column-types';
 import { readSet, withResultSets } from './result-sets';
+import { attachMessages, ServerMessageCollector, withMessages } from './server-messages';
 import { PoolRegistry } from './pool-registry';
 import { mssqlDialect } from './sql-dialects';
 import { qualifyTableNames } from './sql-qualify';
@@ -165,6 +166,27 @@ export function showplanToNodes(rows: ShowplanRow[]): ExplainPlanNode[] {
   }
 
   return roots;
+}
+
+/** Informational message of a request (tedious `info` event). */
+interface MssqlInfo {
+  number?: number;
+  class?: number;
+  message?: string;
+  procName?: string;
+  lineNumber?: number;
+}
+
+/** PRINT (message number 0) is output; other informational messages keep their number. */
+export function mssqlInfoMessage(info: MssqlInfo): ServerMessage {
+  const print = !info.number;
+  return {
+    level: print ? 'output' : 'info',
+    text: info.message ?? '',
+    ...(!print && { code: String(info.number) }),
+    ...(info.lineNumber ? { line: info.lineNumber } : {}),
+    ...(info.procName ? { source: info.procName } : {}),
+  };
 }
 
 export class MssqlDriver implements DatabaseDriver {
@@ -376,6 +398,10 @@ export class MssqlDriver implements DatabaseDriver {
 
     parameters.forEach((value, index) => request.input(`p${index + 1}`, value));
 
+    // PRINT and informational RAISERROR (severity 10 or lower) arrive as info messages.
+    const output = new ServerMessageCollector();
+    request.on('info', (info: MssqlInfo) => output.add(mssqlInfoMessage(info)));
+
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;
@@ -402,7 +428,7 @@ export class MssqlDriver implements DatabaseDriver {
 
       // Affected row counts (rowsAffected) do not map to statements, so only
       // result sets that return columns are listed.
-      return withResultSets(
+      const summary = withResultSets(
         {
           columns: recordsetColumns(last),
           ...(last && { columnTypes: recordsetColumnTypes(last) }),
@@ -416,11 +442,13 @@ export class MssqlDriver implements DatabaseDriver {
           .filter((set) => recordsetColumns(set).length > 0)
           .map((set) => readSet(recordsetColumns(set), [...set], options.maxRows, recordsetColumnTypes(set))),
       );
+      return withMessages(summary, output.list());
     } catch (error) {
-      if (timedOut) {
-        throw new Error(`Query timed out after ${options.timeoutMs} ms and was cancelled.`);
-      }
-      throw error;
+      const failure = timedOut
+        ? new Error(`Query timed out after ${options.timeoutMs} ms and was cancelled.`)
+        : error;
+      attachMessages(failure, output.list());
+      throw failure;
     } finally {
       clearTimeout(timer);
     }

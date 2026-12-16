@@ -34,6 +34,7 @@ import { describeOraclePasswordError, PasswordChangeError } from './password-cha
 import type { ResultSet } from '@tiger-database-studio/contracts';
 import { typeList } from './column-types';
 import { readSet, withResultSets, writeSet } from './result-sets';
+import { attachMessages, ServerMessageCollector, withMessages } from './server-messages';
 import { PoolRegistry } from './pool-registry';
 import { oracleDialect } from './sql-dialects';
 import { splitOracleScript, stripTrailingSemicolons } from './sql-splitter';
@@ -45,6 +46,62 @@ oracledb.fetchAsString = [oracledb.CLOB, oracledb.NCLOB];
 
 /** After a timeout the connection is unusable and is not returned to the pool. */
 const CALL_TIMEOUT = /DPI-1067|NJS-123|call timeout/i;
+
+/**
+ * Reads up to `:max` DBMS_OUTPUT lines as one newline-separated CLOB, then
+ * turns DBMS_OUTPUT off so a pooled connection does not keep buffering.
+ * `:more` is 1 when lines were left unread.
+ */
+const READ_OUTPUT_SQL = `DECLARE
+  l_line VARCHAR2(32767);
+  l_status INTEGER;
+  l_count PLS_INTEGER := 0;
+  l_text CLOB;
+BEGIN
+  :more := 0;
+  LOOP
+    DBMS_OUTPUT.GET_LINE(l_line, l_status);
+    EXIT WHEN l_status <> 0;
+    IF l_count >= :max THEN
+      :more := 1;
+      EXIT;
+    END IF;
+    l_text := l_text || l_line || CHR(10);
+    l_count := l_count + 1;
+  END LOOP;
+  DBMS_OUTPUT.DISABLE;
+  :text := l_text;
+END;`;
+
+/** Turns DBMS_OUTPUT on for a run; false if the package cannot be used. */
+async function enableOutput(conn: oracledb.Connection): Promise<boolean> {
+  try {
+    await conn.execute('BEGIN DBMS_OUTPUT.ENABLE(NULL); END;');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Moves the DBMS_OUTPUT lines of the run into `output`. Never throws. */
+async function readOutput(conn: oracledb.Connection, output: ServerMessageCollector): Promise<void> {
+  try {
+    const result = await conn.execute<unknown>(READ_OUTPUT_SQL, {
+      more: { dir: oracledb.BIND_OUT, type: oracledb.NUMBER },
+      max: { dir: oracledb.BIND_IN, type: oracledb.NUMBER, val: Math.max(0, output.room) },
+      text: { dir: oracledb.BIND_OUT, type: oracledb.CLOB },
+    });
+    const binds = result.outBinds as { more: number | null; text: oracledb.Lob | null };
+    if (binds.text) {
+      const text = String(await binds.text.getData());
+      binds.text.destroy();
+      for (const line of text.replace(/\n$/, '').split('\n')) output.add({ level: 'output', text: line });
+    }
+    if (binds.more) output.markCut();
+  } catch {
+    // Output is best effort: the query result matters more.
+  }
+}
 
 /**
  * Easy Connect string: `[tcps://]host:port/service?…`.
@@ -331,10 +388,34 @@ export class OracleDriver implements DatabaseDriver {
   }
 
   /**
-   * Runs the statements in order. A timeout leaves the connection unusable, so
-   * it is thrown with `fatal: true`.
+   * Runs the statements in order and collects their DBMS_OUTPUT. A timeout
+   * leaves the connection unusable, so it is thrown with `fatal: true`.
    */
   private async runOn(
+    conn: oracledb.Connection,
+    statements: string[],
+    parameters: unknown[],
+    options: QueryOptions,
+    session: boolean,
+  ): Promise<QueryResult> {
+    // DBMS_OUTPUT lines are collected after the statements, on success and failure.
+    const enabled = await enableOutput(conn);
+    const output = new ServerMessageCollector();
+    try {
+      const result = await this.runStatements(conn, statements, parameters, options, session);
+      if (enabled) await readOutput(conn, output);
+      return withMessages(result, output.list());
+    } catch (error) {
+      // After a timeout the connection is unusable and is dropped.
+      if (enabled && !(error as { fatal?: boolean }).fatal) {
+        await readOutput(conn, output);
+        attachMessages(error, output.list());
+      }
+      throw error;
+    }
+  }
+
+  private async runStatements(
     conn: oracledb.Connection,
     statements: string[],
     parameters: unknown[],
